@@ -11,7 +11,7 @@
 界面清单使用 `amvision.node-pack-ui.v1`，`workbenchApi` 须包含当前工作台 API 1.1。使用计量资源读取接口的包应声明 `>=1.1,<2`。可只声明宿主能力，也可列出 `entry` 单个 JS/MJS 和 `style` 单个 CSS，媒体类型分别为 `text/javascript` 和 `text/css`，各至多 8 MiB。资源文件放在 `ui/` 直属目录。资产表使用示例中的 `key`、`file`、`mediaType`、`size`、`sha256`。首批界面贡献类型为 `parameterEditor`、`inspector`、`previewReview`、`previewDisplay`、`resultView`，仅可引用本包节点和参数。宿主能力名支持 `models.deployments.open`、`tasks.detail.open`、`workflows.editor.open`、`deployments.select`、`resources.select`、`resources.read`、`images.view`、`roi.edit`、`tasks.progress`、`preview.start`、`preview.control`、`preview.cancel`。工作台支持脚本视图与纯声明页面，详见[工作台扩展 SDK](../nodes/node-pack-workbench.md)。
 
 - 内容摘要按部分内相对路径排序，对包含描述符的完整 `[{file,size,sha256}, ...]` 做键名排序、无多余空白、保留 Unicode 的 UTF-8 JSON 序列化，计算 SHA-256。路径用正斜线。摘要统一为小写十六进制。
-- 界面配对同时校验 `backend.versionRange` 和 `match`。精确模式 `content` 需要 `contentSha256` 列表。普通模式 `contract` 需要 `contractSha256` 列表，按 [contract_digest](../../backend/nodes/node_pack_ui.py) 的 v1 字段集计算。涉及强制复核、预览控制、设备维护或后台服务时要求精确模式。
+- 界面配对同时校验 `backend.versionRange` 和 `match`。精确模式 `content` 需要 `contentSha256` 列表。普通模式 `contract` 需要 `contractSha256` 列表，按 [contract_digest](../../backend/nodes/node_pack_ui.py) 的 v1 字段集计算。涉及强制复核、预览控制或设备维护时要求精确模式。
 - 界面单独启用但没有有效后端时等待配对。已有后端且显式提交不匹配的界面时阻断。明确只更换后端后，旧界面不匹配时停止提供资源。主动停用的界面保持停用。后端切换不因未更换的界面已损坏而阻塞。只预存新候选不会尝试重新激活失配界面。
 
 原件与单文件各限 256 MiB，展开总量 1 GiB，最多 20000 项，压缩比上限 200，路径至多 512 字符。检查重复键、路径、链接和文件摘要。管理员可直接启用本地自研包。受控注册使用当前 64 位宿主解释器和独立子进程，限时 60 秒。开发环境使用 conda，发行环境使用同目录解释器。子进程和脚本的静态检查无法保证任意第三方代码安全。当前接口仅面向本地受信代码。
@@ -39,7 +39,7 @@
 | 查询 | 结果 |
 | --- | --- |
 | GET /node-packs/operations/{operation_id} | 已登记操作的持久回执，含操作、主体、原件摘要、前后快照和时间。状态为 preparing、succeeded 或 failed，完成后返回实际代次 |
-| GET /node-packs/status | 全部安装、选择、启用代次 `packages[id].activation`、历史及配对状态。`unavailable` 和 `backend_errors` 给出不可用后端，`ui_errors` 提供界面诊断说明，`ui_error_codes` 区分后端不可用 `backend_unavailable`、配对不符 `backend_mismatch`、资源损坏 `integrity_error` 和维护提供方冲突 `maintenance_conflict`，`services` 给出可用项目服务声明，省略入口代码 |
+| GET /node-packs/status | 全部安装、选择、启用代次 `packages[id].activation`、历史及配对状态。`unavailable` 和 `backend_errors` 给出不可用后端，`ui_errors` 提供界面诊断说明，`ui_error_codes` 区分后端不可用 `backend_unavailable`、配对不符 `backend_mismatch`、资源损坏 `integrity_error` 和维护提供方冲突 `maintenance_conflict` |
 | GET /node-packs/{node_pack_id}/releases | 按发布编号列出原件、两侧版本和仍安装的部分 |
 | GET /node-packs/{node_pack_id}/releases/{release_id}/download | 返回原始 ZIP 和 Content-Length。发送响应头前校验整包摘要，发送时按 1 MiB 分块复核。文件中途损坏或替换导致响应中断，客户端应丢弃不完整下载。该发布物关联的部分全部卸载后停止下载 |
 | GET /extension-revision | 只读当前指针与身份，返回 `generation` 和 `revision`。适合轮询与动作前核对 |
@@ -47,7 +47,7 @@
 | GET /extension-assets/{node_pack_id}/{ui_digest}/{key} | 当前有效且匹配的清单资源。按键定位，返回 no-store、nosniff |
 | POST /app-runtimes/{workflow_runtime_id}/devices/actions | 提交当前设备维护声明允许的已确认动作，要求 `workflows:read` 与 `workflows:write` |
 
-预检短时探测相关使用锁。停用和卸载时，服务可能仍持有锁，使用情况先记入 `warnings`。提交时先停止服务，再取得排他锁。其余操作发现使用锁冲突直接报告阻断。只归档时不申请生产使用锁。回执 `registration` 记录已验证 `verified`、无需登记 `not_required` 或预存候选等待满足依赖 `deferred`。真正启用时始终核验候选。
+预检短时探测相关使用锁。工作流、触发或预览占用相关节点包时先停止使用，再提交变更。只归档时不申请生产使用锁。回执 `registration` 记录已验证 `verified`、无需登记 `not_required` 或预存候选等待满足依赖 `deferred`。真正启用时始终核验候选。
 
 ### 依赖诊断
 

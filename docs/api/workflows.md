@@ -114,7 +114,7 @@ Runtime revision 通过数据库记录引用上面的不可变发布对象；Exe
 
 ### 受管节点包
 
-默认服务通过 [v2 安装库](node-pack-installation.md)管理节点包，通过 [v2 后台服务](node-pack-services.md)管理项目实例。v1 节点目录仍用于读图和工作流校验。下方 v1 的 `node-pack-status` 与 `node-packs/*` 管理接口只在显式指定源码目录的开发环境注册。
+默认服务通过 [v2 安装库](node-pack-installation.md)管理节点包，通过 [Workflow App](../architecture/workflows/workflow-entries.md)管理常驻流程和触发入口。v1 节点目录仍用于读图和工作流校验。下方 v1 的 `node-pack-status` 与 `node-packs/*` 管理接口只在显式指定源码目录的开发环境注册。
 
 ### GET /api/v1/workflows/node-pack-status
 

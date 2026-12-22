@@ -29,6 +29,7 @@ from backend.service.application.errors import (
     ServiceError,
 )
 from backend.service.application.workflows.input_contracts import (
+    contract_for_entry,
     WORKFLOW_APP_CONTRACT_FORMAT,
 )
 from backend.service.application.workflows.application_lifecycle import (
@@ -399,6 +400,7 @@ class WorkflowTriggerSourceService:
             validated = self._validate_runtime_version_contract(
                 unit_of_work=unit_of_work,
                 workflow_runtime=runtime,
+                source_name=configuration.display_name,
                 trigger_kind=source.trigger_kind,
                 input_binding_mapping=mappings,
                 result_mapping=results,
@@ -691,6 +693,7 @@ class WorkflowTriggerSourceService:
             validated_contract = self._validate_runtime_version_contract(
                 unit_of_work=unit_of_work,
                 workflow_runtime=workflow_runtime,
+                source_name=request.display_name,
                 trigger_kind=request.trigger_kind,
                 input_binding_mapping=input_binding_mapping,
                 result_mapping=request.result_mapping or {},
@@ -893,6 +896,7 @@ class WorkflowTriggerSourceService:
             validated_contract = self._validate_runtime_version_contract(
                 unit_of_work=unit_of_work,
                 workflow_runtime=workflow_runtime,
+                source_name=trigger_source.display_name,
                 trigger_kind=trigger_source.trigger_kind,
                 input_binding_mapping=dict(trigger_source.input_binding_mapping),
                 result_mapping=trigger_source.result_mapping,
@@ -1304,6 +1308,7 @@ class WorkflowTriggerSourceService:
                     validated_contract = self._validate_runtime_version_contract(
                         unit_of_work=unit_of_work,
                         workflow_runtime=workflow_runtime,
+                        source_name=current.display_name,
                         trigger_kind=current.trigger_kind,
                         input_binding_mapping=dict(current.input_binding_mapping),
                         result_mapping=current.result_mapping,
@@ -1721,6 +1726,7 @@ class WorkflowTriggerSourceService:
         *,
         unit_of_work: SqlAlchemyUnitOfWork,
         workflow_runtime: WorkflowAppRuntime,
+        source_name: str,
         trigger_kind: str,
         input_binding_mapping: dict[str, object],
         result_mapping: dict[str, object],
@@ -1847,6 +1853,7 @@ class WorkflowTriggerSourceService:
                     ),
                 },
             )
+        contract = contract_for_entry(contract, "trigger:" + source_name.strip())
         _apply_directory_watch_default_mapping(
             contract=contract,
             trigger_kind=trigger_kind,

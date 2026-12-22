@@ -79,6 +79,9 @@ class AppPackageService(AppPackageExport):
                 and "value" not in mapping
             ):
                 raise InvalidRequestError(f"输入 {binding} 缺少来源或固定值")
+        from .input_contracts import contract_for_entry
+
+        contract = contract_for_entry(contract, "trigger:" + request.display_name.strip())
         problems = _find_trigger_contract_mapping_issues(
             contract=contract,
             trigger_kind=kind,

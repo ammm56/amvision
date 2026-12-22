@@ -20,6 +20,7 @@ export interface WorkflowNodeParameterView {
 }
 
 export interface WorkflowNodeParameterOptions<NodeView extends WorkflowNodeParameterView> {
+  graphNodes?: Ref<NodeView[]>
   complexParameterDrafts: Ref<Record<string, string>>
   readNodeTitle: (node: NodeView) => string
   readParameterLabel: (field: NodeParameterUiField) => string
@@ -30,7 +31,18 @@ export interface WorkflowNodeParameterOptions<NodeView extends WorkflowNodeParam
 export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameterView>(options: WorkflowNodeParameterOptions<NodeView>) {
   function nodeParameterFieldsForNode(node: NodeView | null): NodeParameterUiField[] {
     if (!node?.definition?.parameter_ui_schema) return []
-    return visibleCloudParameterFields(node.definition.parameter_ui_schema.fields, node.node.parameters)
+    const fields = visibleCloudParameterFields(node.definition.parameter_ui_schema.fields, node.node.parameters)
+    if (!node.node.node_type_id.startsWith('core.event.')) return fields
+    return fields.map(field => {
+      if (field.parameter_name === 'mode') return { ...field, enum_options: field.enum_options.map(option => ({
+        ...option, label: option.value === 'fixed-rate' ? '固定周期，错过则跳过' : '执行结束后再等待',
+      })) }
+      if (field.parameter_name !== 'target_node_id' || !options.graphNodes) return field
+      const candidates = options.graphNodes.value
+        .filter(item => !item.node.node_type_id.startsWith('core.event.'))
+        .map(item => ({ value: item.node.node_id, label: options.readNodeTitle(item) + ' · ' + item.node.node_id }))
+      return { ...field, enum_options: candidates }
+    })
   }
 
   function isJsonParameter(field: NodeParameterUiField): boolean {

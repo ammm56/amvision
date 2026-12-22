@@ -8,7 +8,7 @@
 2. 同一台机器的项目共用当前选择。一个包同时最多启用一个后端和一个界面版本。没有匹配后端时界面等待配对，不能执行脚本。普通节点缺少专用界面时仍可用通用参数控件。需要复核的操作缺少匹配复核视图时禁止执行。
 3. 从包详情启用、停用、更新、回滚或卸载所选部分。后端切换前停止受影响实例并确认释放。只换界面时正常生产继续，仍需结束占用该界面的交互预览或维护操作。预检失效需重新检查。未适配的已发布工作流保留原文档和执行身份，禁止直接启动。
 4. 变更先记录操作编号。提交中断后按编号查回执，不能根据超时推断失败并重发。卸载解除本机选择，保留发布者归属、原件记录、历史和审计。重新安装同版本须使用一致内容。未卸载的发布物可下载导入时的原 ZIP。
-5. “节点 → 项目服务”单独管理当前项目的后台实例。安装包和打开页面不会自动启动服务。创建、配置、启动、停止及异常恢复的规则见[项目后台服务](../api/node-pack-services.md)。
+5. 常驻流程在[图编辑](../architecture/workflows/workflow-entries.md)中编排，在应用页按实例启停。
 
 默认服务使用独立安装库。显式使用旧源码目录的回归环境不叠加 v2 安装库。开发目录不能直接压缩后交给工作台。已有包按各自的构建步骤生成 ZIP，旧工作流另行核对执行身份和发布版本。
 
@@ -83,7 +83,7 @@ python -m amvar_node_sdk.examples.workbench ./packages
 [打包函数](../../amvar_node_sdk/packaging.py)接受一个包的描述和文件字节。`build_backend` 生成后端，`build_ui` 生成界面，`build_distribution` 可组合两者。`backend_digest` 生成精确配对的内容摘要。完整例子见[构建器](../../amvar_node_sdk/examples/workbench.py)、[独立入口](../../amvar_node_sdk/examples/workbench_assets/station.mjs)和[TypeScript 声明](../../amvar_node_sdk/workbench.d.ts)。
 
 - `ui/extension.json` 使用 `amvision.node-pack-ui.v1`，声明 `id`、`version`、`workbenchApi`、`backend`、`hostCapabilities`、`pages`、`contributions` 和资产。打包函数生成资源表。不在静态文件中写本机 API 地址或令牌。
-- `backend.versionRange` 与摘要同时满足才配对。`match: "content"` 列出 `contentSha256`。普通节点可用 `match: "contract"` 配合 `contractSha256`。受保护的复核、调试控制、设备维护及包含后台服务的包需要精确内容匹配。
+- `backend.versionRange` 与摘要同时满足才配对。`match: "content"` 列出 `contentSha256`。普通节点可用 `match: "contract"` 配合 `contractSha256`。受保护的复核、调试控制、设备维护的包需要精确内容匹配。
 - 一个包可带一个独立 ESM 入口和一份可选 CSS，分别至多 8 MiB。作者侧可用 Vue 3、TypeScript、Vite 编译组件并内联私有依赖。禁止外部模块、额外分块、远程资源和源映射。Vue 生产代码内置的 XML 命名空间与固定错误说明模板可以保留。
 - `pages[]` 声明唯一的 `id`、`title`，可指定 `group`、`scopes` 和 `options`。`exportId`、`open`、`panel` 三选一。前者挂载脚本视图，后两者分别提供显式导航按钮或内嵌宿主面板。纯声明页面可省略全部 JS 和 CSS。页面地址为 `/extensions/:packId/:pageId`。
 - `contributions[]` 只引用本包节点和参数。`parameterEditor` 指定 `nodeType`、`parameter` 和 `exportId`。`inspector`、`previewReview`、`previewDisplay`、`resultView` 分别对应整节点检查器、预览复核、预览显示和结果显示，按 `nodeType` 与 `exportId` 注册。显示视图仅接收来源匹配的只读快照，大图和点云原始数据仍由宿主管理。
@@ -146,7 +146,6 @@ export const views = {
 [制品契约设计](node-pack-extension-contracts.md)列出的扩展点多于当前 [TypeScript 声明](../../amvar_node_sdk/workbench.d.ts)和[运行时注册表](../../frontend/web-ui/src/platform/extensions/registry.ts)接受的五种 `contributions`。独立页面和维护分别使用 `pages`、`maintenance`。目前不能单独注册 `graphIssue`、`recipeValidation`、`numericItems`、`resultReasons` 或 `tableColumns`。可在编辑器内展示配方提示，在结果视图内解释输出。影响保存或发布的规则仍需后端校验。后续新增注册类型时应同步更新安装校验、宿主加载、作者声明和兼容测试。
 
 - **页面复用**限于上表三种导航和五种面板。打开工作流编辑器只定位已有应用。作者接口没有发布或启动生产工作流的方法。外部系统执行应用使用[工作流调用 SDK](../api/workflow-sdks.md)。
-- **项目服务**由[宿主管理页](../../frontend/web-ui/src/modules/custom-nodes/pages/NodePackServices.vue)创建、配置、启动和停止，不提供给扩展脚本直接控制。启动需确认能力和当前版本。回执表示命令已受理，需继续查看实例状态。[管理页测试](../../frontend/web-ui/src/modules/custom-nodes/pages/NodePackServices.test.ts)覆盖只读权限、授权失效、包不可用时停止和刷新失败后不重复启动。
 - **结果显示**按[执行记录](../../frontend/web-ui/src/workflows/workflow-editor/preview/extension-output.ts)核对包摘要、节点类型和输出端口。预览优先用 `previewDisplay`，未注册时尝试 `resultView`。运行结果使用 `resultView`。过期输出或执行摘要不匹配时不挂载专用视图。旧记录不会触发加载旧脚本。
 
 ## 参数、预览和维护

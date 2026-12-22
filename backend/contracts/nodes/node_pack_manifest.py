@@ -14,7 +14,6 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from backend.contracts.nodes.node_pack_service import NodePackService
 from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     WorkflowPayloadContract,
@@ -377,9 +376,6 @@ class NodePackManifest(BaseModel):
     algorithms: tuple[PublicAlgorithm, ...] = Field(
         default=(), exclude_if=lambda value: not value
     )
-    services: tuple[NodePackService, ...] = Field(
-        default=(), exclude_if=lambda value: not value
-    )
     # 由 Python 导入根名映射到 compatibility 中的分发名。
     imports: dict[str, str] = Field(
         default_factory=dict, exclude_if=lambda value: not value
@@ -407,28 +403,23 @@ class NodePackManifest(BaseModel):
             raise ValueError("后端文件重复或缺少节点目录")
         if set(self.entrypoints) != {"backend"}:
             raise ValueError("受管后端只接受一个 backend 注册入口")
-        if len({item.service_id for item in self.services}) != len(self.services):
-            raise ValueError("服务 ID 重复")
         if len({item.id for item in self.algorithms}) != len(self.algorithms):
             raise ValueError("公开算法 ID 重复")
         for item in self.algorithms:
             Version(item.version)
-        for entry in (
-            self.entrypoints["backend"],
-            *(s.entrypoint for s in self.services),
+        entry = self.entrypoints["backend"]
+        module, _, symbol = entry.partition(":")
+        parts = module.split(".")
+        if (
+            parts[:2] != ["custom_nodes", self.module]
+            or not symbol.isidentifier()
+            or not all(part.isidentifier() for part in parts)
         ):
-            module, _, symbol = entry.partition(":")
-            parts = module.split(".")
-            if (
-                parts[:2] != ["custom_nodes", self.module]
-                or not symbol.isidentifier()
-                or not all(part.isidentifier() for part in parts)
-            ):
-                raise ValueError("入口不属于本包")
-            stem = "/".join(parts[2:])
-            package = f"{stem}/__init__.py" if stem else "__init__.py"
-            if int(bool(stem) and f"{stem}.py" in names) + int(package in names) != 1:
-                raise ValueError("入口源文件缺失或同名冲突")
+            raise ValueError("入口不属于本包")
+        stem = "/".join(parts[2:])
+        package = f"{stem}/__init__.py" if stem else "__init__.py"
+        if int(bool(stem) and f"{stem}.py" in names) + int(package in names) != 1:
+            raise ValueError("入口源文件缺失或同名冲突")
         for dep in self.dependencies:
             if not dep.version_range or not (dep.algorithms or dep.payloads):
                 raise IncompleteDependency(dep.node_pack_id)

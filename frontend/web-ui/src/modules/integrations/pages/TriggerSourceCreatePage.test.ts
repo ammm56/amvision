@@ -41,7 +41,8 @@ afterEach(() => {
 })
 
 describe('创建触发入口向导', () => {
-  it('带入实例的目标发布版本，保留映射，保存后停用并回查同一请求', async () => {
+  it.each([false, true])('带入实例的目标发布版本，保留映射，保存后停用并回查同一请求，图入口 %s', async graphEntry => {
+    vi.clearAllMocks()
     i18n.global.locale.value = 'zh-CN'
     vi.mocked(getWorkflowTriggerCapabilities).mockRejectedValueOnce(new TypeError('connection interrupted'))
       .mockResolvedValue({ trigger_kinds: ['zeromq-topic', 'directory-watch', 'directory-poll', 'webhook'], zeromq_image_ref: true })
@@ -52,7 +53,12 @@ describe('创建触发入口向导', () => {
     vi.mocked(getWorkflowAppVersion).mockResolvedValue({
       state: 'published', display_version: 'v2',
       contract: {
+        ...(graphEntry ? { entry_routes_v1: [
+          { key: 'trigger:短屏测试', inputs: ['request_json', 'station_label', 'camera_frame'], outputs: ['report'] },
+          { key: 'invoke', inputs: ['manual_only'], outputs: [] },
+        ] } : {}),
         inputs: [
+          ...(graphEntry ? [{ binding_id: 'manual_only', display_name: '手动调用专用', payload_type_id: 'value.v1', required: true }] : []),
           { binding_id: 'request_json', display_name: '发布输入', payload_type_id: 'value.v1', required: true },
           { binding_id: 'station_label', display_name: '工位名称', payload_type_id: 'text.v1', required: false },
           { binding_id: 'camera_frame', display_name: '工位图像', payload_type_id: 'image-ref.v1', required: false },
@@ -89,14 +95,20 @@ describe('创建触发入口向导', () => {
       expect(getWorkflowAppVersion).toHaveBeenCalledWith('project-1', 'app-linked', 'published-2')
       expect(wrapper.findAll('input[type="radio"]:not(:disabled)').map(input => (input.element as HTMLInputElement).value)).toEqual(['zeromq-topic', 'directory-watch', 'directory-poll'])
       expect(wrapper.get('input[value="local-shared-memory"]').attributes('disabled')).toBeDefined()
-      const nameInput = wrapper.get<HTMLInputElement>('input[placeholder="输入触发入口名称"]')
-      expect(nameInput.element.value).toBe('应用 B trigger')
-      await nameInput.setValue('短屏测试')
-      await click('刷新')
-      expect(nameInput.element.value).toBe('短屏测试')
+      if (graphEntry) {
+        expect(wrapper.find('input[placeholder="输入触发入口名称"]').exists()).toBe(false)
+        expect(wrapper.text()).toContain('短屏测试')
+      } else {
+        const nameInput = wrapper.get<HTMLInputElement>('input[placeholder="输入触发入口名称"]')
+        expect(nameInput.element.value).toBe('应用 B trigger')
+        await nameInput.setValue('短屏测试')
+        await click('刷新')
+        expect(nameInput.element.value).toBe('短屏测试')
+      }
       await click('下一步')
       expect(wrapper.get('[aria-label="默认图像输入"]').text()).toBe('工位图像')
       await click('下一步')
+      expect(wrapper.text()).not.toContain('手动调用专用')
       await wrapper.get('[aria-label="发布输入 的来源字段"]').setValue('payload.station')
       await click('重新推断')
       expect(wrapper.text()).toContain('手动配置')

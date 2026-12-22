@@ -128,6 +128,8 @@ class WorkflowSnapshotExecutionRequest:
     input_bindings: dict[str, object] = field(default_factory=dict)
     execution_metadata: dict[str, object] = field(default_factory=dict)
     target_node_id: str | None = None
+    # 仅由正式实例的受信任命令提供，公开 metadata 不能指定生命周期事件。
+    entry_key: str = "invoke"
 
 
 @dataclass(frozen=True)
@@ -184,6 +186,7 @@ class SnapshotExecutionService:
         self.node_catalog_registry = node_catalog_registry
         self.runtime_registry = runtime_registry
         self.runtime_context = runtime_context
+        self._instance_values: dict[str, object] = {}
         self.event_sink = event_sink
         self.node_cancellation_event = node_cancellation_event
         self.node_lifecycle_sink = node_lifecycle_sink
@@ -243,7 +246,9 @@ class SnapshotExecutionService:
         scope = get_or_create_workflow_resource_scope(metadata)
         execution_error: BaseException | None = None
         try:
-            return self._execute_snapshot_graph(
+            pending_values = self._instance_values.copy()
+            result = self._execute_snapshot_graph(
+                instance_values=pending_values,
                 request=replace(request, execution_metadata=metadata),
                 model_session_scope_id=model_session_scope_id,
             )
@@ -282,9 +287,14 @@ class SnapshotExecutionService:
                     "Workflow 执行失败且外部资源清理失败: %s", cleanup_error.message
                 )
 
+        if self.runtime_context.worker_identity is not None and not request.target_node_id:
+            self._instance_values = pending_values
+        return result
+
     def _execute_snapshot_graph(
         self,
         *,
+        instance_values: dict[str, object],
         request: WorkflowSnapshotExecutionRequest,
         model_session_scope_id: str,
     ) -> WorkflowSnapshotExecutionResult:
@@ -312,8 +322,16 @@ class SnapshotExecutionService:
                 get_node_definition=self.runtime_registry.get_node_definition,
             )
             if target_node_id
-            else full_template
+            else _select_entry(full_template, request.entry_key)
         )
+        if template is not full_template and not target_node_id and request.input_bindings:
+            from backend.service.application.errors import InvalidRequestError
+
+            ports = {item.input_id for item in template.template_inputs}
+            active = {b.binding_id for b in application.bindings if b.direction == "input" and b.template_port_id in ports}
+            extra = set(request.input_bindings) - active
+            if extra:
+                raise InvalidRequestError("输入不属于当前工作流入口", details={"binding_ids": sorted(extra)})
 
         self._prepare_model_sessions(
             request=request,
@@ -424,7 +442,11 @@ class SnapshotExecutionService:
             template=template,
             input_values=template_input_values,
             execution_metadata=execution_metadata_payload,
-            runtime_context=self.runtime_context,
+            runtime_context=(
+                replace(self.runtime_context, instance_values=instance_values)
+                if any(n.node_type_id.startswith("core.logic.instance.") for n in template.nodes)
+                else self.runtime_context
+            ),
             event_callback=self.event_sink,
             target_node_ids=frozenset((target_node_id,))
             if target_node_id
@@ -436,6 +458,9 @@ class SnapshotExecutionService:
             else _build_binding_outputs(
                 application=application,
                 template_outputs=graph_execution_result.outputs,
+                active_output_ids=(
+                    {item.output_id for item in template.template_outputs} if template is not full_template else None
+                ),
             )
         )
         workflow_execute_ms = _elapsed_ms(workflow_execute_started_at)
@@ -474,13 +499,17 @@ class SnapshotExecutionService:
 
     def prepare_worker_resources(
         self, request: WorkflowSnapshotExecutionRequest
-    ) -> None:
+    ) -> tuple:
         """正式进程仅在启动时通知已注册的节点，预览和单次执行不走此入口。"""
         if self.runtime_context.worker_identity is None or request.target_node_id:
             raise ServiceConfigurationError("仅正式 Worker 可初始化完整工作流资源")
         self.prepare_model_sessions(request)
         _, template = self._load_validated_snapshots(request=request)
-        self.runtime_registry.prepare_worker_resources(template, self.runtime_context)
+        from backend.contracts.workflows.entries import graph_entries, startup_scope
+
+        entries = graph_entries(template)
+        self.runtime_registry.prepare_worker_resources(startup_scope(template), self.runtime_context)
+        return entries
 
     def prepare_model_sessions(
         self, request: WorkflowSnapshotExecutionRequest
@@ -502,6 +531,10 @@ class SnapshotExecutionService:
             if target_node_id
             else full_template
         )
+        if not target_node_id and self.runtime_context.worker_identity is not None:
+            from backend.contracts.workflows.entries import startup_scope
+
+            template = startup_scope(template)
         self._prepare_measurement_resources(template, request.project_id)
         scope_id = self._prepare_model_sessions(
             request=request,
@@ -960,6 +993,7 @@ def _build_binding_outputs(
     *,
     application: FlowApplication,
     template_outputs: dict[str, object],
+    active_output_ids: set[str] | None = None,
 ) -> dict[str, object]:
     """把模板输出映射回 application output binding。
 
@@ -975,6 +1009,7 @@ def _build_binding_outputs(
         binding.binding_id: template_outputs[binding.template_port_id]
         for binding in application.bindings
         if binding.direction == FLOW_BINDING_DIRECTION_OUTPUT
+        and (active_output_ids is None or binding.template_port_id in active_output_ids)
     }
 
 
@@ -993,3 +1028,13 @@ def _build_binding_output_payload_types(
         for binding in application.bindings
         if binding.direction == FLOW_BINDING_DIRECTION_OUTPUT
     }
+
+def _select_entry(template: WorkflowGraphTemplate, key: str) -> WorkflowGraphTemplate:
+    """在打开资源和执行任何节点之前选择入口。"""
+    from backend.contracts.workflows.entries import select_entry
+    from backend.service.application.errors import InvalidRequestError
+
+    try:
+        return select_entry(template, key)
+    except ValueError as exc:
+        raise InvalidRequestError(str(exc)) from exc

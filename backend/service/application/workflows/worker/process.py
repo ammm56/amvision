@@ -8,8 +8,8 @@ import os
 import socket
 from collections.abc import Callable
 from contextlib import ExitStack
-from pathlib import Path
 from multiprocessing.queues import Queue
+from pathlib import Path
 from queue import Empty
 from threading import Event, Lock, Thread
 from time import perf_counter
@@ -21,7 +21,6 @@ from backend.contracts.workflows.workflow_graph import (
 )
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
-from backend.service.application.workflows.node_pack_execution import publication_usage, require_selected
 from backend.nodes.runtime_support import ExecutionImageRegistry
 from backend.runtime.processes import configure_managed_child_signals
 from backend.service.application.errors import (
@@ -45,6 +44,10 @@ from backend.service.application.workflows.app_version_service import (
 from backend.service.application.workflows.model_sessions import (
     WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY,
     WorkflowModelSessionManager,
+)
+from backend.service.application.workflows.node_pack_execution import (
+    publication_usage,
+    require_selected,
 )
 from backend.service.application.workflows.process_threads import (
     configure_workflow_process_threads,
@@ -475,18 +478,32 @@ def run_workflow_runtime_worker_process(
             WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY: model_session_scope_id,
             "workflow_runtime_id": workflow_runtime_id,
         }
-        snapshot_execution_service.prepare_worker_resources(
-            WorkflowSnapshotExecutionRequest(
-                project_id=snapshot_project_id,
-                application_id=application_id,
-                application_snapshot_object_key=application_snapshot_object_key,
-                template_snapshot_object_key=template_snapshot_object_key,
-                contract_snapshot_object_key=contract_snapshot_object_key,
-                execution_metadata=startup_execution_metadata,
-            )
+        from dataclasses import replace
+
+        from backend.contracts.workflows.entries import ROUTE_KEY
+
+        startup_request = WorkflowSnapshotExecutionRequest(
+            project_id=snapshot_project_id,
+            application_id=application_id,
+            application_snapshot_object_key=application_snapshot_object_key,
+            template_snapshot_object_key=template_snapshot_object_key,
+            contract_snapshot_object_key=contract_snapshot_object_key,
+            execution_metadata=startup_execution_metadata,
         )
+        entries = snapshot_execution_service.prepare_worker_resources(startup_request)
+        timers = [
+            {"key": entry.key, "interval_ms": entry.interval_ms, "mode": entry.mode}
+            for entry in entries if entry.kind == "interval"
+        ]
+
+        def execute_lifecycle(key: str) -> None:
+            """在同一 Worker 资源作用域执行生命周期分支，不在崩溃时补跑。"""
+            if any(entry.kind == key for entry in entries):
+                snapshot_execution_service.execute(replace(startup_request, entry_key=key))
+
         if managed_root:
             require_selected(Path(managed_root), package_digests)
+        execute_lifecycle("start")
         worker_started_at = now_isoformat()
         current_observed_state = "running"
         current_last_error: str | None = None
@@ -513,6 +530,8 @@ def run_workflow_runtime_worker_process(
                 storage_image_cache.build_decoded_cache_summary(),
             )
             summary["worker_resources"] = runtime_context.resource_watch.snapshot()
+            if timers:
+                summary["graph_intervals"] = timers
             if selected_cpus:
                 summary["cpu_core_policy"] = {"core_type": core_type, "logical_cpus": list(selected_cpus)}
             return summary
@@ -695,6 +714,7 @@ def run_workflow_runtime_worker_process(
                         template_snapshot_object_key=template_snapshot_object_key,
                         contract_snapshot_object_key=contract_snapshot_object_key,
                         input_bindings=input_bindings,
+                        entry_key=execution_metadata.pop(ROUTE_KEY, "invoke"),
                         execution_metadata=execution_metadata,
                     )
                 )
@@ -891,6 +911,8 @@ def run_workflow_runtime_worker_process(
         # 先停心跳，父进程失联看门狗仍覆盖整个释放窗口。
         heartbeat_stop_event.set()
         actions = []
+        if stop_request_id is not None and not supervisor_lost_event.is_set():
+            actions.append(("stop_entry", lambda: execute_lifecycle("stop")))
         if heartbeat_thread is not None and heartbeat_thread.ident is not None:
             actions.append(("heartbeat", heartbeat_thread.join))
         if preview_sender is not None:

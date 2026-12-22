@@ -13,7 +13,7 @@
 | A1 作者契约 | [Python SDK 1.2.0](author-sdk-v1.md)、[构建入口](../../amvar_node_sdk/build.py)、[宿主适配](../../backend/service/application/workflows/node_sdk_adapter.py)支持节点、图像及集合、运行资源、设备、模型会话、交互预览和跨包公开能力 | Python 3.12 及以上、64 位，使用宿主依赖。依赖冲突拒绝启用。跨包复用按声明的版本、算法和数据类型解析 |
 | A2 本机交付 | [安装器](../../backend/nodes/node_pack_installation.py)与[管理 API](../api/node-pack-installation.md)支持单包 ZIP 导入、原件导出、预检、启停、升级、回滚和卸载 | 一个 ZIP 可含后端、界面或两者。整机各项目共用选定版本，每侧最多启用一个版本，界面须匹配后端。可信自研包由有管理权限的用户直接启用 |
 | B1–B2 执行与切换 | [执行身份](../../backend/service/application/workflows/node_pack_execution.py)覆盖传递依赖。[后端管理](node-pack-backend.md)核对占用、停止确认、变更回执和跨进程同步 | 可提前入库。管理员在关联实例停止并确认释放后统一切换。保留原发布记录，身份不符的发布禁止启动。未受影响的项目无需随之停机 |
-| B3–B4 项目服务与恢复 | [服务 API](../api/node-pack-services.md)支持按项目创建多个实例，声明的端口和设备整机排他。显式启动后恢复运行意图，异常退出按退避策略恢复 | 显式停止、停用、卸载后保持停止。恢复服务不会重放生产触发。平台授权调用目前覆盖异常训练提交与查询、检测部署状态与启停、检测推理共六项 |
+| 常驻工作流 | [应用实例与图入口](../architecture/workflows/workflow-entries.md) | 复用运行实例、触发入口、设备占用和退出确认 |
 | C 工作台 | [Vue 3 加载器与工作台 SDK](node-pack-workbench.md)支持打开已有页面、嵌入已发布面板、注册独立页面、节点和字段编辑器、预览复核、跨标签页失效与清理 | 宿主一次交付加载器。包作者预编译界面，现场不需要 npm、CDN 或重建工作台。新增宿主能力随平台发布。可信脚本在工作台同页运行 |
 | D 软件验证 | [无硬件验收](node-pack-stage-d.md)覆盖多包、多项目、故障恢复、结果对照和工作台，取图专项以 [D11](node-pack-frame-delivery.md) 为最后记录 | 固定输入与模型的对照只说明被测样例一致性。误漏检、真实设备节拍和持续运行指标按工位另验 |
 
@@ -125,14 +125,11 @@ amvar 面向工业应用开发与运行。工程师在工作台组合节点，�
 | 三维计量与发行 | [装配](../../backend/maintenance/release_assembly.py)和[布局验证](../../backend/maintenance/metrology_release.py)读取参考包清单，统一锁定受控 wheel。现场安装库与随发行交付的参考目录分离。停用或卸载已安装包不删除参考清单 | 原设计中完全不带参考包的构建仍有差距。需交付这种精简版本时再调整构建输入，保留原生库身份和计算自检 |
 | 海康绑定 | [宿主](../../backend/nodes/trusted_bindings.py)限定可访问的包 ID、路径、加载顺序和 5 个文件摘要。[适配器](../../backend/service/application/workflows/node_sdk_adapter.py)按 `device.driver` 提供加载入口。相机会话、取图、配置和重连由包实现。宿主授权有明确用途 | 新绑定版本或其他厂商接入时再评估授权表维护方式。保留未授权和摘要不符时拒绝加载的[测试](../../tests/test_hikrobot_mvs_bindings.py)。绑定文件匹配不能证明真机可用 |
 | 业务集成 | [计量资源收集](../../backend/service/application/workflows/documents/measurement_resources.py)与[文档导入](../../backend/service/application/workflows/cloud_package.py)处理特定节点的引用。[自动标注](../../backend/service/application/auto_annotation_workflows.py)按节点和端口识别受支持的定位及分割链路。引用类型 ID 本身不能证明引入了包内实现 | 增加新的资源类型或替代标注链路时验证识别范围。若误认其他包同名字段、漏掉引用或导致无关流程错误，再按具体用例修正 |
-| 服务恢复 | [服务计划](../../backend/service/application/node_pack_services/resources.py)重读有效包和静态依赖，[控制器](../../backend/service/application/node_pack_services/controller.py)核对后端内容、配置和授权。它没有单独冻结工作流使用的宿主环境摘要。服务恢复和工作流发布有不同语义 | 更换宿主依赖前，用包内容不变且依赖仍在兼容范围内的场景验证恢复。只有业务要求精确固定环境时才需扩展服务记录。目前未确认存在错误恢复 |
-| 服务变更 | [服务 API](../api/node-pack-services.md)允许省略 `expected_generation`。工作台创建、配置和启动时传入该值，服务端会拒绝已过期的确认。未传时无法用该字段识别同版本重新启用 | 其他调用方若需要同等保护，应随请求提交确认时的启用代次。停止保留现有实例版本和配置修订检查。无需因字段可选直接修改现行 API |
 
 ### 3. 依赖诊断与后续实施建议
 
 1. **已补齐受管节点包依赖诊断。** [安装预检](../../backend/nodes/node_pack_installation.py)对预存版本模拟启用，实际切换同时检查反向依赖。[工作台](node-pack-workbench.md#依赖检查与处理)按[结构化原因](../api/node-pack-installation.md#依赖诊断)显示缺失的节点包、Python 分发、版本范围、提供包公开接口及处理方法。预存提示与切换阻断分开，运行中不自动安装依赖或重放操作。[无硬件测试](../../tests/test_node_pack_workbench_api.py)覆盖安装、启用、升级、回滚和故障隔离。未声明的动态依赖、原生库和设备故障仍需在注册或实际运行时排查。
-2. **按工位使用路径补验证。** 项目服务的训练提交与部署启动单测使用替身。优先验证实际需要的服务跨代恢复、权限变更、响应中断和停止竞争，确认不会重放业务调用。示例未引用某个节点不等于没有该节点的测试。按工位需要补充图像、设备、测量和模型结果对照。
-3. **按作者需求补能力。** [作者 SDK](author-sdk-v1.md)已有打包工具、声明和样例。独立 schema、能力目录、通用模拟宿主与 `register_worker_task` 尚未作为通用接口交付。[工作台](node-pack-workbench.md)已有五种视图贡献和页面、面板复用，`graphIssue`、`recipeValidation`、`numericItems`、`resultReasons`、`tableColumns` 属于设计选项。出现明确场景后再扩展公开契约及测试。
+2. **按作者需求补能力。** [作者 SDK](author-sdk-v1.md)已有打包工具、声明和样例。独立 schema、能力目录、通用模拟宿主与 `register_worker_task` 尚未作为通用接口交付。[工作台](node-pack-workbench.md)已有五种视图贡献和页面、面板复用，`graphIssue`、`recipeValidation`、`numericItems`、`resultReasons`、`tableColumns` 属于设计选项。出现明确场景后再扩展公开契约及测试。
 
 ### 4. 条件具备后另行验收
 

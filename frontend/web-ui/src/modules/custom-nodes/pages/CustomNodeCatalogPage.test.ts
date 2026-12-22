@@ -129,6 +129,18 @@ describe('CustomNodeCatalogPage', () => {
     expect(installButtons[0].attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
+  it('reports a pack timeout separately and restores the list on retry', async () => {
+    vi.mocked(getNodePackStatus).mockRejectedValueOnce(new DOMException('Timeout', 'TimeoutError'))
+    const wrapper = await openPacks(status())
+    const resource = i18n.global.t('customNodes.tabs.packs')
+    expect(wrapper.text()).toContain(i18n.global.t('customNodes.managed.readTimeout', { resource }))
+    expect(wrapper.get<HTMLButtonElement>('[data-testid="pack-install"]').element.disabled).toBe(true)
+    await wrapper.get('.empty-state button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-pack-id="fixture.nodes"]').exists()).toBe(true)
+    expect(wrapper.get<HTMLButtonElement>('[data-testid="pack-install"]').element.disabled).toBe(false)
+    wrapper.unmount()
+  })
 
   it('releases navigation and install at the catalog deadline while login renewal is still pending', async () => {
     const actual = await vi.importActual<typeof import('@/workflows/workflow-editor/services/node-catalog.service')>(
@@ -182,8 +194,27 @@ describe('CustomNodeCatalogPage', () => {
     })
     await flushPromises()
     expect(getNodePackStatus).not.toHaveBeenCalled()
-    expect(wrapper.getComponent(TabList).props('tabs').map(item => item.id)).toEqual(['nodes', 'services'])
+    expect(wrapper.getComponent(TabList).props('tabs').map(item => item.id)).toEqual(['nodes'])
     wrapper.unmount()
+  })
+  it.each([7, 8])('keeps the first pending read and reconciles extension generation %i', async generation => {
+    const original = extensionCatalog.value!
+    extensionCatalog.value = null
+    let finish!: (value: NodePackStatusResponse) => void
+    vi.mocked(getNodePackStatus).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const wrapper = await openPacks({ ...status(), generation })
+    try {
+      extensionCatalog.value = { ...original, generation }
+      await flushPromises()
+      expect(getNodePackStatus).toHaveBeenCalledOnce()
+      finish(status())
+      await flushPromises()
+      expect(getNodePackStatus).toHaveBeenCalledTimes(generation === 7 ? 1 : 2)
+      expect(wrapper.find('[data-pack-id="fixture.nodes"]').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+      extensionCatalog.value = original
+    }
   })
   it('ignores an in-flight status read if another tab switches generations', async () => {
     const wrapper = await openPacks(status())

@@ -1,4 +1,4 @@
-"""工作台并发切版、预存和服务授权边界的隔离复现。"""
+"""工作台并发切版和预存边界的隔离复现。"""
 
 import multiprocessing
 from io import BytesIO
@@ -10,20 +10,14 @@ from fastapi.testclient import TestClient
 
 from amvar_node_sdk.examples import workbench as demo
 from amvar_node_sdk.examples.build import build
-from amvar_node_sdk.packaging import build_backend
 from backend.nodes import node_pack_installation as installation
 from backend.nodes.node_pack_installation import NodePackInstallation
 from backend.nodes.node_pack_leases import pack_usage
 from backend.service.api.error_handlers import register_exception_handlers
-from backend.service.api.rest.v2 import node_packs, pack_services
+from backend.service.api.rest.v2 import node_packs
 from backend.service.application.errors import (
     ResourceConflictError,
     ServiceConfigurationError,
-)
-from backend.service.application.node_pack_services.controller import Controller
-from backend.service.application.node_pack_services.records import (
-    Change,
-    Create,
 )
 from tests.test_node_pack_installation import (
     PACK,
@@ -32,7 +26,6 @@ from tests.test_node_pack_installation import (
     _ui,
     _update,
 )
-from tests.test_node_pack_services import Host, wait_status
 from tests.test_node_pack_workbench_api import STATUS, _authorize, _station
 
 
@@ -51,17 +44,10 @@ def api(library, monkeypatch):
     app = FastAPI()
     app.state.node_pack_root = library.root
     app.include_router(node_packs.router)
-    app.include_router(pack_services.router)
     register_exception_handlers(app)
     _authorize(app, projects=("a",))
-    monkeypatch.setattr(pack_services, "ensure_project_known_and_visible", lambda **_: None)
-    controller = Controller(library.root, Host())
-    app.state.node_pack_services = controller
-    try:
-        with TestClient(app) as session:
-            yield session
-    finally:
-        controller.close()
+    with TestClient(app) as session:
+        yield session
 
 
 def _hold_ui(root, ready, release):
@@ -157,138 +143,3 @@ def test_damaged_ui_does_not_prevent_backend_only_rollback(library, api):
     _commit(library, _station("disable", ("ui",)))
     with pytest.raises(ServiceConfigurationError):
         _commit(library, _station("enable", ("ui",)))
-
-
-def _service_zip(root, version):
-    """生成配置修订不变、独占资源不同的两个离线服务版本。"""
-    manifest, files = demo.backend(version)
-    manifest["services"] = [{
-        "serviceId": "listener", "entrypoint": "custom_nodes.example_station.runtime:Listener",
-        "configSchema": {"type": "object"}, "resources": [f"device:sim-{version}"], "timeoutSeconds": 10,
-    }]
-    files["runtime.py"] += b"""
-class Listener:
-    def __init__(self, context, config):
-        pass
-    def start(self):
-        pass
-    def get_health(self):
-        return True
-    def stop(self):
-        pass
-"""
-    return build_backend(
-        root / (version + ".zip"), publisher=demo.PUBLISHER, release="service-" + version,
-        manifest=manifest, files=files,
-    ).read_bytes()
-
-
-def test_service_api_rejects_approval_after_same_version_reactivation(library, api):
-    """同版本重新启用也要换代，确认与写入之间发生切换时返回冲突。"""
-    _commit(library, _station(parts=("backend",), enabled=False), _service_zip(library.root, "1.0.0"))
-    assert api.get(STATUS).json()["packages"][demo.PACK]["activation"] == 0
-    _commit(library, _station("enable", ("backend",)))
-    generation = api.get(STATUS).json()["packages"][demo.PACK]["activation"]
-    url = "/node-pack-services"
-    create = {
-        "project_id": "a", "operation_id": str(uuid4()), "name": "local", "service_id": "listener",
-        "pack_id": demo.PACK, "expected_generation": generation,
-    }
-    for invalid in (-1, True, str(generation)):
-        assert api.post(url, json={**create, "expected_generation": invalid}).status_code == 422
-    response = api.post(url, json=create)
-    assert response.status_code == 201
-    instance = response.json()["instance_id"]
-    _commit(library, _station("disable", ("backend",)))
-    _commit(library, _station("enable", ("backend",)))
-    assert api.post(url, json=create).json() == response.json()
-    assert api.post(url, json={**create, "operation_id": str(uuid4())}).status_code == 409
-    configure = {
-        "project_id": "a", "operation_id": str(uuid4()), "action": "configure", "config": {},
-        "expected_version": 1, "config_revision": 1, "expected_generation": generation,
-    }
-    action = f"{url}/{instance}/operations"
-    assert api.post(action, json=configure).status_code == 409
-    configure["expected_generation"] = api.get(STATUS).json()["packages"][demo.PACK]["activation"]
-    assert api.post(action, json=configure).json()["config_revision"] == 2
-
-
-def test_old_tab_must_not_start_a_different_service_release(library):
-    """实例版本与配置修订相同也不能以切版前的批准启动新资源。"""
-    _commit(library, _station(parts=("backend",), enabled=True), _service_zip(library.root, "1.0.0"))
-    old = library.read().packages[demo.PACK]
-    controller = Controller(library.root, Host())
-    controller.thread.start()
-    try:
-        create = Create(
-            project_id="a", operation_id=uuid4(), name="offline", pack_id=demo.PACK, service_id="listener",
-            expected_generation=old.activation,
-        )
-        row = controller.operate(create, "operator", "static")
-        request = Change(
-            operation_id=uuid4(), project_id="a", action="start", expected_version=row.version,
-            config_revision=row.config_revision, expected_generation=old.activation,
-        )
-        _commit(library, _station("upgrade", ("backend",)), _service_zip(library.root, "1.1.0"))
-        new = library.read().packages[demo.PACK]
-        assert new.runtime.digest != old.runtime.digest and new.activation != old.activation
-        # 原请求回查仍返回对应操作的结果，新的创建、配置和启动必须重新确认。
-        assert controller.operate(create, "operator", "static") == row
-        stale = (
-            (create.model_copy(update={"operation_id": uuid4()}), ""),
-            (request.model_copy(update={"action": "configure", "config": {}}), row.instance_id),
-            (request, row.instance_id),
-        )
-        for body, target in stale:
-            with pytest.raises(ResourceConflictError) as conflict:
-                controller.operate(body, "operator", "static", target)
-            assert conflict.value.details["reason"] == "stale_generation"
-        assert controller.list("a") == [row]
-        # 无关包的安装改变全局代次，不应使目标包的批准失效。
-        provider, _ = build(library.root)
-        _commit(library, _change(enabled=True), provider.read_bytes())
-        assert library.read().generation > new.activation
-        current = request.model_copy(update={"operation_id": uuid4(), "expected_generation": new.activation})
-        controller.operate(current, "operator", "static", row.instance_id)
-        running = wait_status(controller, "running")
-        assert controller.registry.instances[row.instance_id].digests[demo.PACK] == new.runtime.digest
-        stop = request.model_copy(update={"operation_id": uuid4(), "action": "stop", "expected_version": running.version})
-        assert not controller.operate(stop, "operator", "static", row.instance_id).desired
-    finally:
-        controller.close()
-
-
-def test_generation_guard_covers_persistence_and_legacy_receipts(library, monkeypatch):
-    """确认锁持续到写入完成，兼容不含启用代次的历史回执。"""
-    _commit(library, _station(parts=("backend",), enabled=True), _service_zip(library.root, "1.0.0"))
-    current = library.read().packages[demo.PACK]
-    controller = Controller(library.root, Host())
-    try:
-        legacy = Create(project_id="a", operation_id=uuid4(), name="old", pack_id=demo.PACK, service_id="listener")
-        controller.operate(legacy, "operator", "static")
-        receipt = controller.registry.operations[str(legacy.operation_id)]
-        old_payload = legacy.model_dump(mode="json", exclude={"expected_generation"})
-        assert receipt.fingerprint == installation.fingerprint(["operator", "static", "", old_payload])
-        original = controller._write
-        checked = []
-
-        def verify_write():
-            """持久化前模拟另一安装者尝试切换目标包。"""
-            with pytest.raises(ResourceConflictError), pack_usage(library.root, ["ui:" + demo.PACK], exclusive=True):
-                pytest.fail("服务操作尚未落盘，安装者不应取得排他锁")
-            checked.append(True)
-            original()
-
-        with monkeypatch.context() as patch:
-            patch.setattr(controller, "_write", verify_write)
-            create = legacy.model_copy(update={"operation_id": uuid4(), "expected_generation": current.activation})
-            row = controller.operate(create, "operator", "static")
-            change = Change(
-                operation_id=uuid4(), project_id="a", action="configure", config={}, expected_version=row.version,
-                config_revision=row.config_revision, expected_generation=current.activation,
-            )
-            controller.operate(change, "operator", "static", row.instance_id)
-        with pack_usage(library.root, ["ui:" + demo.PACK], exclusive=True):
-            assert checked == [True, True]
-    finally:
-        controller.close()

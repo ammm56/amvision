@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiV2Request } from '@/shared/api/http-client'
 import { inspectArchive } from './node-pack-change'
 import {
-  commitNodePackChange, getNodePackOperation, getNodePackStatus, getNodePackZip, listInstances,
-  previewNodePackChange, submitServiceCommand, type NodePackChange,
+  commitNodePackChange, getNodePackOperation, getNodePackStatus, getNodePackZip,
+  previewNodePackChange, type NodePackChange,
 } from './node-pack-status.service'
 
 vi.mock('@/shared/api/http-client', () => ({ apiV2Request: vi.fn() }))
@@ -42,13 +42,6 @@ describe('node pack v2 client', () => {
     expect(apiV2Request).toHaveBeenCalledWith('/workflows/node-packs/operations/abc', { cache: 'no-store' })
   })
 
-  it('limits services to the project and never retries a write after authentication', async () => {
-    await listInstances('project')
-    await submitServiceCommand({ project_id: 'project', operation_id: 'x', action: 'stop', expected_version: 2, config_revision: 1 }, 'instance')
-    expect(apiV2Request).toHaveBeenCalledWith('/workflows/node-pack-services', { cache: 'no-store', query: { project_id: 'project' } })
-    expect(apiV2Request).toHaveBeenCalledWith('/workflows/node-pack-services/instance/operations',
-      expect.objectContaining({ method: 'POST', retryOnUnauthorized: false }))
-  })
 })
 
 describe('inspectArchive', () => {

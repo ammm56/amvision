@@ -67,11 +67,26 @@ def test_wheel_owners_check_one_existing_file_per_module(tmp_path, monkeypatch):
     assert validation._distribution_owners()["sample"] == ["second"]
 
 
-def test_source_validation_keys_on_bytes_permissions_and_depth(tmp_path):
+def test_wheel_entrypoint_requires_exact_existing_path(tmp_path):
+    """同名文件和失效记录不能冒充已解析的入口，也无需枚举整个 wheel。"""
+    origin = tmp_path / "sample" / "__init__.py"
+    origin.parent.mkdir()
+    origin.touch()
+    records = {"RECORD": "other/__init__.py,,\n"}
+    dist = SimpleNamespace(read_text=records.get, locate_file=tmp_path.joinpath)
+    assert not validation._owns_entrypoint(dist, origin)
+    records["RECORD"] += "sample/__init__.py,,\n"
+    assert validation._owns_entrypoint(dist, origin)
+    origin.unlink()
+    assert not validation._owns_entrypoint(dist, origin)
+
+
+@pytest.mark.parametrize("padding", [0, 33 * 1024])
+def test_source_validation_keys_on_bytes_permissions_and_depth(tmp_path, padding):
     """权限缩减、同名文件替换及路径深度变化都需要重新检查。"""
     path = tmp_path / "pkg" / "main.py"
     path.parent.mkdir()
-    path.write_bytes(b"import sample\nfrom .. import helper")
+    path.write_bytes(b"import sample\nfrom .. import helper\n#" + b"x" * padding)
     manifest = SimpleNamespace(
         files=[SimpleNamespace(file="pkg/main.py")], imports={"sample": "distribution"}
     )
@@ -85,6 +100,6 @@ def test_source_validation_keys_on_bytes_permissions_and_depth(tmp_path):
     with pytest.raises(ValueError, match="跨包相对"):
         validation.validate_sources(manifest, path.parent)
     manifest.files[0].file = "pkg/main.py"
-    path.write_bytes(b"import backend")
+    path.write_bytes(b"import backend\n#" + b"x" * padding)
     with pytest.raises(ValueError, match="未授权"):
         validation.validate_sources(manifest, tmp_path)

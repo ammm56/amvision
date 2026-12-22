@@ -32,15 +32,12 @@
       <Button v-if="canRead && denied" variant="secondary" @click="loadCatalog">{{ t('customNodes.ui.retry') }}</Button>
     </EmptyState>
     <template v-else>
-    <NodePackServices v-if="activeTab === 'services'" ref="services" :key="identity" :declarations="nodePackStatus?.services ?? {}"
-      :can-manage="canManage && canWrite" :stale="stale.packs" :packages="nodePackStatus?.packages ?? {}" @refresh="loadCatalog" />
-    <template v-else>
     <p v-if="ready && stale[readKey]" class="muted-note" role="status">
-      {{ t('customNodes.ui.loadFailed') }} {{ checked[readKey] ? t('customNodes.ui.lastRead', { time: formatTimestamp(checked[readKey]) }) : '' }}
+      {{ readFailure(readKey) }} {{ checked[readKey] ? t('customNodes.ui.lastRead', { time: formatTimestamp(checked[readKey]) }) : '' }}
     </p>
     <PageLoading v-if="loading && !ready" />
-    <EmptyState v-else-if="!ready" :title="t('customNodes.ui.loadFailed')">
-      <Button variant="secondary" @click="loadCatalog">{{ t('customNodes.ui.retry') }}</Button>
+    <EmptyState v-else-if="!ready" :title="readFailure(readKey)">
+      <Button variant="secondary" @click="refresh">{{ t('customNodes.ui.retry') }}</Button>
     </EmptyState>
 
     <section v-else-if="activeTab === 'nodes'" class="catalog-workbench paged-workbench__region">
@@ -150,7 +147,6 @@
       v-model:selected="selectedNodePackId" @change="beginChange" @nodes="browseNodes" @refresh="refresh"
       @issues="issueCount = $event" />
     </template>
-    </template>
   </section>
 </template>
 
@@ -187,10 +183,9 @@ import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import NodeCatalogDetail from './NodeCatalogDetail.vue'
 import NodePackChangeDrawer from './NodePackChangeDrawer.vue'
 import NodePackLibrary from './NodePackLibrary.vue'
-import NodePackServices from './NodePackServices.vue'
 
 type SelectValue = string | number | boolean | null
-type CatalogTabId = 'nodes' | 'packs' | 'diagnostics' | 'services'
+type CatalogTabId = 'nodes' | 'packs' | 'diagnostics'
 interface NodePackOption {
   id: string
   displayName: string
@@ -214,14 +209,20 @@ const denied = ref(false)
 const canManage = computed(() => canRead.value && !denied.value && session.hasScopes(['node-packs:manage']))
 const identity = computed(() => JSON.stringify([session.currentUser?.principal_id, session.currentUser?.project_ids, session.currentUser?.scopes]))
 const issueCount = ref<number>()
-const services = ref<InstanceType<typeof NodePackServices> | null>(null)
-const search = reactive({ nodes: '', packs: '', diagnostics: '', services: '' })
+const search = reactive({ nodes: '', packs: '', diagnostics: '' })
 const keyword = computed({ get: () => search[activeTab.value], set: (value) => { search[activeTab.value] = value } })
-const offsets = reactive({ nodes: 0, packs: 0, diagnostics: 0, services: 0 })
+const offsets = reactive({ nodes: 0, packs: 0, diagnostics: 0 })
 const limits = reactive({ nodes: 20, packs: 20, diagnostics: 20, services: 20 })
 const pageSection = ref<HTMLElement | null>(null)
-const tabScroll = { nodes: 0, packs: 0, diagnostics: 0, services: 0 }
+const tabScroll = { nodes: 0, packs: 0, diagnostics: 0 }
 const stale = reactive({ nodes: false, packs: false })
+type ReadKey = 'nodes' | 'packs'
+const failures = reactive<Record<ReadKey, 'timeout' | 'denied' | 'failed'>>({ nodes: 'failed', packs: 'failed' })
+function readFailure(key: ReadKey): string {
+  if (failures[key] === 'denied') return t('customNodes.managed.packAccessDenied')
+  const resource = t(key === 'packs' ? 'customNodes.tabs.packs' : 'customNodes.tabs.nodes')
+  return t(failures[key] === 'timeout' ? 'customNodes.managed.readTimeout' : 'customNodes.managed.readError', { resource })
+}
 const checked = reactive({ nodes: '', packs: '' })
 let readGeneration = 0
 let catalogRequest: AbortController | undefined
@@ -293,7 +294,7 @@ async function refreshAfterChange(): Promise<void> {
   if (before === readGeneration) await loadCatalog()
 }
 async function refresh(): Promise<void> {
-  await Promise.all([refreshExtensions(), loadCatalog(), services.value?.reload()])
+  await Promise.all([refreshExtensions(), loadCatalog()])
 }
 
 const allNodes = computed(() => catalog.value?.node_definitions ?? [])
@@ -378,7 +379,6 @@ const tabs = computed<CatalogTabItem[]>(() => [
     { id: 'packs' as const, label: t('customNodes.tabs.packs'), count: nodePackStatus.value ? Object.keys(nodePackStatus.value.packages).length : undefined },
     { id: 'diagnostics' as const, label: t('customNodes.tabs.diagnostics'), count: issueCount.value },
   ] : []),
-  { id: 'services', label: t('customNodes.managed.services') },
 ])
 // 搜索时才构建索引；目录刷新或语言切换自动失效，输入字符不重复解析节点元数据。
 const nodeSearchText = computed(() => new Map(allNodes.value.map((node) => [node.node_type_id, [
@@ -424,11 +424,12 @@ watch(identity, () => {
   activeTab.value = 'nodes'
   if (canRead.value) void loadCatalog()
 }, { immediate: true })
-watch(() => extensionCatalog.value?.generation, generation => {
+watch(() => extensionCatalog.value?.generation, (generation, previous) => {
   // 跨标签页的切换可发生在读取中。开始新的读取，使旧响应无法覆盖最新状态。
   if (generation != null && canRead.value && generation !== nodePackStatus.value?.generation) {
+    // 首次扩展目录与节点包状态并行返回，等当前请求结束后再核对代次。
+    if (previous == null && loading.value && !nodePackStatus.value) return
     void loadCatalog()
-    void services.value?.reload()
   }
 })
 function clearReadAccess(): void {
@@ -437,6 +438,8 @@ function clearReadAccess(): void {
   loading.value = false
   catalog.value = null
   nodePackStatus.value = null
+  stale.nodes = stale.packs = false
+  checked.nodes = checked.packs = ''
   selectedNode.value = null
   selectedNodePackId.value = null
   issueCount.value = undefined
@@ -456,13 +459,14 @@ watch(runtimeKindOptions, (options) => {
 
 async function loadCatalog(): Promise<void> {
   if (!canRead.value) return
+  const initialGeneration = extensionCatalog.value?.generation
   const generation = ++readGeneration
   catalogRequest?.abort()
   catalogRequest = new AbortController()
   const signal = AbortSignal.any([catalogRequest.signal, AbortSignal.timeout(20_000)])
   denied.value = false
   loading.value = true
-  async function read<T>(key: 'nodes' | 'packs', request: () => Promise<T>, save: (value: T) => void): Promise<void> {
+  async function read<T>(key: ReadKey, request: () => Promise<T>, save: (value: T) => void): Promise<void> {
     try {
       const result = await request()
       if (generation !== readGeneration || !canRead.value) return
@@ -471,8 +475,13 @@ async function loadCatalog(): Promise<void> {
       stale[key] = false
     } catch (error) {
       if (generation !== readGeneration) return
+      const timeout = signal.reason?.name === 'TimeoutError'
+        || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError')
+      failures[key] = timeout ? 'timeout' : 'failed'
       if (error instanceof ApiError && [401, 403].includes(error.status) && key === 'packs') {
         nodePackStatus.value = null
+        issueCount.value = undefined
+        failures.packs = 'denied'
         changeIntent.value = null
         selectedNodePackId.value = null
         stale.packs = true
@@ -488,7 +497,12 @@ async function loadCatalog(): Promise<void> {
     read('nodes', () => getWorkflowNodeCatalog({ resolveParameterUi: false }, signal), value => { catalog.value = value }),
     ...(canManage.value ? [read('packs', () => getNodePackStatus(signal), value => { nodePackStatus.value = value })] : []),
   ])
-  if (generation === readGeneration) loading.value = false
+  if (generation !== readGeneration) return
+  loading.value = false
+  const current = extensionCatalog.value?.generation
+  if (initialGeneration == null && current != null && nodePackStatus.value && !stale.packs && nodePackStatus.value.generation < current) {
+    await loadCatalog()
+  }
 }
 
 function selectNode(node: NodeDefinition): void {
@@ -501,7 +515,7 @@ function closeNodeDetails(): void {
 }
 
 async function selectTab(tabId: string): Promise<void> {
-  if (tabId !== 'nodes' && tabId !== 'packs' && tabId !== 'diagnostics' && tabId !== 'services') return
+  if (tabId !== 'nodes' && tabId !== 'packs' && tabId !== 'diagnostics') return
   tabScroll[activeTab.value] = scrollOwner()?.scrollTop ?? 0
   activeTab.value = tabId
   await nextTick()

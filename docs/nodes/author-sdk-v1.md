@@ -54,7 +54,7 @@ python -m amvar_node_sdk.build ./custom_nodes/camera_nodes ./dist/camera.nodes-0
 | --- | --- |
 | `model.loader` | `register_model` 登记 `ModelProvider`，见 [SAM3](../../custom_nodes/sam3_segment_nodes/backend/entry.py) 和 [LocateAnything](../../custom_nodes/locateanything_nodes/backend/entry.py)。YOLOE 使用 `model.pool` |
 | `cloud.process` | 通过 `request.cloud` 使用[点云处理接口](../../amvar_node_sdk/cloud/__init__.py)。同时声明 `cloud.preview` 可用 `register_input_inspector`，见[三维计量](../../custom_nodes/metrology3d_nodes/backend/entry.py)的文件与点云输入检查。导出和保存分别声明 `cloud.export`、`cloud.save` |
-| `device.runtime`、`device.driver`、`device.preview` | 分别对应 `request.devices` 与 `register_worker_startup`、`load_driver`、`register_interactive_preview`。见[海康 MVS](../../custom_nodes/hikrobot_mvs_nodes/backend/entry.py)。启动登记与项目后台服务分开管理 |
+| `device.runtime`、`device.driver`、`device.preview` | 分别对应 `request.devices` 与 `register_worker_startup`、`load_driver`、`register_interactive_preview`。见[海康 MVS](../../custom_nodes/hikrobot_mvs_nodes/backend/entry.py)。启动登记只在运行实例中生效 |
 
 软件专项已收尾。设备模拟和合成图测试不能确定真实采集性能，待相机接入后按[工位验收](node-pack-acceptance.md)实测触发、帧序、预览开关对节拍的影响及断线恢复。
 
@@ -83,7 +83,6 @@ wheel 同时提供[工作台 TypeScript 声明](../../amvar_node_sdk/workbench.d
 | `imports` | 导入根名到分发名的映射，例如 `{"PIL":"Pillow"}`。必须与当前平台 `compatibility.pythonDistributions` 及平台附加分发一致。静态核对版本、模块唯一来源和入口文件摘要，未执行原生库或硬件自检 |
 | `algorithms` | 纯算法公开声明，每项包括本包的 `id`、`version`、`inputSchema` 和 `outputSchema` |
 | `dependencies` | 直接依赖声明。每项包含 `nodePackId`、`versionRange`，以及算法 ID 到版本范围的 `algorithms` 映射或公开类型 ID 的 `payloads` 数组 |
-| `services` | 可选的[项目服务声明](node-pack-services.md)，普通节点注册不触发服务启动 |
 
 `payload_contracts` 中的数据类型 ID 带主版本后缀，例如 `example.length.v1`。同一类型只能由一个提供包声明。节点端口可使用本包类型、显式依赖的类型和宿主内联 JSON 类型。版本范围采用 Python packaging 的版本比较规则。缺少直接或传递依赖、类型冒用、算法版本不符、注册键重复、循环依赖均拒绝启用。
 
@@ -95,7 +94,7 @@ wheel 同时提供[工作台 TypeScript 声明](../../amvar_node_sdk/workbench.d
 
 - `request.control.checkpoint()` 在取消或超时后抛错。`remaining_seconds()` 返回剩余秒数，`cancelled()` 查询取消或到期。`progress(completed, total, message)` 最多每 100 毫秒报告一次，文本截取前 256 字符。`on_cleanup(callback)` 登记无参数清理，在退出时逆序执行。
 - `request.call(provider, algorithm, value)` 只能使用已声明的直接依赖。提供方同步接收只读值和执行控制，返回 JSON 值。子调用继承取消和剩余预算，受提供包最大时限约束，不能获取消费者的资源或业务上下文。
-- 节点按默认串行策略执行。可在节点 `metadata.resources` 声明资源模板数组，例如 `["device:{camera_id}"]`。宿主按节点参数解析并在调用前取得与后台服务共享的排他占用，清理完成后释放。`request.resources` 返回已取得的键。无受管根目录时拒绝资源调用。
+- 节点按默认串行策略执行。可在节点 `metadata.resources` 声明资源模板数组，例如 `["device:{camera_id}"]`。宿主按节点参数解析并在调用前取得跨进程的排他占用，清理完成后释放。`request.resources` 返回已取得的键。无受管根目录时拒绝资源调用。
 
 本版面向受信任的本地 Python 代码。接口限制和静态导入检查不构成恶意代码沙箱。扩展设计参见[设计稿](node-pack-sdk-design.md)。验证见[独立安装及双包测试](../../tests/test_author_node_sdk.py)。
 

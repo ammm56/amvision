@@ -13,14 +13,7 @@
       <StatusBadge tone="warning">{{ t('customNodes.ui.warning') }}</StatusBadge>
       <span>{{ describe(warning) }}</span>
     </p>
-    <h3 v-if="impact.services?.length || hasReferences">{{ t('customNodes.ui.changeImpact') }}</h3>
-    <section v-if="impact.services?.length">
-      <h4>{{ t('customNodes.managed.services') }}</h4>
-      <ul><li v-for="service in impact.services" :key="service.instance_id">
-        {{ service.project_id }} · {{ service.name }} · {{ service.service_id }}
-        <span v-if="service.state">{{ t('customNodes.managed.' + service.state) }}</span>
-      </li></ul>
-    </section>
+    <h3 v-if="hasReferences">{{ t('customNodes.ui.changeImpact') }}</h3>
     <dl v-if="hasReferences" class="pack-impact__summary">
       <div v-for="group in groups" :key="group.id">
         <dt>{{ group.label }}</dt>

@@ -101,6 +101,7 @@ class WorkflowSubmitter:
         execution_request = WorkflowRuntimeInvokeRequest(
             input_bindings=input_bindings,
             execution_metadata=build_trigger_execution_metadata(request),
+            entry_key="trigger:" + request.trigger_source.display_name.strip(),
             timeout_seconds=request.trigger_source.reply_timeout_seconds,
         )
         response_outputs: dict[str, object] | None = None

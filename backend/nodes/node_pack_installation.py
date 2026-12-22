@@ -181,12 +181,11 @@ def _select(package: Package, change: Change, archive: Archive | None, actor: st
 
 
 class NodePackInstallation:
-    """管理一个持久根。impact 提供项目占用，disable 负责停用项目服务。"""
+    """管理一个持久根。impact 提供项目占用。"""
 
     def __init__(
         self, root: Path, *,
         impact: Callable[[Snapshot, Snapshot, set[str], bool], dict] | None = None,
-        disable: Callable[[str], None] | None = None,
     ) -> None:
         """root 为 .amvision-node-packs 的父目录。"""
         self.root = Path(root).resolve()
@@ -195,7 +194,6 @@ class NodePackInstallation:
         self.operations = self.store / "operations"
         self.journal = self.operations / "pending.json"
         self.impact = impact
-        self.disable = disable
 
     def initialize(self) -> Snapshot:
         """空库建零号指针。已有代次缺失指针时禁止重新初始化。"""
@@ -547,8 +545,6 @@ class NodePackInstallation:
                     self._confirm(plan, change, actor, expected_revision)
                     _write(self.journal, record)
                     try:
-                        if not plan.ui_only and not package.runtime and self.disable:
-                            self.disable(key)
                         with pack_usage(self.root, plan.leases, exclusive=True):
                             self._confirm(plan, change, actor, expected_revision)
                             if candidate:

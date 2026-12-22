@@ -69,7 +69,8 @@
             <Button size="sm" :loading="loading || versionLoading" @click="refreshContext()"><RefreshCw :size="14" />{{ t('common.refresh') }}</Button>
           </div>
           <div class="trigger-wizard__grid">
-            <label class="field"><span>{{ common('name') }}</span><input v-model.trim="name" :maxlength="maxNameLength" :placeholder="w('namePlaceholder')" required /></label>
+            <label class="field"><span>{{ common('name') }}</span><SelectField v-if="entryOptions" :model-value="name" :aria-label="common('name')" :options="entryOptions" @update:model-value="chooseEntry(String($event))" />
+            <input v-else v-model.trim="name" :maxlength="maxNameLength" :placeholder="w('namePlaceholder')" required /></label>
             <label class="field"><span>{{ w('application') }}</span><SelectField :model-value="applicationId" :options="applicationOptions" :disabled="loading || applicationsFailed" :aria-label="w('application')" @update:model-value="requestTargetChange('application', $event)" /></label>
             <label class="field"><span>{{ w('runtime') }}</span><SelectField :model-value="runtimeId" :options="runtimeOptions" :disabled="loading || applicationsFailed || runtimesFailed || !applicationId" :aria-label="w('runtime')" @update:model-value="requestTargetChange('runtime', $event)" /></label>
             <div class="trigger-wizard__instance">
@@ -84,6 +85,7 @@
               <div v-else>—</div>
             </div>
           </div>
+          <InlineMessage v-if="entryOptions && !entryOptions.length" tone="warning" message="此版本没有启用外部触发节点，请先在图中添加入口并发布。" />
           <InlineMessage v-if="contextNotice" tone="warning" :message="contextNotice" />
           <div v-if="!loading && !applicationsFailed && !runtimesFailed && applicationId && !runtimes.length">
             <p>{{ w('noRuntime') }}</p>
@@ -116,7 +118,8 @@
 
         <section v-if="(editing ? editTab === 'connection' : step === 1) && protocol" class="trigger-wizard__section" :inert="editing && (Boolean(editPending) || saving || !confirmedStopped)">
           <h2>{{ editing ? e('configuration') : w('protocol') }} · {{ common(protocol) }}</h2>
-          <label v-if="editing" class="field trigger-wizard__edit-name"><span>{{ common('name') }}</span><input v-model.trim="name" :maxlength="maxNameLength" required /></label>
+          <label v-if="editing" class="field trigger-wizard__edit-name"><span>{{ common('name') }}</span><SelectField v-if="entryOptions" :model-value="name" :aria-label="common('name')" :options="entryOptions" @update:model-value="chooseEntry(String($event))" />
+            <input v-else v-model.trim="name" :maxlength="maxNameLength" required /></label>
           <p v-else class="trigger-wizard__hint">{{ protocolDescription(protocol) }}</p>
           <div v-if="!isDirectory" class="trigger-wizard__grid">
             <label v-if="protocol === 'zeromq-topic'" class="field"><span>{{ w('endpoint') }}</span><input v-model.trim="endpoint" placeholder="tcp://127.0.0.1:5555" required /></label>
@@ -453,8 +456,25 @@ const isDirectory = computed(() => Boolean(protocol.value && isDirectoryProtocol
 const resultMode = computed(() => !isDirectory.value ? 'sync-reply' : protocol.value === 'directory-watch' ? 'event-only' : pollDelivery.value)
 const applicationOptions = computed(() => applications.value.map(item => ({ value: item.application_id, label: item.display_name || item.application_id })))
 const runtimeOptions = computed(() => runtimes.value.map(item => ({ value: item.workflow_runtime_id, label: item.display_name || item.workflow_runtime_id })))
-const inputs = computed(() => version.value ? readPublishedBindings(version.value, 'inputs') : [])
-const outputs = computed(() => version.value ? readPublishedBindings(version.value, 'outputs') : [])
+const entryOptions = computed(() => {
+  const routes = version.value?.contract.entry_routes_v1
+  if (!Array.isArray(routes)) return null
+  return routes.flatMap(route => {
+    if (!route || typeof route !== 'object' || !('key' in route)
+      || typeof route.key !== 'string' || !route.key.startsWith('trigger:')) return []
+    const value = route.key.slice('trigger:'.length)
+    return [{ value, label: value }]
+  })
+})
+function chooseEntry(value: string) {
+  if (name.value === value) return
+  name.value = value
+  selectedOutputs.value = []
+  rejectedMappings.value = {}
+  draftChanged.value = true
+}
+const inputs = computed(() => version.value ? readPublishedBindings(version.value, 'inputs', name.value) : [])
+const outputs = computed(() => version.value ? readPublishedBindings(version.value, 'outputs', name.value) : [])
 const imageInputOptions = computed(() => {
   const kind = protocol.value
   const options = kind ? inputs.value.filter(binding => binding.type === 'image-ref.v1' && supportsWizardInput(kind, binding, capabilities.value))
@@ -469,6 +489,7 @@ const defaultImageInput = computed(() => imageInputOptions.value.find(option => 
   ?? imageInputOptions.value.find(option => option.value === 'request_image_ref')?.value
   ?? imageInputOptions.value[0]?.value ?? '')
 const canSelectInstance = computed(() => !applicationsFailed.value && !capabilitiesFailed.value && !runtimesFailed.value
+  && (!entryOptions.value || entryOptions.value.some(item => item.value === name.value))
   && Boolean(runtime.value && version.value && protocol.value && availableProtocols.value.includes(protocol.value)))
 const chosenOutputs = computed(() => resultMode.value === 'event-only' ? [] : outputs.value.filter(item => selectedOutputs.value.includes(item.id)))
 const reviewProtocol = computed(() => pending.value?.kind || protocol.value)
@@ -1059,6 +1080,9 @@ async function loadVersion(): Promise<void> {
       return
     }
     version.value = detail
+    if (!editing.value && entryOptions.value && !entryOptions.value.some(item => item.value === name.value)) {
+      name.value = entryOptions.value.length === 1 ? entryOptions.value[0].value : ''
+    }
     revisionId.value = target
     if (previousOutputs.length) {
       selectedOutputs.value = selectedOutputs.value.filter(selected => outputs.value.some(output =>

@@ -50,7 +50,7 @@ describe('工作台扩展请求', () => {
     vi.useFakeTimers()
     for (const [path, method, body, duration] of [
       ['/workflows/node-packs/status', 'GET', undefined, 20_000],
-      ['/workflows/node-pack-services', 'POST', { operation_id: 'a' }, 120_000],
+      ['/workflows/node-packs/changes', 'POST', { operation_id: 'a' }, 120_000],
       ['/workflows/node-packs/changes', 'POST', new FormData(), 300_000],
     ] as const) {
       fetchMock.mockClear().mockReturnValueOnce(new Promise(() => undefined))

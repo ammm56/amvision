@@ -32,6 +32,7 @@ class PreviewMemoryExecutionRequest:
     input_bindings: dict = field(default_factory=dict)
     execution_metadata: dict = field(default_factory=dict)
     target_node_id: str | None = None
+    entry_key: str = field(default="invoke", init=False)
     input_port: str | None = None
     input_display: CloudInputDisplayOptions | None = None
 
@@ -121,14 +122,14 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
             )
         )
 
-    def _execute_snapshot_graph(self, *, request, model_session_scope_id):
+    def _execute_snapshot_graph(self, *, request, model_session_scope_id, instance_values):
         """在已有 Scope 内生成显示副本，完成后移除捕获回调，不保留原云。"""
         source = request.execution_metadata.get("_input_preview_source")
         capture = request.execution_metadata.get("_runtime_preview_capture")
         inspection = request.execution_metadata.get("_input_inspection")
         if source is None and inspection is None:
             return super()._execute_snapshot_graph(
-                request=request, model_session_scope_id=model_session_scope_id
+                request=request, model_session_scope_id=model_session_scope_id, instance_values=instance_values
             )
         from backend.service.application.errors import ServiceConfigurationError
         from backend.service.application.workflows.preview.display import (
@@ -198,7 +199,7 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
         capture.input_renderer = (*source, render)
         try:
             return super()._execute_snapshot_graph(
-                request=request, model_session_scope_id=model_session_scope_id
+                request=request, model_session_scope_id=model_session_scope_id, instance_values=instance_values
             )
         finally:
             capture.input_renderer = None

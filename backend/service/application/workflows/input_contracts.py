@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 import json
-from amvar_node_sdk.file_payloads import object_key_belongs_to_project,validate_file_ref
+from copy import deepcopy
 from typing import Final
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError, ValidationError
 
+from amvar_node_sdk.file_payloads import (
+    object_key_belongs_to_project,
+    require_file_ref_payload,
+    require_file_refs_payload,
+    validate_file_ref,
+)
 from backend.contracts.workflows.workflow_graph import (
     FLOW_BINDING_DIRECTION_INPUT,
     FlowApplication,
@@ -17,18 +22,14 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
     WorkflowPayloadContract,
 )
-from amvar_node_sdk.file_payloads import (
-    require_file_ref_payload,
-    require_file_refs_payload,
-)
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.node_pack_loader import NodeCatalogSnapshot
 from backend.service.application.errors import (
+    InvalidRequestError,
     ServiceConfigurationError,
     WorkflowInputError,
 )
 from backend.service.application.ports.object_store import ObjectStore
-
 
 WORKFLOW_APP_CONTRACT_FORMAT: Final = "amvision.workflow-app-contract.v1"
 DEFAULT_INLINE_MAX_BYTES: Final = 1024 * 1024
@@ -440,7 +441,24 @@ def build_workflow_app_public_contract(
                 "payload_schema": _closed_outer_schema(payload_contract.json_schema),
             }
         )
+    from backend.contracts.workflows.entries import ENTRY_PREFIX, graph_entries
+
+    extensions = {}
+    if any(n.node_type_id.startswith(ENTRY_PREFIX) for n in template.nodes):
+        routes = []
+        for entry in graph_entries(template):
+            active_inputs = [i for i in inputs if input_index[i["template_port_id"]].target_node_id in entry.scope]
+            if entry.kind in ("interval", "start", "stop") and any(i["required"] for i in active_inputs):
+                raise InvalidRequestError(f"入口 {entry.node_id} 无法提供外部必填输入")
+            routes.append({
+                "key": entry.key,
+                "node_id": entry.node_id,
+                "inputs": [i["binding_id"] for i in active_inputs],
+                "outputs": [o["binding_id"] for o in outputs if output_index[o["template_port_id"]].source_node_id in entry.scope],
+            })
+        extensions["entry_routes_v1"] = routes
     return {
+        **extensions,
         "format_id": WORKFLOW_APP_CONTRACT_FORMAT,
         "application_id": application.application_id,
         "inputs": inputs,
@@ -453,6 +471,7 @@ def normalize_contract_for_compatibility(
 ) -> dict[str, object]:
     """把公开契约映射到稳定的兼容性比较 profile。"""
     normalized = {
+        **({"entry_routes_v1": contract["entry_routes_v1"]} if "entry_routes_v1" in contract else {}),
         "application_id": contract.get("application_id"),
         "inputs": [],
         "outputs": [],
@@ -796,3 +815,15 @@ __all__ = [
     "find_workflow_app_public_contract_issues",
     "normalize_contract_for_compatibility",
 ]
+
+def contract_for_entry(contract: dict, key: str) -> dict:
+    """仅向指定入口开放本分支的输入和输出。"""
+    if "entry_routes_v1" not in contract:
+        return contract
+    route = next((r for r in contract["entry_routes_v1"] if r["key"] == key), None)
+    if route is None:
+        raise InvalidRequestError(f"工作流没有启用的匹配入口 {key}")
+    return {
+        **contract,
+        **{d: [item for item in contract[d] if item["binding_id"] in route[d]] for d in ("inputs", "outputs")},
+    }

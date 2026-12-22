@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import re
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -11,7 +11,6 @@ from backend.nodes.core_catalog import get_core_workflow_node_definitions
 from custom_nodes.opencv_nodes.workflow.catalog_builder import (
     build_custom_node_catalog_document,
 )
-
 
 EXPECTED_CORE_CATEGORY_COUNTS = {
     "core.input.prompt": 9,
@@ -27,11 +26,12 @@ EXPECTED_CORE_CATEGORY_COUNTS = {
     "core.logic.iteration": 4,
     "core.logic.parallel": 3,
     "core.logic.object": 9,
-    "core.logic.transform": 30,
+    "core.logic.transform": 31,
     "core.logic.value": 7,
-    "core.logic.variable": 3,
+    "core.logic.event": 5,
+    "core.logic.variable": 5,
     "core.logic.rule": 7,
-    "core.model.inference": 13,
+    "core.model.inference": 15,
     "core.model.lifecycle": 5,
     "core.dataset.import": 1,
     "core.dataset.export": 2,
@@ -92,7 +92,7 @@ def test_core_catalog_uses_confirmed_two_level_taxonomy() -> None:
     definitions = get_core_workflow_node_definitions()
     category_counts = Counter(item.category for item in definitions)
 
-    assert len(definitions) == 232
+    assert len(definitions) == 242
     assert category_counts == EXPECTED_CORE_CATEGORY_COUNTS
     assert all(
         _TWO_LEVEL_CATEGORY_PATTERN.fullmatch(item.category) for item in definitions

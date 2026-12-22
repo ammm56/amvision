@@ -260,6 +260,7 @@ class WorkflowRuntimeWorkerManager:
         self.published_inference_gateway = published_inference_gateway
         self._context = managed_spawn_context()
         self.trigger_health = None
+        self.graph_invoke = None
         self._handles: dict[str, _WorkflowRuntimeProcessHandle] = {}
         self._retained_resource_handles: dict[str, _WorkflowRuntimeProcessHandle] = {}
         self._async_runs: dict[str, _WorkflowRuntimeAsyncRunHandle] = {}
@@ -727,6 +728,9 @@ class WorkflowRuntimeWorkerManager:
                         "WorkflowAppRuntime worker 启动完成前已被另一进程接管"
                     )
                 self._handles[workflow_app_runtime.workflow_runtime_id] = handle
+            from .intervals import start_intervals
+
+            start_intervals(handle, runtime_state.health_summary.get("graph_intervals"), self.graph_invoke, self._stopping)
             return runtime_state
         except Exception:
             try:

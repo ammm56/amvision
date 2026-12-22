@@ -1835,6 +1835,21 @@ def _compare_contracts(
     )
     changes: list[dict[str, object]] = []
     breaking_changes: list[dict[str, object]] = []
+    # 节点重命名不改变接口。入口绑定变化可能使调用落到不同流程，要求重新核对。
+    if "entry_routes_v1" in source_contract or "entry_routes_v1" in target_contract:
+        def routes(contract):
+            """对比调用方可见的入口与端口，不比较图内节点 ID 或绘图顺序。"""
+            return {
+                r["key"]: [sorted(r["inputs"]), sorted(r["outputs"])]
+                for r in contract.get("entry_routes_v1", [])
+            }
+
+        source_routes, target_routes = routes(source_contract), routes(target_contract)
+        if source_routes != target_routes or ("entry_routes_v1" in source_contract) != ("entry_routes_v1" in target_contract):
+            breaking_changes.append({
+                "kind": "changed", "direction": "inputs", "binding_id": "工作流入口",
+                "field": "entry_routes_v1", "from": source_routes, "to": target_routes,
+            })
     for direction in ("inputs", "outputs"):
         source_items = _contract_item_index(
             source_compatibility_contract.get(direction)

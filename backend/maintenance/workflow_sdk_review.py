@@ -470,34 +470,8 @@ class WorkflowSdkReview:
             info["desired_status"] = statuses.get(info.get("desired_version"))
             if info["observed"] == "running":
                 info["active_status"] = statuses.get(info.get("active_version"))
-        from backend.service.application.node_pack_services.records import (
-            Registry,
-            load,
-        )
-
-        registry = load(
-            self.loader.custom_nodes_root_dir
-            / ".amvision-node-packs"
-            / "services"
-            / "instances.json",
-            Registry,
-        )
-        services = [
-            instance.status.model_dump(
-                include={
-                    "project_id",
-                    "pack_id",
-                    "service_id",
-                    "instance_id",
-                    "state",
-                    "desired",
-                }
-            )
-            for instance in (registry or Registry()).instances.values()
-        ]
         self.check_generation()
         return {
-            "services": services,
             "generation": self.generation,
             "packages": self.digests,
             "unavailable": sorted(self.loader.load_errors),

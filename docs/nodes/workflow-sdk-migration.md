@@ -11,7 +11,7 @@ conda activate amvision
 python -m backend.maintenance.main migrate-workflow-sdk --output json
 ```
 
-- `packages`、`generation` 和 `unavailable` 表示本次检查的目录。中途切换节点包会中止检查。项目后台服务只列身份和状态。
+- `packages`、`generation` 和 `unavailable` 表示本次检查的目录。中途切换节点包会中止检查。
 - `items` 逐项给出模板、草稿、发布版本和候选指纹。检查节点归属、传递依赖、代码和环境摘要、配置、端口类型、必填连线、应用绑定、展示配置及计量资源。未被应用引用的模板也在范围内。发布原件还要通过文件完整性和内容指纹检查。
 - `runtimes` 记录实际与期望修订对应的版本、触发入口和活动调用数。判断下次启动看 `desired_version`，运行中同时核对 `active_version`。已停止实例的上次活动修订保留原值。真正切换前须重新读取工作台实时健康和触发状态。
 - `valid` 和 `current` 表示通过静态复核。`edit` 表示草稿或模板需要以候选副本重新保存。`republish` 表示来源发布可按新身份生成新版。`review_contract` 表示存在需要下游核对的接口差异。`blocked` 表示候选无法通过校验。单项错误不会隐藏其他项目。检查报告中的逐项状态，命令执行成功不代表所有项都能启动。

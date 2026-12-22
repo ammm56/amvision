@@ -95,6 +95,15 @@ export function useWorkflowNodeClipboard(options: WorkflowNodeClipboardOptions) 
       })
       views = fragment.nodes.map(node => {
         node.node_id = ids.get(node.node_id)!
+        if (node.node_type_id.startsWith('core.event.')) {
+          const start = node.parameters.target_node_id
+          if (typeof start === 'string') {
+            if (ids.has(start)) node.parameters.target_node_id = ids.get(start)!
+            else delete node.parameters.target_node_id
+          }
+          // 粘贴的入口须重新核对后再启用，避免同时驱动同一台设备。
+          node.enabled = false
+        }
         node.ui_state = { ...node.ui_state, x: Number(node.ui_state.x) + dx, y: Number(node.ui_state.y) + dy }
         const view = options.buildView(node)
         if (!view.definition) throw new Error('missing node definition')

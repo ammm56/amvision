@@ -201,7 +201,7 @@ class Extension(_Document):
                 raise ValueError("界面必须使用单文件离线资源")
 
     def matches(self, backend: Artifact, directory: Path) -> bool:
-        """检查版本、节点和参数归属。强制复核和服务类后端仅接受内容摘要。"""
+        """检查版本、节点和参数归属。强制复核的后端仅接受内容摘要。"""
         if content_digest(directory) != backend.digest:
             raise ServiceConfigurationError("后端文件与登记摘要不匹配")
         manifest = NodePackManifest.model_validate(read_document(directory / "manifest.json"))
@@ -231,7 +231,7 @@ class Extension(_Document):
                 return False
         if self.backend.match == "content":
             return backend.digest in self.backend.contentSha256
-        if getattr(manifest, "services", ()) or any(
+        if any(
             node.metadata.get("requires_execution_review") or node.metadata.get("requires_preview_review")
             for node in nodes.values()
         ):

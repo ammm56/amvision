@@ -11,15 +11,16 @@ from time import monotonic
 from types import MappingProxyType
 from uuid import uuid4
 
-from jsonschema import Draft202012Validator, ValidationError as SchemaError
+from jsonschema import Draft202012Validator
+from jsonschema import ValidationError as SchemaError
 from pydantic import ValidationError as ParameterError
-from amvar_node_sdk.errors import WorkflowInputError
 
 from amvar_node_sdk import Control, Definition, Invocation, Registrar
 from amvar_node_sdk.devices import DeviceError
+from amvar_node_sdk.errors import WorkflowInputError
 from amvar_node_sdk.values import NodeError
 from backend.contracts.nodes.node_pack_manifest import NodePackManifest
-from backend.contracts.nodes.node_pack_service import resolve_resources
+from backend.contracts.nodes.node_resources import resolve_resources
 from backend.contracts.workflows.workflow_graph import NodeDefinition
 from backend.nodes.trusted_bindings import binding_loader
 from backend.service.application.errors import (
@@ -28,6 +29,7 @@ from backend.service.application.errors import (
     OperationTimeoutError,
     ServiceConfigurationError,
 )
+from backend.service.application.images.image_matrix import ImageDecodeError
 from backend.service.application.workflows.execution.contracts import (
     WorkflowNodeExecutionRequest,
 )
@@ -389,8 +391,8 @@ def _adapt(
                                 request, values[port.name], control, leases
                             )
                 resources = resolve_resources(node.metadata.get("resources", ()), args)
-                if resources:
-                    from backend.service.application.node_pack_services import (
+                if resources or request.node_id in getattr(request.runtime_context, "reserved_node_resources", {}):
+                    from backend.service.application.workflows.node_resources import (
                         resource_usage,
                     )
 
@@ -398,7 +400,11 @@ def _adapt(
                     root = getattr(request.runtime_context, "node_pack_root", None)
                     if root is None:
                         raise ValueError("当前上下文没有受管资源权限")
-                    leases.enter_context(resource_usage(root, resources))
+                    reserved = getattr(request.runtime_context, "reserved_node_resources", {}).get(request.node_id)
+                    if reserved is None:
+                        leases.enter_context(resource_usage(root, resources))
+                    elif reserved != resources:
+                        raise ValueError("设备资源与启动配置不一致，请停止实例后重新配置")
                     control.checkpoint()
 
                 def call(provider, algorithm, value):
@@ -496,6 +502,14 @@ def _adapt(
             return outputs
         except (OperationCancelledError, OperationTimeoutError):
             raise
+        except ImageDecodeError as exc:
+            # 仅保留宿主解码的公开字段，不能透传节点自定义的错误原文或图片路径。
+            details = {"node_id": request.node_id}
+            if exc.details.get("transport_kind") in ("memory", "storage", "local-path", "local-buffer"):
+                details["transport_kind"] = exc.details["transport_kind"]
+            if exc.details.get("media_type") in ("image/png", "image/jpeg", "image/bmp", "image/tiff", "image/webp"):
+                details["media_type"] = exc.details["media_type"]
+            raise InvalidRequestError("图片节点无法读取输入图片", details=details) from None
         except DeviceError as exc:
             from .node_sdk_devices import device_failure
 
@@ -783,6 +797,6 @@ def register_sdk(
         from .node_sdk_devices import bind_startup, preview_selector
 
         for keys, callback in startups.items():
-            registry.register_worker_startup(keys, bind_startup(manifest, callback))
+            registry.register_worker_startup(keys, bind_startup(manifest, callback, by_type))
         for key, callback in previews.items():
             registry.register_interactive_preview(key, preview_selector(callback))

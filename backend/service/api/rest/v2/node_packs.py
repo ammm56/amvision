@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Iterator
+from concurrent.futures import Future
 from functools import partial
 from pathlib import Path
+from threading import Lock
 from typing import Annotated
 from uuid import UUID
 
@@ -53,7 +55,6 @@ def _store(request: Request, principal: AuthenticatedPrincipal) -> NodePackInsta
     return NodePackInstallation(
         state.node_pack_root,
         impact=partial(impact, visible_project_ids=principal.project_ids) if impact else None,
-        disable=getattr(state, "node_pack_disable", None),
     )
 
 
@@ -91,11 +92,37 @@ def operation(operation_id: UUID, request: Request, principal: _Manager) -> dict
     return _store(request, principal).operation(operation_id, principal.principal_id)
 
 
-def _catalog(store: NodePackInstallation) -> tuple[Snapshot, LocalNodePackLoader]:
-    """以同一快照生成静态目录和实际有效的节点包索引。"""
-    state = store.read()
-    loader = LocalNodePackLoader(store.root)
+_reading: dict[tuple[Path, str], Future[LocalNodePackLoader]] = {}
+_reading_lock = Lock()
+
+
+def _load_catalog(root: Path, state: Snapshot) -> LocalNodePackLoader:
+    """每轮重新核对包文件、依赖和节点定义。"""
+    loader = LocalNodePackLoader(root)
     loader.load_snapshot(state)
+    return loader
+
+
+def _catalog(store: NodePackInstallation, *, shared_read: bool = False) -> tuple[Snapshot, LocalNodePackLoader]:
+    """只合并工作台同时读取同一快照的扫描。授权、界面文件和业务操作均独立核验。"""
+    state = store.read()
+    if not shared_read:
+        return state, _load_catalog(store.root, state)
+    key = (store.root, Pointer.of(state).snapshot)
+    pending: Future[LocalNodePackLoader] = Future()
+    with _reading_lock:
+        current = _reading.setdefault(key, pending)
+    if current is not pending:
+        return state, current.result()
+    try:
+        loader = _load_catalog(store.root, state)
+    except BaseException as exc:
+        pending.set_exception(exc)
+        raise
+    finally:
+        with _reading_lock:
+            del _reading[key]
+    pending.set_result(loader)
     return state, loader
 
 
@@ -112,16 +139,8 @@ _UI_ISSUES = {
 def status(request: Request, principal: _Manager) -> dict:
     """返回安装、历史、实际启用和界面配对状态。"""
     store = _store(request, principal)
-    state, loader = _catalog(store)
+    state, loader = _catalog(store, shared_read=True)
     _, ui_codes = _active_extensions(store, state, loader)
-    services = {
-        pack.node_pack_id: [
-            service.model_dump(mode="json", by_alias=True, exclude={"entrypoint"}) for service in pack.services
-        ]
-        for pack in loader.get_node_pack_manifests()
-        if pack.node_pack_id in loader.runtime_digests and pack.services
-    }
-    # 旧快照为保留校验值省略 0，控制接口始终显式返回可用于服务审批的启用代次。
     snapshot = state.model_dump()
     for key, package in state.packages.items():
         snapshot["packages"][key]["activation"] = package.activation
@@ -134,7 +153,7 @@ def status(request: Request, principal: _Manager) -> dict:
                 key=Version, reverse=True,
             )
     return {
-        **snapshot, "unavailable": sorted(loader.load_errors), "services": services,
+        **snapshot, "unavailable": sorted(loader.load_errors),
         "dependency_issues": [item for items in loader.load_diagnostics.values() for item in items],
         "backend_errors": {key: "后端文件、依赖或节点目录校验失败" for key in loader.load_errors},
         "ui_error_codes": ui_codes,
@@ -320,7 +339,7 @@ def catalog(request: Request, principal: _Reader, response: Response) -> dict | 
     """只公开有效扩展与节点操作策略。条件命中前仍核验当前权限和实际文件。"""
     store = _store(request, principal)
     pointer, identity = _revision(store, principal)
-    state, loader = _catalog(store)
+    state, loader = _catalog(store, shared_read=True)
     documents, _ = _active_extensions(store, state, loader)
     extensions = {}
     for key, document in documents.items():

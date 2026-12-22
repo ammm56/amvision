@@ -107,6 +107,9 @@ class WorkflowServiceNodeRuntimeContext:
         default_factory=WorkerResourceWatch, compare=False, repr=False
     )
     node_pack_root: Path | None = None
+    # 由正式实例按次提交，预览仅使用独立副本。
+    reserved_node_resources: dict[str, tuple[str, ...]] = field(default_factory=dict, compare=False, repr=False)
+    instance_values: dict[str, object] = field(default_factory=dict, compare=False, repr=False)
 
     def close(self) -> tuple[ResourceCloseError, ...]:
         """关闭当前 worker 或服务进程持有的共享运行时资源。"""

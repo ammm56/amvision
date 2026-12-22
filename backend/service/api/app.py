@@ -363,9 +363,8 @@ def create_app(
                 from backend.service.api.rest.v2 import (
                     node_pack_controls,
                     node_packs,
-                    pack_services,
                 )
-                for router in (node_packs.router, node_pack_controls.router, pack_services.router):
+                for router in (node_packs.router, node_pack_controls.router):
                     application.include_router(router, prefix="/api/v2/workflows")
             application.include_router(ws_router)
         routes_pending = False
@@ -373,10 +372,6 @@ def create_app(
     def drain_application() -> None:
         """恢复排空与正常退出同样先确认只读采集者停止。"""
         status_monitor.stop()
-        if getattr(application.state, "node_pack_root", None) is not None:
-            from backend.service.application.node_pack_services import stop_services
-
-            stop_services(application)
         bootstrap.drain_runtime(runtime, strict=True)
 
     @asynccontextmanager
@@ -389,12 +384,6 @@ def create_app(
         def finish_startup() -> None:
             """完整恢复后才允许排空控制器接管组件。"""
             nonlocal control
-            if getattr(application.state, "node_pack_root", None) is not None:
-                from backend.service.application.node_pack_services import (
-                    start_services,
-                )
-
-                start_services(application)
             recovery_directory = os.environ.get("AMVISION_HTTP_RECOVERY_DIR")
             if recovery_directory:
                 from backend.service.infrastructure.ipc.local_message.paths import (
@@ -445,20 +434,11 @@ def create_app(
             if control is not None:
                 control.close()
             try:
-                try:
-                    if getattr(application.state, "node_pack_root", None) is not None:
-                        from backend.service.application.node_pack_services import (
-                            stop_services,
-                        )
-
-                        await asyncio.to_thread(stop_services, application)
-                finally:
-                    # 服务排空失败也必须回收 Workflow、Broker 及数据库连接。
-                    if control is not None and control.phase == "closing":
-                        runtime.local_buffer_broker_supervisor.stop(graceful_only=True)
-                        runtime.session_factory.engine.dispose()
-                    else:
-                        bootstrap.stop_runtime(runtime)
+                if control is not None and control.phase == "closing":
+                    runtime.local_buffer_broker_supervisor.stop(graceful_only=True)
+                    runtime.session_factory.engine.dispose()
+                else:
+                    bootstrap.stop_runtime(runtime)
                 liveness.phase = "stopped"
                 if control is not None:
                     control.publish("closed")

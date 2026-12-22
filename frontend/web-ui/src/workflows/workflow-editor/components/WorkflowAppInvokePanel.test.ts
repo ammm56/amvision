@@ -67,6 +67,20 @@ describe('WorkflowAppInvokePanel', () => {
     return { wrapper, invoke, asyncInvoke, submit }
   }
 
+  it('多入口调用面板仅展示调用分支的输入，纯定时应用禁止手动提交', async () => {
+    const { wrapper } = mountInputs()
+    try {
+      const contract = { ...wrapper.props('contract'), entry_routes_v1: [
+        { key: 'invoke', inputs: ['notes'] }, { key: 'trigger:source', inputs: ['parameters'] },
+      ] }
+      await wrapper.setProps({ contract })
+      expect(wrapper.find('[aria-label="notes"]').exists()).toBe(true)
+      expect(wrapper.find('[aria-label="parameters"]').exists()).toBe(false)
+      await wrapper.setProps({ contract: { ...contract, entry_routes_v1: [{ key: 'interval:timer', inputs: [] }] } })
+      expect(wrapper.find('[data-invoke-submit-btn]').exists()).toBe(false)
+    } finally { wrapper.unmount() }
+  })
+
   it('未填写的选填项不发送，保留显式 false、0 和文本，清空后恢复省略', async () => {
     const { wrapper, invoke, submit } = mountInputs()
     try {

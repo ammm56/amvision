@@ -236,8 +236,8 @@ def test_registration_is_atomic(tmp_path):
 
 
 def test_shared_resource_lease(tmp_path):
-    """节点与后台服务共享设备排他锁，资源未授权或已占用时不进入处理器。"""
-    from backend.service.application.node_pack_services import resource_usage
+    """工作流节点共享设备排他锁，资源未授权或已占用时不进入处理器。"""
+    from backend.service.application.workflows.node_resources import resource_usage
 
     def change(manifest, files):
         if manifest["id"] == "example.inspect":
@@ -328,3 +328,28 @@ def test_independent_install(tmp_path):
     assert {p.name: p.read_bytes() for p in (tmp_path / "out").glob("*.zip")} == {
         p.name: p.read_bytes() for p in build(tmp_path / "expected")
     }
+
+
+def test_lock_and_template(tmp_path):
+    """通配和双栈互斥、失败逆序释放、格式表达式拒绝。"""
+    from backend.contracts.nodes.node_resources import resolve_resources
+    from backend.service.application.errors import ResourceConflictError
+    from backend.service.application.workflows.node_resources import resource_usage
+    with resource_usage(tmp_path, ["tcp:[::]:1234"]):
+        with pytest.raises(ResourceConflictError), resource_usage(tmp_path, ["device:A", "tcp:127.0.0.1:1234"]):
+            pytest.fail()
+        with resource_usage(tmp_path, ["device:a", "udp:0.0.0.0:1234"]):
+            pass
+    with pytest.raises(ValueError):
+        resolve_resources(["device:{id.foo}"], {"id": 3})
+
+
+def test_manifest_rejects_independent_services(tmp_path):
+    """不能静默接受已移除的服务声明。"""
+    from backend.contracts.nodes.node_pack_manifest import NodePackManifest
+
+    with ZipFile(next(iter(build(tmp_path)))) as archive:
+        manifest = json.loads(archive.read("backend/manifest.json"))
+    NodePackManifest.model_validate(manifest)
+    with pytest.raises(ValueError, match="services"):
+        NodePackManifest.model_validate({**manifest, "services": []})

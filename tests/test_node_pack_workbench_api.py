@@ -1,8 +1,10 @@
 """工作台 v2 扩展目录、界面配对和设备维护授权的离线回归。"""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import PackageNotFoundError
 from io import BytesIO
+from threading import Event
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -313,6 +315,36 @@ def test_activation_and_conditional_catalog(store, client):
     assert client.get(_entry(upgraded)).status_code == 409
 
 
+def test_concurrent_catalog_reads_share_only_inflight_scan(store, monkeypatch):
+    """状态和目录合并同一快照的在途检查，独立操作和后续刷新都重新读取。"""
+    started, joined = Event(), Event()
+    original = node_packs._load_catalog
+
+    def scan(root, state):
+        """第一轮扫描等到另一读取者加入。"""
+        started.set()
+        assert joined.wait(5)
+        return original(root, state)
+
+    class WaitingFuture(node_packs.Future):
+        """只观察目录读取的等待者。"""
+
+        def result(self, timeout=5):
+            """通知扫描者已有等待请求。"""
+            joined.set()
+            return super().result(timeout)
+
+    with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as patch:
+        patch.setattr(node_packs, "_load_catalog", scan)
+        patch.setattr(node_packs, "Future", WaitingFuture)
+        pending = pool.submit(node_packs._catalog, store, shared_read=True)
+        assert started.wait(5)
+        _, loader = node_packs._catalog(store, shared_read=True)
+        assert pending.result()[1] is loader
+    assert node_packs._catalog(store, shared_read=True)[1] is not loader
+    assert node_packs._catalog(store)[1] is not loader
+
+
 def test_catalog_switch_during_conditional_read_returns_conflict(store, client, monkeypatch):
     """在计算目录内容与核对 ETag 之间切版，禁止按切换前的快照发送 304。"""
     _commit(store, _station(enabled=True), demo.build(store.root)["station-joint-1.0.0"].read_bytes())
@@ -412,11 +444,6 @@ def _device_zip(root, *, pack=demo.PACK, provider="demo-gauge", action="reset"):
     module = pack.replace(".", "_")
     manifest.update(id=pack, module=module)
     manifest["entrypoints"]["backend"] = f"custom_nodes.{module}.runtime:register"
-    manifest["services"] = [{
-        "serviceId": "listener", "entrypoint": f"custom_nodes.{module}.runtime:Listener",
-        "configSchema": {"type": "object"}, "resources": ["device:sim"],
-        "capabilities": ["training.anomaly.get"], "timeoutSeconds": 20,
-    }]
     catalog = json.loads(files["catalog.json"].replace(demo.PACK.encode(), pack.encode()))
     node = catalog["node_definitions"][0]
     node["metadata"] = {"device_provider": "demo-gauge", "device_actions": ["reset"]}
@@ -455,10 +482,7 @@ def test_device_actions_require_current_binding_grant_and_worker_token(store, cl
         result = store.preview(_station(enabled=True), "admin", BytesIO(_device_zip(store.root, **invalid)))
         assert "ui_incompatible" in result["blockers"]
     _commit(store, _station(enabled=True), _device_zip(store.root))
-    assert client.get(STATUS).json()["services"][demo.PACK] == [{
-        "serviceId": "listener", "schemaVersion": 1, "configSchema": {"type": "object"},
-        "resources": ["device:sim"], "capabilities": ["training.anomaly.get"], "timeoutSeconds": 20,
-    }]
+    assert "services" not in client.get(STATUS).json()
     snapshot = {
         "format_id": "amvar.runtime-device-status.v1", "provider": "demo-gauge", "serial_number": "unit",
         "state": "blocked", "available": False, "state_token": "old", "actions": ["reset"],

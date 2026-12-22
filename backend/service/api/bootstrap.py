@@ -974,6 +974,9 @@ class BackendServiceBootstrap(
                 runtime_service=trigger_workflow_runtime_service
             ),
         )
+        workflow_runtime_worker_manager.graph_invoke = (
+            trigger_workflow_runtime_service.invoke_workflow_app_runtime_with_response
+        )
         workflow_runtime_worker_manager.trigger_health = trigger_source_supervisor.get_health
         return BackendServiceRuntime(
             settings=settings,

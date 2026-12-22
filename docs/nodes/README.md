@@ -12,12 +12,12 @@
 
 ## 文档
 
-- [受管节点包后端与验收](node-pack-backend.md)汇总现行边界、切版、复核和模拟测试。接口见[作者 SDK](author-sdk-v1.md)、[本机安装库](../api/node-pack-installation.md)与[项目后台服务](../api/node-pack-services.md)。
+- [受管节点包后端与验收](node-pack-backend.md)汇总现行边界、切版、复核和模拟测试。接口见[作者 SDK](author-sdk-v1.md)、[本机安装库](../api/node-pack-installation.md)与[工作流入口](../architecture/workflows/workflow-entries.md)。
 - [工作台运行时扩展与作者 SDK](node-pack-workbench.md)说明独立交付、页面和面板、编辑器、预览与故障处理。可用[无硬件验收](node-pack-acceptance.md#工作台无硬件验收)验证完整流程。
 - [源码目录的 Node Pack manifest](node-pack-manifest.md)保留早期格式与能力说明，当前构建使用[作者 SDK](author-sdk-v1.md)。
 - [节点包设计评审记录](node-pack-review.md)保留立项时的产品边界和后续工作。
 - [管理、离线交付与外部市场接入](node-pack-marketplace.md)说明本机生命周期和未来客户端接入边界。市场平台在其他仓库开发。详见[宿主依赖和单包 ZIP](node-pack-offline-runtime.md)。
-- [作者 SDK 与执行](node-pack-sdk-design.md)、[项目后台服务和平台能力](node-pack-services.md)、[工作台页面与面板](node-pack-workbench.md)分别说明开发接口、运行范围和交互约束。
+- [作者 SDK 与执行](node-pack-sdk-design.md)、[工作流入口](../architecture/workflows/workflow-entries.md)、[工作台页面与面板](node-pack-workbench.md)分别说明开发接口、运行范围和交互约束。
 - [性能、结果与长期运行验收设计](node-pack-acceptance.md)说明对照、故障模拟和工位指标。[D 阶段无硬件验收](node-pack-stage-d.md)记录复现命令、修复结果和待验证范围。
 - [多工作流取图与调度](node-pack-cadence.md)区分未发送、明确拒绝、结果未知和返回超期，记录 100 ms 同步与错峰调用对照。
 - [四路同步取图复核](node-pack-controlled.md)按背景负载、工作台订阅和显式双图返回对照启动时间、超期和 GC。

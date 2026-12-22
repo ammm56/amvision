@@ -180,7 +180,7 @@ def bind_worker(manifest, context, check):
     return DeviceWorker(owner, acquire)
 
 
-def bind_startup(manifest, callback):
+def bind_startup(manifest, callback, definitions):
     """只复制允许预连接的静态配置。"""
 
     def prepare(nodes, context):
@@ -192,6 +192,9 @@ def bind_startup(manifest, callback):
             if not active:
                 raise RuntimeError("启动登记已结束")
 
+        from .node_resources import reserve_worker_resources
+
+        reserve_worker_resources(context, nodes, definitions)
         worker = bind_worker(manifest, context, check)
         if worker is None:
             raise ServiceConfigurationError("设备预连接缺少正式 Worker 身份")

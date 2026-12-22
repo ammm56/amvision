@@ -159,7 +159,7 @@ describe('NodePackChangeDrawer', () => {
     const wrapper = await setup({ action: 'uninstall', node_pack_id: 'fixture.nodes' })
     vi.mocked(previewNodePackChange).mockResolvedValue({
       ...preview(), blockers: ['runtime_busy_or_unconfirmed'], warnings: [{ reason: 'runtime_in_use' }],
-      impact: { services: [{ project_id: 'line-a', service_id: 'svc', instance_id: 'id', name: 'listener' }] },
+      impact: { runtimes: [{ project_id: 'line-a', application_id: 'app', runtime_id: 'id', name: 'listener', state: 'running', release: 'busy_or_unconfirmed' }] },
     })
     await wrapper.get('[data-testid="pack-preview"]').trigger('click')
     await flushPromises()

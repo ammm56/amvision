@@ -161,8 +161,6 @@ def test_prepare_while_busy_and_rollback(store, monkeypatch):
     provider, _ = build(store.root)
     calls = []
     monkeypatch.setattr(installation, "validate_candidate", lambda *args: calls.append(args))
-    disabled = []
-    store.disable = disabled.append
     _commit(store, _change(enabled=True), provider.read_bytes())
     update = _update(provider)
     activate = _change("upgrade", versions={"backend": "1.1.0"})
@@ -179,10 +177,8 @@ def test_prepare_while_busy_and_rollback(store, monkeypatch):
     assert store.read().packages[PACK].backend.version == "1.1.0"
     _commit(store, _change("rollback", versions={"backend": "1.0.0"}))
     assert store.read().packages[PACK].backend.version == "1.0.0"
-    assert not disabled
     _commit(store, _change("disable"))
     _commit(store, _change("disable"))
-    assert disabled == [PACK]
 
 
 def test_registration_failure_never_commits(store):

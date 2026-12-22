@@ -58,27 +58,7 @@ def _impact(runtime, before: Snapshot, after: Snapshot, affected: set[str], ui_o
         worker_manager=runtime.workflow_runtime_worker_manager,
         trigger_supervisor=runtime.trigger_source_supervisor,
     )
-    from backend.service.application.node_pack_services import affected_services
-
-    services = affected_services(
-        Path(runtime.settings.custom_nodes.installation_root), affected, tuple(visible_project_ids),
-    )
-    blockers = ["runtime_busy_or_unconfirmed"] if result.blocked else []
-    disabling = bool(set(before.digests()) - set(after.digests()))
-    if services["busy"] and not disabling:
-        blockers.append("service_busy_or_unconfirmed")
-    # 停用时安装器先撤销运行意图再重验。两次确认绑定实例身份，允许停机状态变化。
-    instances = services["visible"]
-    if disabling:
-        instances = [{key: value for key, value in row.items() if key not in {"state", "desired"}}
-                     for row in instances]
-    return {**asdict(result), "services": instances, "blockers": blockers}
-
-
-def _disable(root: Path, pack_id: str) -> None:
-    """停止实例并撤销显式运行意图，再交由安装器取得独占锁。"""
-    from backend.service.application.node_pack_services import disable_services
-    disable_services(root, pack_id)
+    return {**asdict(result), "blockers": ["runtime_busy_or_unconfirmed"] if result.blocked else []}
 
 
 def bind_node_pack_control(application: FastAPI, runtime, root: str | None) -> None:
@@ -86,7 +66,6 @@ def bind_node_pack_control(application: FastAPI, runtime, root: str | None) -> N
     state = application.state
     state.node_pack_root = Path(root) if root is not None else None
     if root is not None:
-        state.node_pack_disable = partial(_disable, state.node_pack_root)
         state.node_pack_impact = partial(_impact, runtime)
         state.node_pack_reviews = PreviewReviews()
 

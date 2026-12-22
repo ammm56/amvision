@@ -33,14 +33,6 @@ export interface PackageStatus {
   releases: Record<string, Release>
   owned_nodes: string[]
 }
-export interface ServiceDeclaration {
-  serviceId: string
-  resources: string[]
-  configSchema: Record<string, unknown>
-  capabilities: string[]
-  timeoutSeconds: number
-  schemaVersion: number
-}
 export interface DependencyIssue {
   node_pack_id: string
   version: string
@@ -59,7 +51,6 @@ export interface NodePackStatusResponse {
   dependency_issues?: DependencyIssue[]
   ui_errors: Record<string, string>
   ui_error_codes?: Record<string, string>
-  services: Record<string, ServiceDeclaration[]>
 }
 
 export interface ChangeIntent {
@@ -77,7 +68,6 @@ export interface NodePackImpact {
   published?: { project_id: string; application_id: string; version: string; name?: string }[]
   drafts?: { project_id: string; application_id: string; name: string }[]
   runtimes?: { project_id: string; application_id: string; runtime_id: string; name: string; state: string; release: string }[]
-  services?: { project_id: string; instance_id: string; service_id: string; name: string; state?: string }[]
   blocked?: boolean
 }
 export type Blocker = string | { reason: string; node_pack_id?: string; [key: string]: unknown }
@@ -112,7 +102,6 @@ export interface NodePackOperation {
 }
 
 const packs = '/workflows/node-packs'
-const services = '/workflows/node-pack-services'
 
 export function getNodePackStatus(signal?: AbortSignal): Promise<NodePackStatusResponse> {
   return apiV2Request(packs + '/status', { cache: 'no-store', ...(signal ? { signal } : {}) })
@@ -144,43 +133,4 @@ export function commitNodePackChange(change: NodePackChange, id: string, revisio
 
 export function getNodePackOperation(id: string): Promise<NodePackOperation> {
   return apiV2Request(packs + '/operations/' + encodeURIComponent(id), { cache: 'no-store' })
-}
-
-export interface Instance {
-  instance_id: string
-  project_id: string
-  name: string
-  pack_id: string
-  service_id: string
-  version: number
-  config_revision: number
-  generation: number
-  desired: boolean
-  state: 'stopped' | 'starting' | 'running' | 'stopping' | 'unconfirmed' | 'backoff' | 'blocked'
-  failures: number
-  retry_at: number
-  last_ready_at: number | null
-  released_at: number | null
-  reason: string | null
-}
-
-export type ServiceCommand = {
-  project_id: string
-  operation_id: string
-} & (
-  | { name: string; pack_id: string; service_id: string; expected_generation: number; config: Record<string, unknown> }
-  | ({ expected_version: number; config_revision: number } & (
-    | { action: 'configure'; expected_generation: number; config: Record<string, unknown> }
-    | { action: 'start'; expected_generation: number; capabilities: string[] }
-    | { action: 'stop' }
-  ))
-)
-
-export function listInstances(projectId: string, signal?: AbortSignal): Promise<Instance[]> {
-  return apiV2Request(services, { query: { project_id: projectId }, cache: 'no-store', ...(signal ? { signal } : {}) })
-}
-
-export function submitServiceCommand(body: ServiceCommand, instanceId?: string): Promise<Instance> {
-  const path = instanceId ? services + '/' + encodeURIComponent(instanceId) + '/operations' : services
-  return apiV2Request(path, { method: 'POST', body, retryOnUnauthorized: false })
 }

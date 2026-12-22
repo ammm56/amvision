@@ -48,11 +48,18 @@ export interface PendingTriggerSave {
   }
 }
 
-export function readPublishedBindings(version: WorkflowAppVersionDetail, direction: 'inputs' | 'outputs'): PublishedBinding[] {
+export function readPublishedBindings(version: WorkflowAppVersionDetail, direction: 'inputs' | 'outputs', name?: string): PublishedBinding[] {
+  const routes = version.contract.entry_routes_v1
+  const route = Array.isArray(routes) && name ? routes.find(item =>
+    item && typeof item === 'object' && 'key' in item && item.key === 'trigger:' + name,
+  ) : undefined
+  const allowed = route && typeof route === 'object' && !Array.isArray(route) ? route[direction] : undefined
+  if (Array.isArray(routes) && name !== undefined && !Array.isArray(allowed)) return []
   const definitions = version.contract[direction]
   if (!Array.isArray(definitions)) return []
   return definitions.flatMap((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.binding_id !== 'string' || !item.binding_id) return []
+    if (Array.isArray(allowed) && !allowed.includes(item.binding_id)) return []
     return [{
       id: item.binding_id,
       name: (typeof item.display_name === 'string' && item.display_name.trim())

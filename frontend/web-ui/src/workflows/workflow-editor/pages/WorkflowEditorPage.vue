@@ -1410,6 +1410,7 @@ const {
   resetNodeParameterJsonDrafts,
   nodeParameterJsonPlaceholder,
 } = useWorkflowNodeParameters<GraphNodeView>({
+  graphNodes,
   complexParameterDrafts,
   readNodeTitle: readGraphNodeTitle,
   readParameterLabel: readNodeParameterLabel,

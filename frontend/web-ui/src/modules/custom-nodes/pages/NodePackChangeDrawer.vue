@@ -45,7 +45,6 @@
             <p v-if="!enabled && selected.some(part => pack?.[part].version)" class="muted-note">{{ t('customNodes.managed.stage') }}</p>
           </template>
           <p v-if="action === 'uninstall'">{{ t('customNodes.managed.uninstallHint') }}</p>
-          <p v-if="['uninstall','disable'].includes(action) && selected.includes('backend')">{{ t('customNodes.managed.stopHint') }}</p>
         </template>
         <template v-if="preview">
           <div class="check-heading">

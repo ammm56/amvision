@@ -48,6 +48,8 @@ class WorkflowRuntimeInvokeRequest:
     expected_runtime_generation: int | None = None
     expected_worker_instance_id: str | None = None
     public_response_only: bool = False
+    # 内部调度或协议适配器选择的入口，公开请求不能覆盖。
+    entry_key: str = "invoke"
 
 
 def normalize_runtime_invoke_request(
@@ -76,6 +78,7 @@ def normalize_runtime_invoke_request(
         expected_runtime_generation=request.expected_runtime_generation,
         expected_worker_instance_id=request.expected_worker_instance_id,
         public_response_only=request.public_response_only,
+        entry_key=request.entry_key,
     )
 
 

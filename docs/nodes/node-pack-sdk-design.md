@@ -59,7 +59,7 @@
 | `register_input_inspector` | 节点类型、输入端口名和接收 Invocation 的检查处理器，返回结构化检查结果 | 同时声明 `cloud.process` 和 `cloud.preview`。三维计量已有两个登记。仅检查输入时目标不执行，上游仍按真实副作用复核 |
 | `register_model` | 提供者键、能力和 load / warmup / validate / close | SAM3、LocateAnything 已使用。适配器在宿主内部调用 `register_model_session_provider`。YOLOE 使用会话池 |
 | `register_interactive_preview` | 节点类型和根据参数返回布尔值的选择函数 | 登记时仅提供判断逻辑。运行中的预览操作见[设备接口](../../amvar_node_sdk/devices.py) |
-| `register_worker_startup` | 节点类型元组和启动回调。回调接收 StartupNode 元组和 DeviceWorker | 包决定是否预连接以及连接哪些设备。与显式启动的[后台服务](node-pack-services.md)独立 |
+| `register_worker_startup` | 节点类型元组和启动回调。回调接收 StartupNode 元组和 DeviceWorker | 包决定是否预连接以及连接哪些设备。运行实例停止时释放 |
 | `load_driver` | 无参数，返回宿主授权的本机驱动绑定 | 需声明 `device.driver`，不能自行传入模块名或路径 |
 
 ## 3. 节点执行请求与返回

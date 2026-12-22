@@ -5,7 +5,7 @@ const side = { enabled: true, version: '2.0', versions: { '1.0': artifact, '2.0'
 
 export function status(): NodePackStatusResponse {
   return {
-    generation: 7, unavailable: [], backend_errors: {}, ui_errors: {}, services: {},
+    generation: 7, unavailable: [], backend_errors: {}, ui_errors: {},
     packages: {
       'fixture.nodes': {
         activation: 5, publisher_id: 'fixture', owned_nodes: [], backend: { ...side }, ui: { ...side }, bound: true,

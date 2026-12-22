@@ -13,6 +13,7 @@ const coreOrder = [
   'core.logic.parallel',
   'core.logic.object',
   'core.logic.transform',
+  'core.logic.event',
   'core.logic.variable',
   'core.logic.rule',
   'core.model.inference',

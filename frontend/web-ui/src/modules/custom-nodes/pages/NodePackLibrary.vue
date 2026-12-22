@@ -40,9 +40,9 @@
           <tr v-if="!page.length" class="node-diagnostics-empty-row"><td colspan="5">
             <div class="node-diagnostics-empty">
               <span v-if="clean" class="node-diagnostics-empty__icon"><CircleCheck :size="26" /></span>
-              <strong>{{ t(stale ? 'customNodes.ui.loadFailed' : clean ? 'customNodes.messages.noIssuesTitle'
+              <strong>{{ t(stale || (diagnostics && extensionError) ? 'customNodes.ui.loadFailed' : clean ? 'customNodes.messages.noIssuesTitle'
                 : narrowed ? 'customNodes.ui.noMatches' : 'customNodes.ui.noPacks') }}</strong>
-              <Button v-if="stale" @click="emit('refresh')">{{ t('customNodes.ui.retry') }}</Button>
+              <Button v-if="stale || (diagnostics && extensionError)" @click="emit('refresh')">{{ t('customNodes.ui.retry') }}</Button>
               <Button v-else-if="narrowed" @click="query = ''; filter = 'all'">{{ t('customNodes.actions.clearFilters') }}</Button>
             </div>
           </td></tr>

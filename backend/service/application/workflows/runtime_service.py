@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, replace
-import logging
 from threading import Event, Lock
 from time import monotonic, perf_counter
 from typing import TYPE_CHECKING
@@ -18,39 +18,139 @@ from backend.contracts.workflows.device_status import (
     RuntimeDeviceAction,
     RuntimeDeviceStatus,
 )
+from backend.contracts.workflows.entries import ROUTE_KEY
+from backend.contracts.workflows.resource_semantics import (
+    build_workflow_app_runtime_snapshot_object_key,
+    build_workflow_app_runtime_storage_dir,
+    build_workflow_run_storage_dir,
+)
+from backend.contracts.workflows.workflow_app_mode import (
+    read_workflow_app_mode_config,
+)
+from backend.contracts.workflows.workflow_graph import (
+    FlowApplication,
+)
+from backend.service.application.errors import (
+    InvalidRequestError,
+    OperationCancelledError,
+    OperationTimeoutError,
+    ResourceConflictError,
+    ResourceNotFoundError,
+    ServiceConfigurationError,
+    ServiceError,
+)
 from backend.service.application.events import ServiceEvent
 from backend.service.application.project_summary import (
     PROJECT_SUMMARY_TOPIC_WORKFLOW_RUNS,
     publish_project_summary_event,
     should_publish_project_summary_for_workflow_run_event,
 )
-from backend.contracts.workflows.workflow_graph import (
-    FlowApplication,
+from backend.service.application.workflows.app_version_service import (
+    WorkflowAppVersionService,
+    build_node_definition_sha256,
 )
-from backend.contracts.workflows.workflow_app_mode import (
-    read_workflow_app_mode_config,
-)
-from backend.contracts.workflows.resource_semantics import (
-    build_workflow_app_runtime_storage_dir,
-    build_workflow_app_runtime_snapshot_object_key,
-    build_workflow_run_storage_dir,
-)
-from backend.service.application.errors import (
-    InvalidRequestError,
-    OperationCancelledError,
-    OperationTimeoutError,
-    ResourceNotFoundError,
-    ResourceConflictError,
-    ServiceConfigurationError,
-    ServiceError,
+from backend.service.application.workflows.application_lifecycle import (
+    WorkflowApplicationLifecycleService,
 )
 from backend.service.application.workflows.input_contracts import (
     find_workflow_app_public_contract_issues,
+)
+from backend.service.application.workflows.lifecycle_resource_keys import (
+    build_workflow_lifecycle_resource_key,
 )
 from backend.service.application.workflows.resource_deletion_staging import (
     finalize_staged_workflow_resource_storage,
     restore_staged_workflow_resource_storage,
     stage_workflow_resource_storage,
+)
+from backend.service.application.workflows.runtime.app_runtimes import (
+    WorkflowAppRuntimeConfigUpdateRequest,
+    WorkflowAppRuntimeCreateRequest,
+    WorkflowAppRuntimeSelectVersionRequest,
+    apply_observed_worker_health,
+    apply_worker_state,
+    normalize_app_runtime_create_request,
+    normalize_select_version_request,
+    normalize_update_runtime_config_request,
+    with_runtime_resource_updated_by,
+)
+from backend.service.application.workflows.runtime.completion import (
+    WorkflowRunCompletion,
+)
+from backend.service.application.workflows.runtime.invokes import (
+    WorkflowRuntimeInvokeRequest,
+    WorkflowRuntimeSyncInvokeResult,
+    normalize_runtime_invoke_request,
+    require_runtime_preconditions,
+)
+from backend.service.application.workflows.runtime.lifecycle import (
+    WorkflowRuntimeLifecycle,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    build_compact_node_timings as _build_compact_node_timings,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    build_minimal_workflow_run_record as _build_minimal_workflow_run_record,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    build_runtime_default_execution_metadata as _build_runtime_default_execution_metadata,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    elapsed_ms as _elapsed_ms,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    merge_workflow_run_diagnostic_metadata as _merge_workflow_run_diagnostic_metadata,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    normalize_optional_str as _normalize_optional_str,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    now_isoformat as _now_isoformat,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    should_retain_runtime_payload as _should_retain_runtime_payload,
+)
+from backend.service.application.workflows.runtime.metadata import (
+    strip_output_diagnostic_timings as _strip_output_diagnostic_timings,
+)
+from backend.service.application.workflows.runtime.persistence import (
+    append_workflow_run_event,
+    apply_workflow_run_result,
+    read_workflow_run_events,
+    with_input_buffer_ref_cleanups,
+)
+from backend.service.application.workflows.runtime.policies import (
+    WORKFLOW_RUN_DEFAULT_RETAIN_NODE_RECORDS_ENABLED,
+    WORKFLOW_RUN_DEFAULT_RETAIN_TRACE_ENABLED,
+    WORKFLOW_RUN_DEFAULT_TRACE_LEVEL,
+    WORKFLOW_RUN_RECORD_MODE_FULL,
+    WORKFLOW_RUN_RECORD_MODE_MINIMAL,
+    WORKFLOW_RUN_RECORD_MODE_NONE,
+    WorkflowExecutionPolicyCreateRequest,
+    apply_execution_policy_metadata,
+    apply_workflow_run_persistence_defaults,
+    normalize_execution_policy_create_request,
+    resolve_effective_timeout_seconds,
+    resolve_workflow_run_record_mode,
+    serialize_execution_policy_snapshot,
+    should_persist_workflow_run,
+    should_persist_workflow_run_dispatch_record,
+    should_return_workflow_timing_metadata,
+)
+from backend.service.application.workflows.runtime.queries import WorkflowRuntimeQueries
+from backend.service.application.workflows.runtime_app_events import (
+    append_workflow_app_runtime_event,
+    read_workflow_app_runtime_events,
+)
+from backend.service.application.workflows.runtime_payload_sanitizer import (
+    sanitize_runtime_mapping,
+)
+from backend.service.application.workflows.trigger_sources.contract_mapping import (
+    find_unknown_result_bindings,
+)
+from backend.service.application.workflows.trigger_sources.output_delivery import (
+    PreparedTriggerResult,
+    list_prepared_result_ownership_receipts,
 )
 from backend.service.application.workflows.worker.health import (
     WorkflowRuntimeWorkerInstance,
@@ -64,95 +164,16 @@ from backend.service.application.workflows.worker.messages import (
     WorkflowRuntimeAsyncRunCallbacks,
     WorkflowRuntimeWorkerRunResult,
 )
-from backend.service.application.workflows.runtime_payload_sanitizer import (
-    sanitize_runtime_mapping,
-)
-from backend.service.application.workflows.runtime_app_events import (
-    append_workflow_app_runtime_event,
-    read_workflow_app_runtime_events,
-)
-from backend.service.application.workflows.runtime.queries import WorkflowRuntimeQueries
-from backend.service.application.workflows.runtime.lifecycle import WorkflowRuntimeLifecycle
-from backend.service.application.workflows.runtime.completion import WorkflowRunCompletion
-from backend.service.application.workflows.runtime.policies import (
-    WORKFLOW_RUN_RECORD_MODE_FULL,
-    WORKFLOW_RUN_RECORD_MODE_MINIMAL,
-    WORKFLOW_RUN_RECORD_MODE_NONE,
-    WORKFLOW_RUN_DEFAULT_RETAIN_NODE_RECORDS_ENABLED,
-    WORKFLOW_RUN_DEFAULT_RETAIN_TRACE_ENABLED,
-    WORKFLOW_RUN_DEFAULT_TRACE_LEVEL,
-    WorkflowExecutionPolicyCreateRequest,
-    apply_execution_policy_metadata,
-    apply_workflow_run_persistence_defaults,
-    normalize_execution_policy_create_request,
-    resolve_effective_timeout_seconds,
-    resolve_workflow_run_record_mode,
-    serialize_execution_policy_snapshot,
-    should_persist_workflow_run,
-    should_persist_workflow_run_dispatch_record,
-    should_return_workflow_timing_metadata,
-)
-from backend.service.application.workflows.runtime.app_runtimes import (
-    WorkflowAppRuntimeConfigUpdateRequest,
-    WorkflowAppRuntimeCreateRequest,
-    WorkflowAppRuntimeSelectVersionRequest,
-    apply_observed_worker_health,
-    apply_worker_state,
-    normalize_app_runtime_create_request,
-    normalize_select_version_request,
-    normalize_update_runtime_config_request,
-    with_runtime_resource_updated_by,
-)
-from backend.service.application.workflows.runtime.invokes import (
-    WorkflowRuntimeInvokeRequest,
-    WorkflowRuntimeSyncInvokeResult,
-    normalize_runtime_invoke_request,
-    require_runtime_preconditions,
-)
-from backend.service.application.workflows.runtime.metadata import (
-    build_compact_node_timings as _build_compact_node_timings,
-    build_minimal_workflow_run_record as _build_minimal_workflow_run_record,
-    build_runtime_default_execution_metadata as _build_runtime_default_execution_metadata,
-    elapsed_ms as _elapsed_ms,
-    merge_workflow_run_diagnostic_metadata as _merge_workflow_run_diagnostic_metadata,
-    normalize_optional_str as _normalize_optional_str,
-    now_isoformat as _now_isoformat,
-    should_retain_runtime_payload as _should_retain_runtime_payload,
-    strip_output_diagnostic_timings as _strip_output_diagnostic_timings,
-)
-from backend.service.application.workflows.runtime.persistence import (
-    append_workflow_run_event,
-    apply_workflow_run_result,
-    read_workflow_run_events,
-    with_input_buffer_ref_cleanups,
-)
 from backend.service.application.workflows.workflow_service import (
     LocalWorkflowJsonService,
-)
-from backend.service.application.workflows.app_version_service import (
-    WorkflowAppVersionService,
-    build_node_definition_sha256,
-)
-from backend.service.application.workflows.application_lifecycle import (
-    WorkflowApplicationLifecycleService,
-)
-from backend.service.application.workflows.lifecycle_resource_keys import (
-    build_workflow_lifecycle_resource_key,
-)
-from backend.service.application.workflows.trigger_sources.contract_mapping import (
-    find_unknown_result_bindings,
-)
-from backend.service.application.workflows.trigger_sources.output_delivery import (
-    PreparedTriggerResult,
-    list_prepared_result_ownership_receipts,
 )
 from backend.service.domain.workflows.workflow_runtime_records import (
     WorkflowAppRuntime,
     WorkflowAppRuntimeEvent,
-    WorkflowRuntimeRevision,
     WorkflowExecutionPolicy,
     WorkflowRun,
     WorkflowRunEvent,
+    WorkflowRuntimeRevision,
 )
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
@@ -1637,6 +1658,9 @@ class WorkflowRuntimeService:
         )
         metadata = _build_runtime_default_execution_metadata(workflow_app_runtime)
         metadata.update(dict(normalized_request.execution_metadata or {}))
+        metadata.pop(ROUTE_KEY, None)
+        if normalized_request.entry_key != "invoke":
+            metadata[ROUTE_KEY] = normalized_request.entry_key
         metadata.setdefault("trigger_source", "async-invoke")
         metadata = apply_execution_policy_metadata(
             metadata,
@@ -2147,6 +2171,9 @@ class WorkflowRuntimeService:
             workflow_app_runtime
         )
         execution_metadata.update(dict(normalized_request.execution_metadata or {}))
+        execution_metadata.pop(ROUTE_KEY, None)
+        if normalized_request.entry_key != "invoke":
+            execution_metadata[ROUTE_KEY] = normalized_request.entry_key
         execution_metadata = apply_execution_policy_metadata(
             execution_metadata,
             execution_policy=execution_policy,
@@ -3029,10 +3056,25 @@ class WorkflowRuntimeService:
                     ]
                 },
             )
-        input_ids = _read_contract_binding_ids(target_contract, "inputs")
-        output_ids = _read_contract_binding_ids(target_contract, "outputs")
+        from .input_contracts import contract_for_entry
+
         mapping_issues: list[dict[str, object]] = []
         for trigger_source in trigger_sources:
+            try:
+                contract = contract_for_entry(target_contract, "trigger:" + trigger_source.display_name.strip())
+            except InvalidRequestError as error:
+                mapping_issues.append({"trigger_source_id": trigger_source.trigger_source_id, "reason": str(error)})
+                continue
+            input_ids = _read_contract_binding_ids(contract, "inputs")
+            output_ids = _read_contract_binding_ids(contract, "outputs")
+            if "entry_routes_v1" in contract:
+                required = {i["binding_id"] for i in contract["inputs"] if i["required"]}
+                unmapped = required - set(trigger_source.input_binding_mapping)
+                if unmapped:
+                    mapping_issues.append({
+                        "trigger_source_id": trigger_source.trigger_source_id,
+                        "required_input_binding_ids": sorted(unmapped),
+                    })
             missing_inputs = sorted(
                 set(trigger_source.input_binding_mapping) - input_ids
             )

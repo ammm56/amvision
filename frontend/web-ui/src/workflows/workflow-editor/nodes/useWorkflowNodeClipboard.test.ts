@@ -23,6 +23,15 @@ function setup() {
   return { nodes, edges, groups, options, clipboard: useWorkflowNodeClipboard(options) }
 }
 describe('fragment clipboard', () => {
+  it('复制入口重定向到新节点，并保持停用直到完成核对', () => {
+    const { nodes, clipboard } = setup()
+    Object.assign(nodes.value[0]!.node, { node_type_id: 'core.event.interval', parameters: { target_node_id: 'b' } })
+    expect(clipboard.copy(['a', 'b'])).toBe(true)
+    expect(clipboard.paste()).toBe(true)
+    expect(nodes.value[3]!.node).toMatchObject({ enabled: false, parameters: { target_node_id: 'same_2' } })
+    expect(nodes.value[0]!.node.parameters.target_node_id).toBe('b')
+  })
+
   it('完整组选中后保留配置、几何、成员映射，连续粘贴不引用原节点或便签', () => {
     const { nodes, groups, clipboard } = setup()
     expect(clipboard.copy(['a', 'b'], ['g'])).toBe(true)

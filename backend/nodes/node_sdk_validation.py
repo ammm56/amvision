@@ -30,7 +30,7 @@ from backend.contracts.nodes.node_pack_manifest import (
     NodePackManifest,
     _normalize_version_range,
 )
-from backend.contracts.nodes.node_pack_service import validate_resource_template
+from backend.contracts.nodes.node_resources import validate_resource_template
 from backend.host_architecture import host_architecture
 from backend.nodes.core_catalog import get_core_workflow_payload_contracts
 from backend.version import BACKEND_VERSION
@@ -139,6 +139,23 @@ def _distribution_owners() -> dict[str, list[str]]:
     return result
 
 
+def _owns_entrypoint(dist: metadata.Distribution, origin: Path) -> bool:
+    """只解析 wheel 中与实际入口同名的记录，避免 dist.files 对整个分发逐文件访问磁盘。"""
+    record = dist.read_text("RECORD")
+    if not record:
+        return any(
+            file.name == origin.name and Path(dist.locate_file(file)).resolve() == origin
+            for file in dist.files or ()
+        )
+    for row in csv.reader(io.StringIO(record)):
+        if not row or row[0].rsplit("/", 1)[-1] != origin.name:
+            continue
+        path = Path(dist.locate_file(row[0]))
+        if path.resolve() == origin and path.is_file():
+            return True
+    return False
+
+
 def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None) -> dict[str, object]:
     """同一轮目录检查共享分发索引和已核验模块。跨轮次重新检查磁盘内容。"""
     if manifest.compatibility.current_incompatibilities():
@@ -199,11 +216,7 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
                 loaded
                 and Path(getattr(loaded, "__file__", "") or "").resolve() != origin
             )
-            or not any(
-                Path(dist.locate_file(file)).resolve() == origin
-                for file in dist.files or ()
-                if file.name == origin.name
-            )
+            or not _owns_entrypoint(dist, origin)
         ):
             raise DependencyError(f"依赖模块来源不匹配 {name}", "python_provider", name, required=distribution)
         owners = scan["owners"].get(name, ())
@@ -309,17 +322,28 @@ def _validate_schema(schema: dict) -> None:
 
 def validate_sources(manifest: NodePackManifest, directory: Path) -> None:
     """核对所有源文件的显式导入，只允许本包相对引用、标准库、SDK 和声明的分发。"""
+    allowed = frozenset(manifest.imports)
     for record in manifest.files:
         if not record.file.endswith(".py"):
             continue
         content = (directory / record.file).read_bytes()
-        check = _check_small_source if len(content) <= 32 * 1024 else _check_source
-        check(content, record.file, frozenset(manifest.imports))
+        if len(content) <= 32 * 1024:
+            _check_small_source(content, record.file, allowed)
+        elif len(content) <= 256 * 1024:
+            _check_large_source(content, record.file, allowed)
+        else:
+            _check_source(content, record.file, allowed)
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=1024)
 def _check_small_source(content: bytes, filename: str, allowed: frozenset[str]) -> None:
     """只按完整源码、相对路径和允许的模块复用成功校验，限制缓存的源码总量。"""
+    _check_source(content, filename, allowed)
+
+
+@lru_cache(maxsize=32)
+def _check_large_source(content: bytes, filename: str, allowed: frozenset[str]) -> None:
+    """单独限制大文件缓存，防止每轮扫描挤出小文件。"""
     _check_source(content, filename, allowed)
 
 

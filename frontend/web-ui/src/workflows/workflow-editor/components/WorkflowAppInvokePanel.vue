@@ -89,6 +89,9 @@
       <EmptyState title="未选择运行实例" />
     </div>
 
+    <div v-else-if="invokeBindings === null" class="invoke-empty-runtime">
+      <EmptyState title="此版本没有启用应用调用入口，请使用图中配置的触发方式" />
+    </div>
     <div v-else-if="contractMessage" class="invoke-empty-runtime">
       <EmptyState :title="contractMessage" />
     </div>
@@ -683,6 +686,13 @@ const runtimeStateText = computed(() => {
   return s || '未知'
 })
 
+const invokeBindings = computed(() => {
+  const routes = props.contract?.entry_routes_v1
+  if (!Array.isArray(routes)) return undefined
+  const route = routes.find(r => r && typeof r === 'object' && 'key' in r && r.key === 'invoke') as WorkflowJsonObject | undefined
+  return Array.isArray(route?.inputs) ? new Set(route.inputs) : null
+})
+
 const parsedContractInputs = computed<InvokeInput[]>(() => {
   const contractInputs = props.contract?.inputs
   if (Array.isArray(contractInputs)) {
@@ -702,7 +712,7 @@ const parsedContractInputs = computed<InvokeInput[]>(() => {
           required: item.required === true,
         }
       })
-      .filter((item) => Boolean(item.bindingId))
+      .filter(item => Boolean(item.bindingId) && (invokeBindings.value === undefined || invokeBindings.value?.has(item.bindingId)))
   }
   const templateInputs = new Map((props.graph?.template_inputs ?? []).map((i) => [i.input_id, i]))
   return (props.application?.bindings ?? [])
@@ -749,7 +759,7 @@ const isInputLocked = computed(() => {
 })
 
 const canSubmitInvoke = computed(() => {
-  if (!props.canWrite || props.contractMessage || !selectedRuntime.value || isInputLocked.value) return false
+  if (invokeBindings.value === null || !props.canWrite || props.contractMessage || !selectedRuntime.value || isInputLocked.value) return false
   if (submitMode.value === 'async' && recordMode.value === 'none') return false
   return true
 })

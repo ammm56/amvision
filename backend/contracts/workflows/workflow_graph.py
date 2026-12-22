@@ -995,6 +995,9 @@ def validate_workflow_graph_template(
     - node_definitions：可用节点定义列表。
     """
 
+    from .entries import graph_entries
+
+    graph_entries(template)
     _ensure_unique_names(
         tuple(definition.node_type_id for definition in node_definitions),
         "NodeDefinition",
