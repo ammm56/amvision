@@ -26,6 +26,7 @@ from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.node_pack_archive import (
     Archive,
     Identifier,
+    check_storage_error,
     content_digest,
     copy_archive,
     file_digest,
@@ -51,6 +52,7 @@ from backend.service.application.errors import (
     ServiceError,
 )
 from backend.service.infrastructure.filesystem.atomic_files import (
+    rename_path_with_retry,
     replace_path_with_retry,
 )
 
@@ -320,12 +322,16 @@ class NodePackInstallation:
         with pack_usage(self.root, ["@staging"]):
             if directory.resolve() != directory:
                 raise ServiceConfigurationError("节点包暂存目录不能重定向")
-            directory.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(
-                dir=directory, prefix=f"candidate-{uuid4().hex}-", ignore_cleanup_errors=True,
-            ) as temp:
-                original = Path(temp) / "source.zip"
-                yield parse_archive(original, copy_archive(archive, original))
+            try:
+                directory.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(
+                    dir=directory, prefix=f"candidate-{uuid4().hex}-", ignore_cleanup_errors=True,
+                ) as temp:
+                    original = Path(temp) / "source.zip"
+                    yield parse_archive(original, copy_archive(archive, original))
+            except OSError as exc:
+                check_storage_error(exc)
+                raise
 
     def _verify_selection(self, change: Change, package: Package) -> None:
         """复核本地选版目标，包括尚未启用或配对的部分。损坏部分仍允许停用和卸载。"""
@@ -476,7 +482,7 @@ class NodePackInstallation:
         original = self.store / "originals" / f"{digest}.zip"
         original.parent.mkdir(parents=True, exist_ok=True)
         if not original.exists():
-            archive.original.rename(original)
+            rename_path_with_retry(archive.original, original)
         if file_digest(original) != digest:
             raise ServiceConfigurationError("归档原件摘要变化")
         for part in parts:
@@ -484,7 +490,7 @@ class NodePackInstallation:
             target = artifact.directory(self.root, part)
             if not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
-                archive.directories[part].rename(target)
+                rename_path_with_retry(archive.directories[part], target)
             if content_digest(target) != artifact.digest:
                 raise ServiceConfigurationError("归档文件与候选内容不符")
 

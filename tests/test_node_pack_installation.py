@@ -1,9 +1,11 @@
 """单包原件、安装事务及工作台授权接口的离线测试。"""
 
+import errno
 import hashlib
 import json
 import sys
 from io import BytesIO
+from pathlib import Path
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -87,6 +89,43 @@ def _ui(digest, version="1.0", code=b"export const apiMajor=1;"):
         }),
         "ui/extension.json": extension, "ui/index.mjs": code,
     })
+
+
+def test_archive_moves_survive_transient_windows_locks(store, monkeypatch):
+    """预检和发布时分别模拟一次暂时占用，成功后只产生一个安装代次。"""
+    provider, _ = build(store.root)
+    rename = Path.rename
+    blocked = set()
+
+    def move(source, target):
+        """只拦截原件、解包及归档移动，按不同目标各失败一次。"""
+        if source.name in {"backend", "example_gauge"} or target.suffix == ".zip":
+            if target not in blocked:
+                blocked.add(target)
+                error = PermissionError("busy")
+                error.winerror = 5
+                raise error
+        return rename(source, target)
+
+    monkeypatch.setattr(Path, "rename", move)
+    _commit(store, _change(enabled=True), provider.read_bytes())
+    assert len(blocked) == 4
+    assert store.read().generation == 1
+
+
+@pytest.mark.parametrize("code, hint", [(errno.ENOSPC, "磁盘空间不足"), (errno.EACCES, "目录权限")])
+def test_unpack_storage_failure_is_not_reported_as_invalid_zip(store, monkeypatch, code, hint):
+    """暂存设备故障应提示检查主机，原安装库保持不变。"""
+    provider, _ = build(store.root)
+
+    def fail(*args):
+        raise OSError(code, "private directory")
+
+    monkeypatch.setattr("backend.nodes.node_pack_archive.rename_path_with_retry", fail)
+    with pytest.raises(ServiceConfigurationError, match=hint) as error:
+        store.preview(_change(), "admin", BytesIO(provider.read_bytes()))
+    assert "private directory" not in str(error.value)
+    assert store.read().generation == 0
 
 
 def test_real_registration_and_dependents(store):

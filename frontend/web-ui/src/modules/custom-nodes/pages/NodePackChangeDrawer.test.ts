@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/platform/i18n'
 import { ApiError } from '@/shared/api/error'
 import FilePicker from '@/shared/ui/components/FilePicker.vue'
+import { inspectArchive, type Distribution } from '../services/node-pack-change'
 import { commitNodePackChange, getNodePackOperation, previewNodePackChange, type ChangeIntent } from '../services/node-pack-status.service'
 import { preview, receipt, status } from '../services/node-pack-fixtures.spec-helper'
 import NodePackChangeDrawer from './NodePackChangeDrawer.vue'
@@ -10,7 +11,7 @@ import NodePackChangeDrawer from './NodePackChangeDrawer.vue'
 vi.mock('../services/node-pack-status.service')
 vi.mock('../services/node-pack-change', async importOriginal => ({
   ...await importOriginal<typeof import('../services/node-pack-change')>(),
-  inspectArchive: async () => ({ id: 'fixture.nodes', publisherId: 'publisher', releaseId: '3', backend: { version: '3' }, ui: { version: '3' } }),
+  inspectArchive: vi.fn(async () => ({ id: 'fixture.nodes', publisherId: 'publisher', releaseId: '3', backend: { version: '3' }, ui: { version: '3' } })),
 }))
 const key = 'drawer.test'
 async function setup(intent?: ChangeIntent) {
@@ -100,6 +101,28 @@ describe('NodePackChangeDrawer', () => {
     expect(wrapper.get('.technical').attributes('open')).toBeUndefined()
     expect(wrapper.get('.technical').text()).toContain(i18n.global.t('customNodes.managed.expires'))
     expect(wrapper.find('.check-heading .status-badge--success').exists()).toBe(false)
+    wrapper.unmount()
+  })
+  it('keeps the selected installed parts when a previous ZIP finishes reading', async () => {
+    const wrapper = await setup({ action: 'upgrade', node_pack_id: 'fixture.nodes' })
+    const library = status()
+    for (const part of ['backend', 'ui'] as const) {
+      const side = library.packages['fixture.nodes'][part]
+      side.versions = { ...side.versions, '3.0': side.versions['2.0'] }
+      side.upgrade_versions = ['3.0']
+    }
+    await wrapper.setProps({ status: { ...library, generation: 8 } })
+    let finish!: (value: Distribution) => void
+    vi.mocked(inspectArchive).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    wrapper.getComponent(FilePicker).vm.$emit('update:modelValue', new File(['a'], 'slow.zip'))
+    await wrapper.findAll('input[type=radio]')[1].setValue()
+    await wrapper.get('[data-testid="pack-ui"]').setValue(false)
+    finish({ id: 'fixture.nodes', publisherId: 'publisher', releaseId: '4', ui: { version: '4' } })
+    await flushPromises()
+    await wrapper.get('[data-testid="pack-preview"]').trigger('click')
+    expect(previewNodePackChange).toHaveBeenCalledWith({
+      action: 'upgrade', node_pack_id: 'fixture.nodes', parts: ['backend'], versions: { backend: '3.0' },
+    }, undefined, expect.any(AbortSignal))
     wrapper.unmount()
   })
   it('only offers installed upgrade versions selected by the host for each part', async () => {

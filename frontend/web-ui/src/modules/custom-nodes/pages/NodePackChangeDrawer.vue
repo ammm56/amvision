@@ -175,8 +175,14 @@ function defaults() {
   versions.value = Object.fromEntries(options.value.map(option => [option.part, option.versions[0]?.value]))
 }
 watch(request, () => { if (!operation.value) invalidate() }, { flush: 'sync' })
-watch(history, () => {
+watch(history, useHistory => {
   if (!operation.value && props.intent) {
+    // 已切到安装库时，迟到的 ZIP 解析结果不能重置勾选项和预检。
+    if (useHistory && reading.value) {
+      fileRead++
+      reading.value = false
+      file.value = undefined
+    }
     invalidate()
     defaults()
   }

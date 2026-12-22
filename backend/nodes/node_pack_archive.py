@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import re
@@ -36,6 +37,7 @@ from backend.service.application.errors import (
     InvalidRequestError,
     ServiceConfigurationError,
 )
+from backend.service.infrastructure.filesystem.atomic_files import rename_path_with_retry
 
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
 DESCRIPTORS: dict[Part, str] = {"backend": "manifest.json", "ui": "extension.json"}
@@ -181,6 +183,15 @@ def _extract(source: Path, staging: Path) -> None:
                 raise ValueError("ZIP 长度不符")
 
 
+def check_storage_error(error: OSError) -> None:
+    """区分安装库故障与不合法的 ZIP，不在响应中暴露本机路径。"""
+    code = getattr(error, "winerror", None)
+    if error.errno == errno.ENOSPC or code in {39, 112}:
+        raise ServiceConfigurationError("节点包安装库磁盘空间不足，请释放空间") from error
+    if isinstance(error, PermissionError) or error.errno == errno.EROFS or code in {5, 32, 33}:
+        raise ServiceConfigurationError("节点包安装库访问受限，请检查文件占用及目录权限") from error
+
+
 def copy_archive(stream: BinaryIO, destination: Path) -> str:
     """限量复制原件并返回上传字节摘要，后续处理不再依赖请求流。"""
     stream.seek(0)
@@ -232,7 +243,7 @@ def parse_archive(original: Path, archive_sha256: str) -> Archive:
                 read_document(folder / manifest.custom_node_catalog_path)
                 dest = staging / "custom_nodes" / manifest.module
                 dest.parent.mkdir()
-                folder.rename(dest)
+                rename_path_with_retry(folder, dest)
                 folder = dest
                 _, catalog = LocalNodePackLoader(dest.parent).validate_node_pack_directory(dest)
                 if not catalog or not catalog.node_definitions:
@@ -253,6 +264,8 @@ def parse_archive(original: Path, archive_sha256: str) -> Archive:
         ) from exc
     except (BadZipFile, ValueError, KeyError, TypeError, RuntimeError, EOFError, RecursionError,
             zlib.error, OSError, ServiceConfigurationError) as exc:
+        if isinstance(exc, OSError):
+            check_storage_error(exc)
         raise InvalidRequestError(
             "节点包 ZIP、描述文件或内容校验失败",
             details={"reason": "invalid_distribution", "issue": str(exc) if type(exc) is ValueError else type(exc).__name__},
