@@ -69,6 +69,7 @@ def test_migration_is_explicit_idempotent_and_preserves_source(tmp_path):
     before = deepcopy(original)
     result = migrate_presentation_connections(original)
     assert original == before
+    assert migrate_presentation_connections(original) == result
     assert migrate_presentation_connections(result) == result
     assert len(result["template"]["edges"]) == len(original["template"]["edges"]) + 1
     assert "overlay" not in result["application"]["metadata"]["app_mode"]["displays"][0]

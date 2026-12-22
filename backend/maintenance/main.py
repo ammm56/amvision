@@ -21,6 +21,7 @@ from backend.maintenance.commands import (
     REBUILD_PYCACHE_COMMAND,
     VERIFY_TASK_RUNTIME_UPGRADE_COMMAND,
     WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND,
+    WORKFLOW_SDK_MIGRATION_COMMAND,
 )
 from backend.contracts.workflows.resource_semantics import (
     WORKFLOW_RUNTIME_STORAGE_CLEANUP_COMMAND,
@@ -93,6 +94,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
             DEVELOPMENT_WORKFLOW_RESET_COMMAND,
             DEVELOPMENT_WORKFLOW_HISTORY_CLEAR_COMMAND,
             WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND,
+            WORKFLOW_SDK_MIGRATION_COMMAND,
             ANNOTATION_STORAGE_CLEANUP_COMMAND,
             VERIFY_TASK_RUNTIME_UPGRADE_COMMAND,
         ),
@@ -174,8 +176,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--confirm-migration",
         action="store_true",
-        help="确认写入 migrate-workflow-save-locations；省略时只输出预览",
+        help="确认写入选定的工作流迁移，省略时只输出预览",
     )
+    parser.add_argument("--source-version-id", help="迁移来源的不可变工作流发布 ID")
+    parser.add_argument("--expected-candidate", help="预检返回的候选内容指纹")
     parser.add_argument(
         "--confirm-cleanup",
         action="store_true",
@@ -203,6 +207,8 @@ def run_command(
     confirm_workflow_reset: bool = False,
     confirm_workflow_history_clear: bool = False,
     confirm_migration: bool = False,
+    source_version_id: str | None = None,
+    expected_candidate: str | None = None,
     confirm_cleanup: bool = False,
 ) -> dict[str, object]:
     """执行指定 maintenance 命令。
@@ -217,6 +223,9 @@ def run_command(
     - python_packages：rebuild-pycache 要处理的当前解释器依赖包名。
     - clean_only：rebuild-pycache 是否只删除缓存。
     - compile_only：rebuild-pycache 是否只编译缓存。
+    - source_version_id：工作流 SDK 迁移所选的不可变发布。
+    - expected_candidate：确认单份迁移时必须匹配的候选指纹。
+    - confirm_migration：确认执行当前迁移操作，默认仅预检。
 
     返回：
     - dict[str, object]：命令执行结果。
@@ -517,6 +526,16 @@ def run_command(
                 backend_service_settings or get_backend_service_settings()
             ),
         )
+    if command == WORKFLOW_SDK_MIGRATION_COMMAND:
+        from backend.maintenance.workflow_sdk_review import review_workflows
+        from backend.service.settings import get_backend_service_settings
+
+        return {"command": command, **review_workflows(
+            backend_service_settings or get_backend_service_settings(),
+            source_version_id=source_version_id,
+            expected_candidate=expected_candidate,
+            confirm=confirm_migration,
+        )}
     if command == WORKFLOW_SAVE_LOCATION_MIGRATION_COMMAND:
         from backend.maintenance.workflow_save_location_migration import (
             migrate_workflow_save_locations,
@@ -688,6 +707,8 @@ def main(argv: list[str] | None = None) -> int:
         confirm_workflow_reset=args.confirm_workflow_reset,
         confirm_workflow_history_clear=args.confirm_workflow_history_clear,
         confirm_migration=args.confirm_migration,
+        source_version_id=args.source_version_id,
+        expected_candidate=args.expected_candidate,
         confirm_cleanup=args.confirm_cleanup,
     )
     if args.output == "text":

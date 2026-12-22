@@ -63,3 +63,62 @@ def test_candidate_stops_for_missing_or_invalid_required_data():
         prepare_workflow_candidate(
             source, {"custom.x": {"properties": {"x": {"type": "number"}}}}
         )
+
+
+def test_core_nulls_are_removed_only_for_verified_optional_parameters():
+    """已核对的核心参数可以移除无效空值，其他字段和节点不做推断。"""
+    name = "core.io.image-load-local"
+    source = {
+        "nodes": [
+            {
+                "node_id": "input",
+                "node_type_id": name,
+                "parameters": {
+                    "local_path": None,
+                    "unknown": None,
+                    "use_blank_image_when_empty": False,
+                },
+            },
+        ]
+    }
+    schema = {"properties": {"local_path": {"type": "string"}}}
+    candidate = prepare_workflow_candidate(source, {name: schema})
+    assert candidate.removed == (("input", "local_path"),)
+    assert candidate.document["nodes"][0]["parameters"] == {
+        "unknown": None,
+        "use_blank_image_when_empty": False,
+    }
+    assert not prepare_workflow_candidate(
+        source, {name: {**schema, "required": ["local_path"]}}
+    ).removed
+
+
+def test_bound_parameter_requires_a_real_connection():
+    """仅已连线的参数允许从上游传入，已填写的非法值仍拒绝。"""
+    from types import SimpleNamespace
+
+    from backend.maintenance.workflow_sdk_migration import validate_static_parameters
+
+    definition = SimpleNamespace(
+        node_type_id="core.io.image-save",
+        parameter_input_bindings=[
+            SimpleNamespace(parameter_name="file_name", input_port_name="file_name")
+        ],
+        parameter_schema={
+            "properties": {"file_name": {"type": "string"}},
+            "required": ["file_name"],
+        },
+    )
+    node = SimpleNamespace(
+        node_type_id=definition.node_type_id, node_id="out", parameters={}
+    )
+    template = SimpleNamespace(nodes=[node], edges=[], template_inputs=[])
+    with pytest.raises(ValidationError):
+        validate_static_parameters(template, [definition])
+    template.edges.append(
+        SimpleNamespace(target_node_id="out", target_port="file_name")
+    )
+    validate_static_parameters(template, [definition])
+    node.parameters["file_name"] = False
+    with pytest.raises(ValidationError):
+        validate_static_parameters(template, [definition])

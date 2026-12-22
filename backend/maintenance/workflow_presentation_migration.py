@@ -1,7 +1,7 @@
 """显式转换旧图片 overlay 配置；仅处理文档，不作为运行时兼容路径。"""
 
 from copy import deepcopy
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid5
 
 
 def migrate_presentation_connections(bundle: dict) -> dict:
@@ -10,7 +10,8 @@ def migrate_presentation_connections(bundle: dict) -> dict:
     application, template = result["application"], result["template"]
     nodes = {node["node_id"]: node for node in template["nodes"]}
     edges = template.setdefault("edges", [])
-    displays = application.get("metadata", {}).get("app_mode", {}).get("displays", [])
+    mode = (application.get("metadata") or {}).get("app_mode") or {}
+    displays = mode.get("displays") or []
     for display in displays:
         if "overlay" not in display:
             continue
@@ -30,8 +31,15 @@ def migrate_presentation_connections(bundle: dict) -> dict:
         ):
             raise ValueError(f"Presentation 已有不同来源：{target['node_id']}")
         if not bindings:
-            edges.append(dict(edge_id=f"presentation-{uuid4().hex}", source_node_id=source["node_id"],
-                              source_port="body", target_node_id=target["node_id"], target_port="presentation", metadata={}))
+            # 同一来源重复预检与发布必须得到相同的连线编号和内容指纹。
+            identity = repr((template.get("template_id"), template.get("template_version"),
+                             source["node_id"], target["node_id"]))
+            edge_id = "presentation-" + uuid5(NAMESPACE_URL, identity).hex
+            if any(edge["edge_id"] == edge_id for edge in edges):
+                raise ValueError("Presentation 连线编号冲突")
+            edges.append({"edge_id": edge_id, "source_node_id": source["node_id"],
+                          "source_port": "body", "target_node_id": target["node_id"],
+                          "target_port": "presentation", "metadata": {}})
         del display["overlay"]
     return result
 
