@@ -378,6 +378,24 @@ def test_overlapping_owner_cleanup_routes() -> None:
     assert primary.closed
 
 
+def test_overlapping_owner_unavailable_does_not_resubmit():
+    """直连通道创建失败时，当前清理明确失败，不能借回占用中的路由再次投递。"""
+    from threading import Lock
+
+    manager = object.__new__(WorkflowRuntimeWorkerManager)
+    manager._owner_cleanup_lock = Lock()
+    attempts = []
+
+    def unavailable():
+        """模拟并发借用期间 Broker 退出。"""
+        attempts.append(1)
+
+    manager._cleanup_client_provider = unavailable
+    with manager._owner_cleanup_lock, pytest.raises(ServiceConfigurationError):
+        manager.cleanup_workflow_run_local_buffer_owner("overlap", require_complete=True)
+    assert len(attempts) == 1
+
+
 def _supervisor(tmp_path: Path) -> LocalBufferBrokerProcessSupervisor:
     return LocalBufferBrokerProcessSupervisor(
         root_dir=tmp_path / "buffers",

@@ -327,6 +327,8 @@ def acquire_mmap_guard(
                     break
                 sleep(poll_interval_seconds)
         if not acquired:
+            # 已达到等待上限的句柄立即关闭，不作为下一次访问的缓存。
+            reusable = False
             raise MmapGuardBusyError
         yield
     finally:

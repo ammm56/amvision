@@ -8,7 +8,6 @@ from hashlib import sha256
 from pathlib import Path
 from time import monotonic_ns, perf_counter
 from typing import Literal
-from zlib import crc32
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -32,6 +31,7 @@ from backend.service.application.errors import (
 from backend.service.application.images.image_matrix import (
     normalize_image_payload_metadata,
 )
+from backend.service.application.local_buffers.output_checksum import crc32_ieee
 from backend.service.application.workflows.execution_cleanup import (
     WORKFLOW_EXECUTION_CLEANUP_KIND_LOCAL_BUFFER_LEASE,
     forget_transferred_lease_cleanup,
@@ -855,7 +855,7 @@ def _prepare_local_buffer_payload(
             transferred = True
         else:
             # 多图必须全部提交后再批量转交。外部输入和旧访问器仍由 Broker 校验。
-            checksum_value = crc32(content) & 0xFFFFFFFF
+            checksum_value = crc32_ieee(content)
             _measure_output(timings, "output_crc_ms", started)
             started = perf_counter()
             local_buffer_client.write_lease_bytes(lease=allocation.lease, content=content)
@@ -1112,8 +1112,8 @@ def _buffer_crc32_hex(local_buffer_client: object, ref: BufferRef) -> str:
     acquire_view = getattr(local_buffer_client, "acquire_buffer_ref_view", None)
     if callable(acquire_view):
         with acquire_view(ref) as content:
-            return f"{crc32(content) & 0xFFFFFFFF:08x}"
-    return f"{crc32(local_buffer_client.read_buffer_ref(ref)) & 0xFFFFFFFF:08x}"
+            return f"{crc32_ieee(content):08x}"
+    return f"{crc32_ieee(local_buffer_client.read_buffer_ref(ref)):08x}"
 
 
 def _receipt_matches_buffer_ref(

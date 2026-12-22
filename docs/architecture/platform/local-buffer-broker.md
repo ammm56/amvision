@@ -126,7 +126,9 @@ producer 必须先取得 writer guard，再在 publication guard 内重验 descr
 
 Python owner 与 external access 对短 publication guard 采用有界阻塞等待：无竞争立即进入，发生锁竞争时按 0.25 ms 间隔等待，最多 250 ms 后明确报错。取得锁后仍核对 arena、broker epoch、descriptor generation、extent、状态与 deadline。此等待仅处理短 descriptor 临界区，writer/reader 槽位与回收探测仍保持原有非阻塞语义；真实文件 I/O 故障立即传播，不当作锁竞争重试。合法 owner 转交保持公开 locator 有效，extent 回收复用后的旧 generation 必须被拒绝。
 
-Broker 回收先在 publication guard 内发布 `REVOKING`，释放内部 guard 后按 writer、reader index升序非阻塞取得并持续持有全部外部 guards。任一 guard失败就释放本次已取得的guards并保持`REVOKING`；超过grace后进入`QUARANTINED`。只有持续持有全部外部guards时，Broker才能按`allocator lock -> publication guard`重验identity/state、提高generation、发布FREE并buddy merge；内部锁释放后才释放外部guards。禁止“探测guards为空、释放后再回收”的TOCTOU路径。Broker不能等待libzmq tracker，ZeroMQ tracker只由adapter进程的transport-lifetime registry管理。
+Python owner 和 external access 分别复用短 publication guard 的独立句柄，每个映射最多保留 8 个空闲句柄。借用时校验文件身份和长度，活动锁不共享句柄。超时、锁操作故障或映射关闭时释放相应句柄。长时间持有的 writer 和 reader 仍使用独立句柄。
+
+Broker 回收先在 publication guard 内发布 `REVOKING`，释放内部 guard 后以一次非阻塞范围锁覆盖当前 descriptor 的 writer 和全部 reader 字节。该范围从 writer 起，长度为 `1 + reader_guard_slots`，不含 publication 字节和相邻 descriptor。任一槽位被占用则整个范围获取失败，保持 `REVOKING`，超过 grace 后进入 `QUARANTINED`。成功后持续持有范围锁，按 `allocator lock -> publication guard` 重验身份和状态、提高 generation、发布 FREE 并合并空闲块。释放内部锁后按原起点和长度解锁。frame 覆盖也使用这一范围锁。公开布局、单槽读写和 SDK 协议不变。Broker 不能等待 libzmq tracker，ZeroMQ tracker 只由 adapter 进程的 transport-lifetime registry 管理。
 
 Broker 同时需要内部锁时固定使用 `allocator lock -> publication guard`；SDK 不取得 allocator lock。任何路径都不能持有 publication/allocator lock等待外部 writer/reader guard，也不能使用 `publication guard -> allocator lock` 的反向顺序。
 

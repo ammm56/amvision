@@ -307,6 +307,62 @@ def test_reclaim_requires_writer_and_every_reader_guard(tmp_path) -> None:
         assert arena.request_reclaim(active) == "released"
 
 
+@pytest.mark.parametrize("slots", [1, 4, 64])
+def test_external_range_is_atomic_and_excludes_neighbours(tmp_path, slots, monkeypatch):
+    """任一 reader 均阻止覆盖，部分失败不遗留锁，相邻 descriptor 与发布字节保持独立。"""
+    with MmapBufferArena(_config(tmp_path, reader_guard_slots=slots)) as arena:
+        for index in {0, slots // 2, slots - 1}:
+            with arena.hold_reader_guard(1, reader_index=index):
+                with pytest.raises(LocalBufferArenaError, match="reader"):
+                    with arena.hold_frame_write_guards(1):
+                        pytest.fail("持有 reader 时禁止覆盖")
+                with arena.hold_writer_guard(1):
+                    pass
+        events = []
+        lock, unlock = arena_module.try_lock_byte_range_file, arena_module.unlock_byte_range_file
+
+        def trace(action, function):
+            """记录真实加解锁的范围，验证一次调用覆盖全部外部槽。"""
+            def invoke(handle, *, offset, length):
+                events.append((action, offset, length))
+                function(handle, offset=offset, length=length)
+            return invoke
+
+        with arena.hold_reader_guard(0, reader_index=slots - 1), arena._publication_guard(2):
+            with monkeypatch.context() as patch:
+                patch.setattr(arena_module, "try_lock_byte_range_file", trace("lock", lock))
+                patch.setattr(arena_module, "unlock_byte_range_file", trace("unlock", unlock))
+                with arena.hold_frame_write_guards(1), arena._publication_guard(1):
+                    pass
+        assert events == [(action, slots + 3, slots + 1) for action in ("lock", "unlock")]
+
+
+def test_publication_reuses_only_unlocked_handles(tmp_path, monkeypatch):
+    """连续读写复用各自句柄，同时持有的锁必须分离，关闭后全部归还。"""
+    from backend.service.infrastructure.ipc import mmap_primitives
+
+    original = mmap_primitives._open_existing_guard_range
+    opened = []
+
+    def track(*args, **kwargs):
+        """保留句柄以核对关闭状态。"""
+        handle = original(*args, **kwargs)
+        opened.append(handle)
+        return handle
+
+    with MmapBufferArena(_config(tmp_path)) as arena:
+        external = MmapBufferArenaExternalAccess(_config(tmp_path))
+        monkeypatch.setattr(mmap_primitives, "_open_existing_guard_range", track)
+        try:
+            for _ in range(3):
+                with arena._publication_guard(0), arena._publication_guard(1), external._publication_guard(2):
+                    assert len(opened) == 3
+        finally:
+            external.close()
+        assert opened[-1].closed
+    assert all(handle.closed for handle in opened)
+
+
 def test_restart_reclaims_unguarded_old_epoch_and_rejects_old_receipt(tmp_path) -> None:
     """Broker 重启更新 epoch；无 guard 的旧 lease 安全回收。"""
 

@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from backend.service.infrastructure.ipc.mmap_primitives import (
     MmapGuardBusyError,
+    MmapGuardPool,
     acquire_mmap_guard,
     acquire_mmap_owner_lock,
     open_mmap_guard_identity,
@@ -58,10 +59,10 @@ _PUBLICATION_GUARD_WAIT_NS = 250_000_000
 
 
 @contextmanager
-def _hold_publication_guard(path: Path, *, offset: int) -> Iterator[None]:
+def _hold_publication_guard(path: Path, *, offset: int, pool: MmapGuardPool | None) -> Iterator[None]:
     """等待短临界区并限定 250 ms；获得锁后仍由调用方重验完整 identity。"""
     try:
-        with acquire_mmap_guard(guard_path=path, offset=offset, length=1,
+        with acquire_mmap_guard(guard_path=path, guard_pool=pool, offset=offset, length=1,
                                 deadline_ns=monotonic_ns() + _PUBLICATION_GUARD_WAIT_NS,
                                 poll_interval_seconds=0.00025):
             yield
@@ -205,10 +206,13 @@ class MmapBufferArena:
         self._arena_mmap: mmap.mmap | None = None
         self._allocator_mmap: mmap.mmap | None = None
         self._guard_file: BinaryIO | None = None
+        # 只复用已解锁的 publication 句柄，长借用的读写锁仍持有独立文件句柄。
+        self._publication_pool: MmapGuardPool | None = None
         try:
             self._open_files()
             existing = self._initialize_or_validate_metadata()
             self._initialize_guard_file(existing=existing)
+            self._publication_pool = MmapGuardPool(self.guard_path, self._guard_file)
             if existing:
                 self._restore_descriptors()
             self._write_header()
@@ -989,6 +993,9 @@ class MmapBufferArena:
                 self._lifecycle.wait(remaining)
 
         try:
+            if self._publication_pool is not None:
+                self._publication_pool.close()
+                self._publication_pool = None
             if self._allocator_mmap is not None:
                 self._allocator_mmap.close()
                 self._allocator_mmap = None
@@ -1198,28 +1205,28 @@ class MmapBufferArena:
 
         if not 0 <= descriptor_index < self.descriptor_count:
             raise LocalBufferArenaError("descriptor_index 越界")
-        with _hold_publication_guard(self.guard_path, offset=self._publication_guard_offset(descriptor_index)):
+        with _hold_publication_guard(
+            self.guard_path, offset=self._publication_guard_offset(descriptor_index), pool=self._publication_pool
+        ):
             yield
 
     def _try_hold_all_external_guards(self, descriptor_index: int) -> BinaryIO | None:
-        """按 writer、reader index 升序持续持有所有外部 guard。"""
+        """一次非阻塞锁住连续的 writer 和全部 reader，排除 publication 字节。"""
 
         guard_file = self.guard_path.open("r+b", buffering=0)
-        acquired_offsets: list[int] = []
-        offsets = [self._writer_guard_offset(descriptor_index)]
-        offsets.extend(
-            self._reader_guard_offset(descriptor_index, reader_index)
-            for reader_index in range(self.config.reader_guard_slots)
-        )
         try:
-            for offset in offsets:
-                try_lock_byte_range_file(guard_file, offset=offset, length=1)
-                acquired_offsets.append(offset)
-        except (BlockingIOError, OSError):
-            for offset in reversed(acquired_offsets):
-                unlock_byte_range_file(guard_file, offset=offset, length=1)
+            # 任一槽位仍被使用时，整个范围获取失败，不会留下部分锁。
+            try_lock_byte_range_file(
+                guard_file,
+                offset=self._writer_guard_offset(descriptor_index),
+                length=self._guard_stride - 1,
+            )
+        except OSError:
             guard_file.close()
             return None
+        except BaseException:
+            guard_file.close()
+            raise
         return guard_file
 
     def _release_all_external_guards(
@@ -1227,16 +1234,15 @@ class MmapBufferArena:
         guard_file: BinaryIO,
         descriptor_index: int,
     ) -> None:
-        """逆序释放完整 writer/readers guard 集。"""
-
-        offsets = [self._writer_guard_offset(descriptor_index)]
-        offsets.extend(
-            self._reader_guard_offset(descriptor_index, reader_index)
-            for reader_index in range(self.config.reader_guard_slots)
-        )
-        for offset in reversed(offsets):
-            unlock_byte_range_file(guard_file, offset=offset, length=1)
-        guard_file.close()
+        """按加锁时相同的起点和长度解除范围锁，解锁异常时也关闭独立句柄。"""
+        try:
+            unlock_byte_range_file(
+                guard_file,
+                offset=self._writer_guard_offset(descriptor_index),
+                length=self._guard_stride - 1,
+            )
+        finally:
+            guard_file.close()
 
     def _try_finalize_reclaim(
         self,
@@ -1568,6 +1574,7 @@ class MmapBufferArenaExternalAccess:
         )
         self._active_borrows = 0
         self._guard_file: BinaryIO | None = None
+        self._publication_pool: MmapGuardPool | None = None
         self._arena_file: BinaryIO | None = None
         self._allocator_file: BinaryIO | None = None
         self._arena_mmap: mmap.mmap | None = None
@@ -1597,6 +1604,7 @@ class MmapBufferArenaExternalAccess:
                 expected_metadata_size,
             )
             self._validate_header()
+            self._publication_pool = MmapGuardPool(self.guard_path, self._guard_file)
         except BaseException:
             if self._allocator_mmap is not None:
                 self._allocator_mmap.close()
@@ -1745,6 +1753,9 @@ class MmapBufferArenaExternalAccess:
                 self._lifecycle.wait(remaining)
 
         try:
+            if self._publication_pool is not None:
+                self._publication_pool.close()
+                self._publication_pool = None
             if self._allocator_mmap is not None:
                 self._allocator_mmap.close()
                 self._allocator_mmap = None
@@ -1921,7 +1932,9 @@ class MmapBufferArenaExternalAccess:
     def _publication_guard(self, descriptor_index: int) -> Iterator[None]:
         """短暂持有 publication guard。"""
 
-        with _hold_publication_guard(self.guard_path, offset=descriptor_index * self._guard_stride):
+        with _hold_publication_guard(
+            self.guard_path, offset=descriptor_index * self._guard_stride, pool=self._publication_pool
+        ):
             yield
 
     @contextmanager

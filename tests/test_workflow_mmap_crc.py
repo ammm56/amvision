@@ -29,6 +29,39 @@ from tests.test_workflow_mmap_output import _metadata
 from tests.test_workflow_trigger_output_delivery import _broker, _storage
 
 
+@pytest.mark.parametrize("direct", [False, True])
+def test_existing_buffer_uses_shared_crc_under_guard(monkeypatch, direct):
+    """已有 BufferRef 在读取期内完成整图校验，无映射接口时仍按相同格式返回。"""
+    from contextlib import contextmanager
+
+    from backend.service.application.workflows.trigger_sources import output_delivery
+
+    data = bytes(range(256)) * 1024
+    events = []
+
+    @contextmanager
+    def acquire(ref):
+        """记录映射有效期。"""
+        events.append("open")
+        with memoryview(data) as view:
+            yield view
+        events.append("close")
+
+    def checksum(content):
+        """只允许在读保护内使用原始映射。"""
+        events.append("crc")
+        if direct:
+            assert content.obj is data
+        return output_checksum.crc32_ieee(content)
+
+    client = SimpleNamespace(acquire_buffer_ref_view=acquire) if direct else SimpleNamespace(
+        read_buffer_ref=lambda ref: data
+    )
+    monkeypatch.setattr(output_delivery, "crc32_ieee", checksum)
+    assert output_delivery._buffer_crc32_hex(client, object()) == f"{zlib.crc32(data):08x}"
+    assert events == (["open", "crc", "close"] if direct else ["crc"])
+
+
 @pytest.mark.parametrize("length", [1, 131071, 131072, 131073, 524301])
 def test_crc_and_copy_match_zlib_across_block_boundaries(length):
     """长度 length 覆盖整块、短尾和多块，校验写入范围及非零初值。"""
