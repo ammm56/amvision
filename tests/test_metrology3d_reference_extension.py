@@ -294,9 +294,9 @@ def test_coverage_projects_each_support_row_once(monkeypatch, rows, extended):
         visited = Counter()
         original = measurement_support._neighborhood
 
-        def scan(view, start, stop, *args):
+        def scan(view, start, stop, *args, **kwargs):
             visited[view.reference.cloud_id] += stop - start
-            return original(view, start, stop, *args)
+            return original(view, start, stop, *args, **kwargs)
 
         monkeypatch.setattr(measurement_support, "_rows", lambda *args, **kwargs: rows)
         monkeypatch.setattr(measurement_support, "_neighborhood", scan)
