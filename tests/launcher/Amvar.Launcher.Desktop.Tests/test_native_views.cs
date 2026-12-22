@@ -16,13 +16,23 @@ using Amvar.Launcher.Desktop.Views;
 
 namespace Amvar.Launcher.Desktop.Tests;
 
+[CollectionDefinition("Avalonia UI")]
+public sealed class AvaloniaUiCollection : ICollectionFixture<AvaloniaUiSession> { }
+
+// 同一组 UI 测试共用会话线程，每次 Dispatch 仍按 PerTest 隔离应用和 Dispatcher。
+public sealed class AvaloniaUiSession : IDisposable
+{
+    public HeadlessUnitTestSession Session { get; } = HeadlessUnitTestSession.StartNew(typeof(NativeViewTests.TestApplication));
+    public void Dispose() => Session.Dispose();
+}
+
 [Collection("Avalonia UI")]
-public sealed class NativeViewTests
+public sealed class NativeViewTests(AvaloniaUiSession ui)
 {
     [Fact]
     public async Task Settings_save_uses_typed_values_and_preserves_geometry()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+        var session = ui.Session;
         await session.Dispatch(async () =>
         {
             var store = new MemorySettings();
@@ -46,7 +56,7 @@ public sealed class NativeViewTests
     [Fact]
     public async Task Unknown_configuration_version_disables_save()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+        var session = ui.Session;
         await session.Dispatch(async () =>
         {
             var service = new SettingsService(new MemorySettings { Kind = SettingsLoadKind.UnsupportedVersion });
@@ -62,7 +72,7 @@ public sealed class NativeViewTests
     [Fact]
     public async Task About_and_main_xaml_load_with_embedded_offline_assets()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+        var session = ui.Session;
         await session.Dispatch(() =>
         {
             var about = new AboutWindow(BuildInformationReader.Read(typeof(MainWindow).Assembly));
@@ -97,7 +107,7 @@ public sealed class NativeViewTests
     [InlineData(true)]
     public async Task Settings_hover_and_focus_keep_one_input_outline_and_white_save_text(bool dark)
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+        var session = ui.Session;
         await session.Dispatch(async () =>
         {
             var service = new SettingsService(new MemorySettings());
@@ -140,7 +150,7 @@ public sealed class NativeViewTests
     [InlineData(true)]
     public async Task About_links_and_popup_item_keep_their_text_color_on_hover(bool dark)
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+        var session = ui.Session;
         await session.Dispatch(() =>
         {
             var theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
@@ -186,7 +196,7 @@ public sealed class NativeViewTests
     [InlineData(true)]
     public async Task About_buttons_do_not_flash_brighter_during_hover_transition(bool dark)
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+        var session = ui.Session;
         await session.Dispatch(async () =>
         {
             var theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;

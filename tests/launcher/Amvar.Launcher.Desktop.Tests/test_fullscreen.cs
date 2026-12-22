@@ -7,12 +7,12 @@ using Amvar.Launcher.Desktop.Views;
 namespace Amvar.Launcher.Desktop.Tests;
 
 [Collection("Avalonia UI")]
-public sealed class FullscreenTests
+public sealed class FullscreenTests(AvaloniaUiSession ui)
 {
     [Fact]
     public async Task F11_ignores_modifiers_and_repeat_then_restores_shell()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(NativeViewTests.TestApplication));
+        var session = ui.Session;
         await session.Dispatch(() =>
         {
             var window = new MainWindow();
