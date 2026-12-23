@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/shared/api/error'
 import { apiRequest, apiRequestWithHeaders } from '@/shared/api/http-client'
 import {
   createWorkflowAppRuntime,
+  sendWorkflowWidgetEvent,
   invokeWorkflowAppRuntime,
   listWorkflowAppRuntimes,
   getWorkflowRun,
@@ -16,6 +18,20 @@ vi.mock('@/shared/api/http-client', () => ({
 }))
 
 describe('workflow Preview runtime service', () => {
+  it('控件携带实例代次，序号冲突后只校正下一次人工操作', async () => {
+    const last = Date.now() * 1000 + 1_000_000_000
+    const error = new ApiError(409, { message: '冲突', details: { reason: 'event_sequence_consumed', last_sequence: last } })
+    vi.mocked(apiRequest).mockClear().mockRejectedValueOnce(error).mockResolvedValueOnce({})
+    await expect(sendWorkflowWidgetEvent('rt', 'v2', 3, 'A B', 1)).rejects.toBe(error)
+    expect(apiRequest).toHaveBeenCalledTimes(1)
+    await sendWorkflowWidgetEvent('rt', 'v2', 3, 'A B', 0)
+    expect(apiRequest).toHaveBeenLastCalledWith('/workflows/app-runtimes/rt/entries/A%20B/events', {
+      method: 'POST',
+      headers: { 'X-Amvision-Expected-App-Version': 'v2', 'X-Amvision-Expected-Runtime-Generation': '3' },
+      body: { sequence: last + 1, value: 0 },
+    })
+  })
+
   it('将只读快照的取消信号传递给 HTTP 层，保留原有地址和响应模式', async () => {
     const { signal } = new AbortController()
     await getWorkflowRun('run/1', signal)

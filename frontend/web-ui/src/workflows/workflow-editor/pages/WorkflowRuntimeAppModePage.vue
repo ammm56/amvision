@@ -38,12 +38,19 @@
         :labels="inputLabels"
         :states="inputStates"
         :running="invoking"
-        :disabled="snapshot.observed_state !== 'running' || !snapshot.active"
+        :disabled="Boolean(pending) || snapshot.observed_state !== 'running' || !snapshot.active"
         @run="invoke"
       />
       <main>
         <WorkflowAppModeDisplayGrid
+          :key="widgetSession"
           :config="appMode"
+          :widgets="widgets"
+          :current-runs="currentRuns"
+          :enabled-entries="enabledEntries"
+          :pending="pending"
+          :sent="sent"
+          @send="send"
           :displays="displays.previewNodeDisplays.value"
           :node-titles="displayNodeTitles"
           :has-run="Boolean(lastRun)"
@@ -84,8 +91,8 @@ import { useWorkflowAppModeInputs } from '../app-mode/useWorkflowAppModeInputs'
 import PreviewGroupSelect from '../project/PreviewGroupSelect.vue'
 import { useRuntimePreview } from '../preview/useRuntimePreview'
 import { readWorkflowInputLabel } from '../preview/workflow-input-labels'
-import { invokeWorkflowAppRuntime } from '../services/workflow-runtime.service'
-import { orderWorkflowAppContractInputs } from '../app-mode/workflow-app-mode'
+import { invokeWorkflowAppRuntime, sendWorkflowWidgetEvent } from '../services/workflow-runtime.service'
+import { buildWorkflowAppModeDisplayCandidates, orderWorkflowAppContractInputs, type AppWidget } from '../app-mode/workflow-app-mode'
 import type { WorkflowGraphNode } from '../types'
 
 const sessionStore = useSessionStore()
@@ -105,7 +112,12 @@ const LOCALIZED_RUN_STATES = new Set(['queued', 'running', 'paused', 'succeeded'
 
 const runtimeId = computed(() => String(route.params.workflowRuntimeId || ''))
 const { snapshot, error, loading, status, lastRun, displays, load, groupId, switchGroup } = useRuntimePreview()
-const appMode = computed(() => snapshot.value?.app_mode ?? null)
+const appMode = computed(() => {
+  const config = snapshot.value?.app_mode
+  if (!config || !groupId.value || !routes.value?.length) return config ?? null
+  const visible = new Set(routes.value.filter(r => r.group_id === groupId.value).flatMap(r => r.node_ids))
+  return { ...config, displays: config.displays.filter(d => visible.has(d.node_id)) }
+})
 const routes = computed(() => snapshot.value?.contract.entry_routes_v2)
 const invokeRoute = computed(() => routes.value?.find(row => row.kind === 'invoke'))
 const canInvoke = computed(() => canInvokeWorkflow(sessionStore.currentUser) && (!routes.value
@@ -131,6 +143,73 @@ const invokeError = ref('')
 let invocationGeneration = 0
 let inputIdentity = ''
 let disposed = false
+
+const widgets = computed(() => {
+  const target = snapshot.value
+  const result: Record<string, AppWidget> = Object.create(null)
+  if (!target) return result
+  const definitions = new Map(target.node_definitions?.map(d => [d.node_type_id, d]))
+  for (const item of buildWorkflowAppModeDisplayCandidates(target.template.nodes, definitions, target.template.edges)) {
+    if (item.widget) result[item.node_id] = item.widget
+  }
+  return result
+})
+const pending = ref('')
+const sent = ref('')
+const connected = computed(() => ['waiting', 'live'].includes(status.value))
+const widgetSession = computed(() => JSON.stringify([runtimeId.value, snapshot.value?.workflow_app_version_id,
+  snapshot.value?.runtime_generation, snapshot.value?.worker_instance_id, groupId.value, connected.value]))
+let actionGeneration = 0
+watch(widgetSession, () => {
+  actionGeneration++
+  pending.value = sent.value = ''
+}, { flush: 'sync' })
+// 同一入口无输出时清空旧值，其他独立入口的读数保留采样时间。
+const currentRuns = computed(() => {
+  const frame = lastRun.value
+  const result = new Map<string, string>()
+  if (!frame || !connected.value) return result
+  const route = routes.value?.find(r =>
+    (['start', 'stop', 'invoke'].includes(r.kind) ? r.kind : `${r.kind}:${r.entry_id}`) === frame.entry_key)
+  for (const id of route?.node_ids ?? Object.keys(widgets.value)) {
+    result.set(id, frame.state === 'succeeded' && !frame.display_error ? frame.workflow_run_id : 'failed')
+  }
+  return result
+})
+const enabledEntries = computed(() => {
+  const target = snapshot.value
+  const enabled = new Set<string>()
+  if (invoking.value || !connected.value || loading.value || !target?.active || target.observed_state !== 'running'
+    || !target.worker_instance_id || target.workflow_runtime_id !== runtimeId.value
+    || !canInvokeWorkflow(sessionStore.currentUser)) return enabled
+  for (const route of routes.value ?? []) {
+    if (route.kind === 'sdk' && (!groupId.value || route.group_id === groupId.value)
+      && route.node_ids.some(id => widgets.value[id]?.entryId === route.entry_id)) enabled.add(route.entry_id)
+  }
+  return enabled
+})
+
+async function send(nodeId: string, value: string | number | boolean) {
+  const target = snapshot.value
+  const entry = widgets.value[nodeId]?.entryId
+  if (disposed || !target || pending.value || !entry || !enabledEntries.value.has(entry)
+    || !appMode.value?.displays.some(d => d.node_id === nodeId)) return
+  const current = ++actionGeneration
+  pending.value = nodeId
+  sent.value = invokeError.value = ''
+  try {
+    const run = await sendWorkflowWidgetEvent(runtimeId.value, target.workflow_app_version_id, target.runtime_generation, entry, value)
+    if (disposed || current !== actionGeneration || !canInvokeWorkflow(sessionStore.currentUser)) return
+    if (run.state === 'succeeded') sent.value = nodeId
+    else invokeError.value = run.error?.message || t(`tasks.status.${run.state}`)
+  } catch (cause) {
+    if (disposed || current !== actionGeneration) return
+    invokeError.value = cause instanceof Error ? cause.message : String(cause)
+    if (cause instanceof ApiError && cause.status === 403) await sessionStore.refreshPermissions()
+  } finally {
+    if (current === actionGeneration) pending.value = ''
+  }
+}
 
 function invalidateInvocation(): void {
   invocationGeneration += 1
@@ -165,6 +244,7 @@ function resolveInputLabel(bindingId: string, templatePortId: string): string {
 
 function resolveNodeTitle(node: WorkflowGraphNode): string {
   const definition = snapshot.value?.node_definitions?.find(item => item.node_type_id === node.node_type_id)
+  if (widgets.value[node.node_id]) return readText(node.ui_state?.title) || readText(node.parameters.title) || definition?.display_name || node.node_id
   const localized = PREVIEW_NODE_LABELS[displayRole(node.node_type_id, definition)]
   const definitionTitle = readText(definition?.display_name)
   const configuredTitle = readText(node.ui_state.title) || readText(node.parameters.title)
@@ -186,7 +266,7 @@ function humanizeIdentifier(value: string): string {
 
 async function invoke(): Promise<void> {
   const target = snapshot.value
-  if (disposed || !canInvoke.value || !target || target.workflow_runtime_id !== runtimeId.value || !appMode.value || invoking.value || target.observed_state !== 'running' || !target.active) return
+  if (disposed || pending.value || !canInvoke.value || !target || target.workflow_runtime_id !== runtimeId.value || !appMode.value || invoking.value || target.observed_state !== 'running' || !target.active) return
   const generation = ++invocationGeneration
   const isCurrent = () => !disposed && invocationGeneration === generation && runtimeId.value === target.workflow_runtime_id
   invoking.value = true

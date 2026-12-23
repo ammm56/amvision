@@ -1,5 +1,5 @@
 <template>
-  <section class="app-mode-displays">
+  <section class="app-mode-displays" :class="{ 'app-mode-displays--widgets': config.displays.every(d => widgets?.[d.node_id]) }">
     <article
       v-for="slot in config.displays"
       :key="identity(slot)"
@@ -10,7 +10,7 @@
       ]"
     >
       <header>
-        <strong>{{ title(slot) }}</strong>
+        <strong :title="title(slot)">{{ title(slot) }}</strong>
         <Button
           v-if="display(slot)"
           size="sm"
@@ -23,8 +23,19 @@
           <Maximize2 :size="16" />
         </Button>
       </header>
+      <WorkflowAppModeWidget
+        v-if="widgets?.[slot.node_id]"
+        :widget="widgets[slot.node_id]!"
+        :current-run="currentRuns?.get(slot.node_id)"
+        :title="title(slot)"
+        :display="display(slot)"
+        :disabled="!enabledEntries?.has(widgets[slot.node_id]!.entryId ?? '')"
+        :busy="Boolean(pending)"
+        :sent="sent === slot.node_id"
+        @send="emit('send', slot.node_id, $event)"
+      />
       <WorkflowNodePreviewDisplay
-        v-if="display(slot)"
+        v-else-if="display(slot)"
         :display="display(slot)!"
         :fallback-title="slot.title || slot.output_port"
         :tooltip="display(slot)!.title"
@@ -43,7 +54,8 @@ import { Maximize2 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
 import Button from '@/shared/ui/components/Button.vue'
-import type { WorkflowAppModeConfig, WorkflowAppModeDisplay } from '../app-mode/workflow-app-mode'
+import WorkflowAppModeWidget from './WorkflowAppModeWidget.vue'
+import type { AppWidget, WorkflowAppModeConfig, WorkflowAppModeDisplay } from '../app-mode/workflow-app-mode'
 import type { PreviewNodeDisplay, PreviewViewerImage } from '../preview/useWorkflowPreviewDisplays'
 import WorkflowNodePreviewDisplay from './WorkflowNodePreviewDisplay.vue'
 
@@ -52,8 +64,14 @@ const props = defineProps<{
   displays: Record<string, PreviewNodeDisplay>
   nodeTitles: Record<string, string>
   hasRun: boolean
+  widgets?: Record<string, AppWidget>
+  currentRuns?: Map<string, string>
+  enabledEntries?: Set<string>
+  pending?: string
+  sent?: string
 }>()
 const emit = defineEmits<{
+  send: [nodeId: string, value: string | boolean | number]
   openDisplay: [display: PreviewNodeDisplay]
   openImage: [image: PreviewViewerImage]
 }>()
@@ -79,11 +97,13 @@ function open(slot: WorkflowAppModeDisplay): void {
 
 <style scoped>
 .app-mode-displays { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: minmax(240px, 1fr); gap: var(--am-space-lg); align-content: stretch; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+.app-mode-displays--widgets { grid-auto-rows: minmax(164px, 1fr); }
+.app-mode-displays--widgets .app-mode-displays__slot > header { height: 44px; padding-block: 5px; }
 .app-mode-displays__slot { grid-column: span 6; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--am-border); border-radius: var(--am-radius-md); background: var(--am-surface); color: var(--am-text); }
 .app-mode-displays__slot--small { grid-column: span 4; }
 .app-mode-displays__slot--large { grid-column: 1 / -1; }
 .app-mode-displays__slot > header { display: flex; align-items: center; justify-content: space-between; gap: var(--am-space-md); min-height: 44px; padding: var(--am-space-md) var(--am-space-lg); border-bottom: 1px solid var(--am-border); color: var(--am-text-strong); }
-.app-mode-displays__slot > header strong { min-width: 0; overflow-wrap: anywhere; }
+.app-mode-displays__slot > header strong { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .app-mode-displays__slot > header button { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; }
 .app-mode-displays__empty { display: grid; place-items: center; min-height: 0; padding: var(--am-space-lg); overflow: hidden; color: var(--am-text-muted); background: var(--am-surface-soft); text-align: center; }
 .app-mode-displays :deep(.workflow-graph-node-preview) { height: 100%; min-height: 0; margin: 0; overflow: hidden; border: 0; border-radius: 0; }

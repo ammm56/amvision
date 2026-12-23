@@ -77,6 +77,35 @@ def _build_definition(*, preview_capability: bool = True) -> NodeDefinition:
     )
 
 
+def test_control_requires_a_dedicated_event() -> None:
+    """操作必须直接经过控件校验，禁止从入口连出旁路。"""
+    application = _build_application({
+        "format_id": "amvision.workflow-app-mode.v1",
+        "displays": [{"node_id": "preview-1", "output_port": "preview", "size": "small"}],
+    })
+    definition = _build_definition().model_copy(update={"metadata": {
+        "display_v1": {"renderer": "value-preview", "output": "preview", "widget": "number", "event_input": "reading"},
+    }})
+    data = _build_template().model_dump(mode="json")
+    data["nodes"].append({"node_id": "go", "node_type_id": "core.event.sdk"})
+    edge = {"edge_id": "from-go", "source_node_id": "go", "source_port": "value",
+            "target_node_id": "preview-1", "target_port": "reading"}
+
+    def validate(edges):
+        """仅替换图连线。"""
+        return validate_workflow_app_mode_config(
+            application=application,
+            template=WorkflowGraphTemplate.model_validate({**data, "edges": edges}),
+            node_definitions=(definition,),
+        )
+
+    assert validate([edge])
+    for edges in ([], [{**edge, "source_port": "other"}],
+                  [edge, {**edge, "edge_id": "branch", "target_port": "other"}]):
+        with pytest.raises(ValueError, match="独立的 SDK"):
+            validate(edges)
+
+
 def test_missing_app_mode_config_is_supported() -> None:
     """缺少配置表示 Workflow 尚未提供 App Mode。"""
 

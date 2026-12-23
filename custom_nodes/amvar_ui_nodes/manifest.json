@@ -29,13 +29,13 @@
   "files": [
     {
       "file": "backend/entry.py",
-      "size": 599,
-      "sha256": "3402b39a571949b109c1a3f70c33be68d839ca88f0fb21ef43699967b1d58bf0"
+      "size": 2009,
+      "sha256": "0f1d63679c061e19827ec462bd105a64b6da4498c6a46f34ba4a9eb82f53d43e"
     },
     {
       "file": "workflow/catalog.json",
-      "size": 18932,
-      "sha256": "6d780a2eabfc03889ad0bc0efa7d10cb5289963e5e02e84a1f3c92eadbd57d27"
+      "size": 27467,
+      "sha256": "29be1f264a241870f3b4361baf3e8ad0745edbd704c4f822292c2ae18a74760a"
     }
   ]
 }

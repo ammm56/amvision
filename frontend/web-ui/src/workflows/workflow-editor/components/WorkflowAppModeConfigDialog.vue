@@ -48,7 +48,14 @@
               <span v-else-if="!row.resultSource">{{ pt('imageOnly') }}</span>
               <template v-if="row.resultSource"><strong>{{ row.resultSource.title }}</strong><span v-if="!row.resultSource.enabled" class="app-mode-dialog__warning">{{ pt('disabled') }}</span><button type="button" @click="emit('locate',row.resultSource.nodeId)">{{ pt('locate') }}</button></template>
             </div>
-            <div v-if="['value-display','value-preview'].includes(row.renderer || '')" class="app-mode-dialog__usage-list" aria-live="polite">
+            <div v-if="row.widget?.interactive" class="app-mode-dialog__usage">
+              <template v-if="row.widget.entryId">
+                <strong>{{ pt('source') }} · {{ row.widget.entryId }}</strong>
+                <button type="button" @click="emit('locate', row.widget.entryId)">{{ pt('locate') }}</button>
+              </template>
+              <span v-else class="app-mode-dialog__warning">{{ pt('unbound') }}</span>
+            </div>
+            <div v-if="!row.widget && ['value-display','value-preview'].includes(row.renderer || '')" class="app-mode-dialog__usage-list" aria-live="polite">
               <div v-for="target in imageUses(row)" :key="target.nodeId" class="app-mode-dialog__usage">
                 <span>{{ pt(target.visible ? 'shownWith' : 'connectedHidden') }}</span>
                 <strong>{{ target.title }}</strong>
@@ -134,7 +141,7 @@ const sizeOptions = computed(() => ([
   { value: 'large', label: t('workflowEditor.appMode.sizeLarge') },
 ]))
 const selectedDisplays = computed(() => rows.value.filter((row) => row.selected))
-const hasInvalidSelection = computed(() => selectedDisplays.value.some(row => row.invalid || row.presentationSource?.enabled === false || row.resultSource?.enabled===false))
+const hasInvalidSelection = computed(() => selectedDisplays.value.some(row => row.invalid || (row.widget?.interactive && !row.widget.entryId) || row.presentationSource?.enabled === false || row.resultSource?.enabled===false))
 const canApply = computed(() => selectedDisplays.value.length > 0 && !hasInvalidSelection.value
   && title.value.trim().length <= 128
   && selectedDisplays.value.every(row => row.title.trim().length <= 128 && ['small', 'medium', 'large'].includes(row.size)))
@@ -152,6 +159,7 @@ function imageUses(row: EditableDisplay) {
 }
 
 function panelLabel(row: EditableDisplay): string {
+  if (row.widget?.interactive) return pt('controlPanel')
   if (row.renderer === 'image-preview') return pt('imagePanel')
   if (row.renderer === 'value-display') return pt(imageUses(row).some(target => target.visible) ? 'extraPanel' : 'separatePanel')
   return pt('dataPanel')

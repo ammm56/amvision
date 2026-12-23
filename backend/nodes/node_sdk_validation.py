@@ -18,13 +18,13 @@ from importlib import metadata
 from importlib.machinery import PathFinder
 from pathlib import Path
 
+from amvar_node_sdk import __version__ as SDK_VERSION
 from jsonschema import Draft202012Validator, SchemaError
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-from amvar_node_sdk import __version__ as SDK_VERSION
 from backend.contracts.nodes.node_pack_manifest import (
     CustomNodeCatalogDocument,
     NodePackManifest,
@@ -391,6 +391,37 @@ def _check_source(content: bytes, filename: str, allowed: frozenset[str]) -> Non
                 raise ValueError(f"未授权或跨包私有导入 {name}")
 
 
+def _validate_display(node) -> None:
+    """安装时核对声明与端口。具体的 SDK 事件连线留给应用发布校验。"""
+    display = node.metadata.get("display_v1")
+    if display is None:
+        return
+    if not isinstance(display, dict):
+        raise ValueError("display_v1 必须为对象")  # noqa: TRY004 - 目录校验统一返回 ValueError。
+    if "widget" not in display and "event_input" not in display:
+        return
+
+    from amvar_node_sdk.operations import Display
+
+    if not display.get("widget") or "ui.preview" not in node.capability_tags:
+        raise ValueError("现场控件需要 widget 和 ui.preview 能力")
+    if not all(isinstance(v, str) for v in display.values()) or set(display) - {
+        "renderer", "output", "widget", "event_input",
+    }:
+        raise ValueError("无法识别的现场控件字段")
+    if "renderer" not in display:
+        raise ValueError("现场控件缺少渲染提示")
+    declared = Display(**display)
+    if declared.metadata()["display_v1"] != display:
+        raise ValueError("现场控件声明不完整")
+    if declared.output not in {p.name for p in node.output_ports if p.payload_type_id == "response-body.v1"}:
+        raise ValueError("现场控件需要 response-body.v1 显示输出")
+    if declared.event_input and declared.event_input not in {
+        p.name for p in node.input_ports if p.payload_type_id == "value.v1"
+    }:
+        raise ValueError("现场控件需要 value.v1 事件输入")
+
+
 def validate_sdk_catalog(
     manifest: NodePackManifest,
     catalog: CustomNodeCatalogDocument,
@@ -470,10 +501,13 @@ def validate_sdk_catalog(
         if node.runtime_kind != "python-callable":
             raise ValueError("受管节点仅支持 python-callable")
         _validate_schema(node.parameter_schema)
+        _validate_display(node)
         # 受控操作直接由宿主处理上传引用，不向作者回调开放 multipart 数据。
         bound = node.metadata.get("operation_v1")
         if bound is not None:
-            from backend.service.application.workflows.node_operations import bind_operation
+            from backend.service.application.workflows.node_operations import (
+                bind_operation,
+            )
 
             bind_operation(node, bound, manifest.capabilities)
         templates = node.metadata.get("resources", [])

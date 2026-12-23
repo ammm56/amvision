@@ -96,12 +96,26 @@
 | 第三方读数示例 | 仅通过 SDK 构建，安装、禁用、启用并连接事件。原应用执行成功，导出 ZIP 后重新导入，检查无问题。新副本初始停止，启动后事件执行成功。测试应用与示例包已移除 |
 | 工作台 | 节点目录检索系统任务结果和图片预览各显示一条。示例复用已有数值显示方式，未验收新的自定义交互控件 |
 
+## 第六阶段现场操作
+
+在本机 amvision 环境中新建临时应用，使用开发项目中已有样本的图像尺寸和样本数。未向物理设备发送命令，未替换生产实例。
+
+| 检查 | 结果 |
+|---|---|
+| 独立包 | 官方包预检没有受影响的实例。第三方读数修正包通过安装、禁用、重新启用和卸载 |
+| 编排与运行 | 重新打开图，配置内有 4 个独立操作入口。浏览器提交样本宽度 228、229、150、130，修正量为 2。读数与趋势依次显示 230、231、152、132 px |
+| 页面操作 | 数量 0、中文备注及模拟确认执行成功，状态指示更新。上限 5000 时输入 5001 显示范围提示并禁止提交 |
+| 应用迁移 | 导出后重新导入，预检无问题。副本初始停止，启动后 7 个面板、7 条连线与源应用一致 |
+| 副本保护 | 过期代次和重复序号均返回 409。数量 2299 和 0 成功，布尔值、字符串、负数及超上限数值在执行时被拒绝 |
+
 ## 自动回归
 
 在仓库根目录执行以下命令。实际应用联调与 pytest 的临时测试数据分开记录。
 
 ```powershell
 conda activate amvision
+python -m pytest -q tests/test_node_pack_repository.py tests/test_workflow_app_mode.py tests/test_workflow_runtime_preview_api.py
+npm --prefix frontend/web-ui run test:unit -- AppMode workflow-app-mode useRuntimePreview workflow-runtime.service
 python -m pytest -q tests/test_workflow_connection_claims.py tests/test_workflow_sdk_events.py tests/test_workflow_state_events.py tests/test_workflow_project_scope.py tests/test_workflow_continuations.py tests/test_workflow_task_link.py tests/test_workflow_system_nodes.py tests/test_workflow_candidate_chain.py
 python -m pytest -q tests/test_workflow_graph_entries.py tests/test_workflow_daily.py tests/test_workflow_device_activity.py tests/test_workflow_group_admission.py tests/test_workflow_execution_groups.py
 python -m pytest -q tests/test_workflow_project_devices.py tests/test_workflow_project_device_runtime.py tests/test_workflow_shared_group_plc.py tests/test_workflow_project_values.py tests/test_workflow_project_values_runtime.py

@@ -50,6 +50,27 @@ function display(kind: 'image' | 'value'): PreviewNodeDisplay {
 }
 
 describe('WorkflowAppModeDisplayGrid', () => {
+  it('曲线仅记录同一面板的读数，独立入口互不清空，同入口无结果时清空', async () => {
+    const props = {
+      config: { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [{ node_id: 'value', output_port: 'body', title: '读数', size: 'small' as const }] },
+      displays: {}, nodeTitles: {}, hasRun: true,
+      widgets: { value: { kind: 'trend', interactive: false, parameters: { unit: 'px' } } },
+    }
+    const wrapper = mount(WorkflowAppModeDisplayGrid, { props, global: { plugins: [i18n] } })
+    for (let value = 0; value <= 60; value++) {
+      await wrapper.setProps({
+        currentRuns: new Map([['value', String(value)]]),
+        displays: { '["value","body"]': { ...display('value'), payload: { value }, workflowRunId: String(value) } },
+      })
+    }
+    expect(wrapper.get('polyline').attributes('points')?.split(' ')).toHaveLength(60)
+    await wrapper.setProps({ currentRuns: new Map([['other', 'next']]), displays: {} })
+    expect(wrapper.text()).toContain('60 px')
+    await wrapper.setProps({ currentRuns: new Map([['value', 'next']]) })
+    expect(wrapper.text()).not.toContain('60 px')
+    wrapper.unmount()
+  })
+
   it('uses only fields carried by the image, independent of other display results', async () => {
     const imageDisplay = display('image'), values = display('value')
     imageDisplay.image!.presentation = { type: 'value-display', fields: [{ label: '总产量', value: 24, format: 'integer' }] }

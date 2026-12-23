@@ -647,6 +647,349 @@
           "output": "body"
         }
       }
+    },
+    {
+      "node_type_id": "custom.amvar.ui.metric",
+      "display_name": "数值读数",
+      "category": "core.ui.preview",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "标题",
+            "maxLength": 64
+          },
+          "unit": {
+            "type": "string",
+            "title": "单位",
+            "maxLength": 16
+          }
+        },
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "显示",
+          "payload_type_id": "response-body.v1"
+        },
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "capability_tags": [
+        "ui.preview"
+      ],
+      "metadata": {
+        "display_v1": {
+          "renderer": "value-preview",
+          "output": "body",
+          "widget": "metric"
+        }
+      }
+    },
+    {
+      "node_type_id": "custom.amvar.ui.indicator",
+      "display_name": "状态指示",
+      "category": "core.ui.preview",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "标题",
+            "maxLength": 64
+          },
+          "on_label": {
+            "type": "string",
+            "title": "开启文字",
+            "maxLength": 32
+          },
+          "off_label": {
+            "type": "string",
+            "title": "关闭文字",
+            "maxLength": 32
+          }
+        },
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "显示",
+          "payload_type_id": "response-body.v1"
+        },
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "capability_tags": [
+        "ui.preview"
+      ],
+      "metadata": {
+        "display_v1": {
+          "renderer": "value-preview",
+          "output": "body",
+          "widget": "indicator"
+        }
+      }
+    },
+    {
+      "node_type_id": "custom.amvar.ui.trend",
+      "display_name": "数值趋势",
+      "category": "core.ui.preview",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "标题",
+            "maxLength": 64
+          },
+          "unit": {
+            "type": "string",
+            "title": "单位",
+            "maxLength": 16
+          }
+        },
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "显示",
+          "payload_type_id": "response-body.v1"
+        },
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "capability_tags": [
+        "ui.preview"
+      ],
+      "metadata": {
+        "display_v1": {
+          "renderer": "value-preview",
+          "output": "body",
+          "widget": "trend"
+        }
+      }
+    },
+    {
+      "node_type_id": "custom.amvar.ui.button",
+      "display_name": "操作按钮",
+      "category": "core.ui.preview",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "标题",
+            "maxLength": 64
+          },
+          "label": {
+            "type": "string",
+            "title": "按钮文字",
+            "maxLength": 32
+          }
+        },
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "显示",
+          "payload_type_id": "response-body.v1"
+        },
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "capability_tags": [
+        "ui.preview"
+      ],
+      "metadata": {
+        "display_v1": {
+          "renderer": "value-preview",
+          "output": "body",
+          "widget": "button",
+          "event_input": "value"
+        }
+      }
+    },
+    {
+      "node_type_id": "custom.amvar.ui.number",
+      "display_name": "数值输入",
+      "category": "core.ui.preview",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "标题",
+            "maxLength": 64
+          },
+          "unit": {
+            "type": "string",
+            "title": "单位",
+            "maxLength": 16
+          },
+          "minimum": {
+            "type": "number",
+            "title": "最小值",
+            "default": -1000000000
+          },
+          "maximum": {
+            "type": "number",
+            "title": "最大值",
+            "default": 1000000000
+          }
+        },
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "显示",
+          "payload_type_id": "response-body.v1"
+        },
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "capability_tags": [
+        "ui.preview"
+      ],
+      "metadata": {
+        "display_v1": {
+          "renderer": "value-preview",
+          "output": "body",
+          "widget": "number",
+          "event_input": "value"
+        }
+      }
+    },
+    {
+      "node_type_id": "custom.amvar.ui.text",
+      "display_name": "文本输入",
+      "category": "core.ui.preview",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "标题",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      },
+      "input_ports": [
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "显示",
+          "payload_type_id": "response-body.v1"
+        },
+        {
+          "name": "value",
+          "display_name": "值",
+          "payload_type_id": "value.v1"
+        }
+      ],
+      "capability_tags": [
+        "ui.preview"
+      ],
+      "metadata": {
+        "display_v1": {
+          "renderer": "value-preview",
+          "output": "body",
+          "widget": "text",
+          "event_input": "value"
+        }
+      }
     }
   ]
 }

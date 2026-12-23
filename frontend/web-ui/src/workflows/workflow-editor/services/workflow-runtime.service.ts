@@ -1,4 +1,5 @@
 import { apiRequest, apiRequestWithHeaders, apiV2Request } from '@/shared/api/http-client'
+import { ApiError } from '@/shared/api/error'
 import { translate } from '@/platform/i18n'
 import { parsePaginationHeaders, type PaginatedResult } from '@/shared/api/pagination'
 import type {
@@ -416,6 +417,26 @@ export async function invokeWorkflowAppRuntime(workflowRuntimeId: string, input:
       execution_metadata: input.executionMetadata ?? {},
       timeout_seconds: input.timeoutSeconds ?? null,
     },
+  })
+}
+
+/** 操作入口独占一个 SDK 序号流，拒绝重复序号时不自动重发。 */
+let eventSequence = 0
+export function sendWorkflowWidgetEvent(
+  runtime: string, version: string, generation: number, entry: string, value: number | boolean | string,
+): Promise<WorkflowRun> {
+  eventSequence = Math.max(eventSequence + 1, Date.now() * 1000)
+  return apiRequest<WorkflowRun>(`/workflows/app-runtimes/${encodePathPart(runtime)}/entries/${encodePathPart(entry)}/events`, {
+    method: 'POST',
+    headers: { 'X-Amvision-Expected-App-Version': version, 'X-Amvision-Expected-Runtime-Generation': String(generation) },
+    body: { sequence: eventSequence, value },
+  }).catch((error: unknown) => {
+    // 客户机时钟回拨或另一工作台已操作，仅校正下一次人工提交的序号。
+    const details = error instanceof ApiError ? error.details as { reason?: string; last_sequence?: number } | undefined : undefined
+    const last = details?.last_sequence
+    if (details?.reason === 'event_sequence_consumed' && typeof last === 'number' && Number.isSafeInteger(last)
+      && last < Number.MAX_SAFE_INTEGER) eventSequence = Math.max(eventSequence, last)
+    throw error
   })
 }
 

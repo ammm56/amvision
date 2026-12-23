@@ -20,8 +20,16 @@ export interface WorkflowAppModeConfig {
   displays: WorkflowAppModeDisplay[]
 }
 
+export interface AppWidget {
+  kind: string
+  parameters: WorkflowJsonObject
+  interactive: boolean
+  entryId?: string
+}
+
 export interface WorkflowAppModeDisplayCandidate extends WorkflowAppModeDisplay {
   renderer?: string
+  widget?: AppWidget
   presentationSource?: { nodeId: string; title: string; enabled: boolean }
   resultSource?: {nodeId:string;title:string;enabled:boolean}
   connectedImages?: Array<{ nodeId: string; title: string; enabled: boolean }>
@@ -159,6 +167,19 @@ export function buildWorkflowAppModeDisplayCandidates(
     if (!definition?.capability_tags?.includes('ui.preview')) continue
     const renderer = displayRole(node.node_type_id, definition)
     const display = definition.metadata?.display_v1
+    let widget: AppWidget | undefined
+    if (isObject(display) && typeof display.widget === 'string') {
+      const port = readText(display.event_input)
+      widget = { kind: display.widget, parameters: node.parameters, interactive: Boolean(port) }
+      const links = edges.filter(e => e.target_node_id === node.node_id && e.target_port === port)
+      const link = links.length === 1 ? links[0] : undefined
+      const entry = link && nodesById.get(link.source_node_id)
+      if (port && entry?.node_type_id === 'core.event.sdk' && entry.enabled !== false && link?.source_port === 'value'
+        && (!entry.parameters.target_node_id || entry.parameters.target_node_id === node.node_id)
+        && !edges.some(e => e.source_node_id === entry.node_id && e !== link)) {
+        widget.entryId = entry.node_id
+      }
+    }
     for (const output of definition.output_ports) {
       if (display && typeof display === 'object' && 'output' in display && display.output !== output.name) continue
       const edge = renderer === 'image-preview'
@@ -172,6 +193,7 @@ export function buildWorkflowAppModeDisplayCandidates(
         .filter((item): item is WorkflowGraphNode => !!item && displayRole(item.node_type_id, definitionsById.get(item.node_type_id)) === 'image-preview')
         .map(item => ({ nodeId: item.node_id, title: nodeTitle(item), enabled: item.enabled !== false })) : undefined
       candidates.push({
+        ...(widget ? { widget } : {}),
         ...(resultEdge?{resultSource:{nodeId:resultEdge.source_node_id,title:resultSource?nodeTitle(resultSource):resultEdge.source_node_id,enabled:Boolean(resultSource&&resultSource.enabled!==false)}}:{}),
         ...(edge ? { presentationSource: { nodeId: edge.source_node_id, title: source ? nodeTitle(source) : edge.source_node_id, enabled: Boolean(source && source.enabled !== false) } } : {}),
         ...(connectedImages ? { connectedImages } : {}),

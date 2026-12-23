@@ -8,13 +8,13 @@ import { i18n } from '@/platform/i18n'
 import type { RuntimePreviewSnapshot } from '../preview/useRuntimePreview'
 import WorkflowRuntimeAppModePage from './WorkflowRuntimeAppModePage.vue'
 
-const mocks = vi.hoisted(() => ({ preview: vi.fn(), invoke: vi.fn(), load: vi.fn(), route: { params: { workflowRuntimeId: 'runtime' } }, build: vi.fn() }))
+const mocks = vi.hoisted(() => ({ preview: vi.fn(), send: vi.fn(), invoke: vi.fn(), load: vi.fn(), route: { params: { workflowRuntimeId: 'runtime' } }, build: vi.fn() }))
 vi.mock('vue-router', () => ({
   useRoute: () => mocks.route,
   useRouter: () => ({ push: vi.fn() }),
 }))
 vi.mock('../preview/useRuntimePreview', () => ({ useRuntimePreview: mocks.preview }))
-vi.mock('../services/workflow-runtime.service', () => ({ invokeWorkflowAppRuntime: mocks.invoke }))
+vi.mock('../services/workflow-runtime.service', () => ({ invokeWorkflowAppRuntime: mocks.invoke, sendWorkflowWidgetEvent: mocks.send }))
 vi.mock('../app-mode/useWorkflowAppModeInputs', async (importOriginal) => {
   const original = await importOriginal<typeof import('../app-mode/useWorkflowAppModeInputs')>()
   return { useWorkflowAppModeInputs: () => {
@@ -46,7 +46,7 @@ function setupPage(canInvoke: boolean, withInput = false) {
   } as unknown as RuntimePreviewSnapshot)
   const status = ref('waiting')
   mocks.preview.mockReturnValue({
-    snapshot, status, error: ref(''), loading: ref(false), lastRun: ref(null), load: mocks.load,
+    snapshot, status, groupId: ref(''), error: ref(''), loading: ref(false), lastRun: ref(null), load: mocks.load,
     displays: {
       previewNodeDisplays: ref({}), activeImageViewer: ref(null),
       activePreviewTable: ref(null), activePreviewJson: ref(null),
@@ -64,6 +64,42 @@ describe('Runtime 应用模式输入和权限布局', () => {
     mocks.build.mockReset()
     mocks.invoke.mockReset().mockResolvedValue({ state: 'succeeded', error: null })
     mocks.route = reactive({ params: { workflowRuntimeId: 'runtime' } })
+  })
+
+  it('发布图绑定第三方操作入口，保留零值，断线、撤权和等待回执期间禁止提交', async () => {
+    const { wrapper, session, status, snapshot } = setupPage(true)
+    snapshot.value = {
+      ...snapshot.value,
+      template: { nodes: [
+        { node_id: 'start', node_type_id: 'core.event.sdk', parameters: {}, ui_state: {} },
+        { node_id: 'adjust', node_type_id: 'third.adjust', parameters: {}, ui_state: {} },
+      ], edges: [{ source_node_id: 'start', source_port: 'value', target_node_id: 'adjust', target_port: 'reading' }] },
+      contract: { inputs: [], entry_routes_v2: [{ entry_id: 'start', kind: 'sdk', node_ids: ['start', 'adjust'] }] },
+      app_mode: { displays: [{ node_id: 'adjust', output_port: 'body', title: '校正', size: 'small' }] },
+      node_definitions: [{
+        node_type_id: 'third.adjust', display_name: '校正', capability_tags: ['ui.preview'],
+        metadata: { display_v1: { output: 'body', renderer: 'value-preview', widget: 'number', event_input: 'reading' } },
+        output_ports: [{ name: 'body' }, { name: 'value' }],
+      }],
+    } as unknown as RuntimePreviewSnapshot
+    await flushPromises()
+    let finish!: (value: unknown) => void
+    mocks.send.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    await wrapper.get('input[type="number"]').setValue('0')
+    await wrapper.get('.field-widget form').trigger('submit')
+    await wrapper.get('.field-widget form').trigger('submit')
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith('runtime', 'version', 1, 'start', 0)
+    status.value = 'disconnected'
+    await flushPromises()
+    finish({ state: 'succeeded' })
+    await flushPromises()
+    expect(wrapper.get('.field-widget input').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.field-widget [role="status"]').exists()).toBe(false)
+    status.value = 'live'
+    session.$patch({ currentUser: { ...session.currentUser!, scopes: ['workflows:read'] } })
+    await flushPromises()
+    expect(wrapper.get('.field-widget input').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
   })
 
   it('失败回执不依赖预览，工作进程恢复后仍显示明确错误', async () => {

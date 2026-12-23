@@ -17,7 +17,7 @@ python -m pip wheel --no-index --no-build-isolation --no-deps ./sdks/node/python
 | 1–3 运行、互斥、就绪 | 由宿主管理进程、项目权限、资源和执行时限。节点包不得直接访问数据库或私有模块 |
 | 4 任务续接 | 沿用原任务事务、提交号和去重规则。验证任务完成后能继续提交，循环和多重登记在发布前被拒绝 |
 | 5 系统能力 | 数据集、标注、训练、评估、转换、部署、推理、任务和应用调用由独立系统包声明。对比已发布版本与新建候选的输出，检查权限及缺包提示 |
-| 6 操作界面 | 独立界面包声明图像、数值、表格和视频帧显示。第三方可用公开端口和界面扩展，复用已有离线工作台。核对参数、连线、事件、保存、导入和禁用 |
+| 6 操作界面 | 独立界面包声明图像、数值、表格、视频帧、状态、趋势和操作控件。第三方可用公开端口和界面扩展，复用已有离线工作台。核对参数、连线、事件、保存、导入和禁用 |
 
 旧发布快照保留原始标识。迁移在新草稿进行，安装并核对目标包后重新发布，原实例不会自动切换。工作台仅加载已安装、启用且摘要匹配的扩展资源。不执行工作流 JSON 中的脚本。
 
@@ -35,9 +35,14 @@ python -m pip wheel --no-index --no-build-isolation --no-deps ./sdks/node/python
 
 ```powershell
 python -m amvar_node_sdk.examples.display .tmp/reading
+python -m amvar_node_sdk.examples.control .tmp/control
 python -m pytest tests/test_node_pack_repository.py tests/test_author_node_sdk.py tests/test_node_pack_release.py
 ```
 
-安装示例 ZIP 后，在图中将任意 `value.v1` 输出接到「测量读数」的「读数」端口。设置标题，在应用模式中选择「显示」输出。也可以通过 SDK 事件传入读数。节点声明 `ui.preview` 和 `display_v1`，使用 `response-body.v1` 输出结果。声明中的 renderer 是渲染提示，不是模块路径。示例使用已有数值渲染器。自定义交互界面按工作台扩展契约单独打包，不从导入的图中加载脚本。
+安装 `example.adjust.zip` 后，把「SDK 事件」的值接到「读数修正」的读数输入，将修正值连接到「数值读数」或「数值趋势」。在节点属性中填写修正量，在应用模式选中两个面板。发布并启动测试实例。输入 10、修正量为 2 时，下游应显示 12。
+
+[读数修正源码](python/src/amvar_node_sdk/examples/control.py) 只导入公开 SDK 和 Python 标准库。声明 `Display("value-preview", widget="number", event_input="reading").metadata()`，将控件输入绑定到本节点的 `value.v1` 端口。图的连线决定事件来源。目录声明还需包含 `ui.preview` 和 `response-body.v1` 显示输出。处理函数负责校验值与业务约束，在输出端口返回结果。工作台不执行图中提供的脚本。控件种类、参数及运行限制见[现场操作](../../docs/architecture/workflows/runtime-display.md#现场操作控件)。
+
+安装 `example.reading.zip` 后，在图中将任意 `value.v1` 输出接到「测量读数」的「读数」端口。设置标题，在应用模式中选择「显示」输出。也可以通过 SDK 事件传入读数。节点声明 `ui.preview` 和 `display_v1`，使用 `response-body.v1` 输出结果。声明中的 renderer 是渲染提示，不是模块路径。示例使用已有数值渲染器。自定义交互界面按工作台扩展契约单独打包，不从导入的图中加载脚本。
 
 系统节点通过 `operation.v1` 登记受控操作，宿主核对包、节点标识、端口和参数签名，预览禁止提交业务操作。项目身份取自运行上下文。普通作者回调不能读取宿主内部请求或直接取得上传句柄。新编排需要安装相应官方包。已有安装库不会在更新时自动切换包版本，旧图在确认新草稿、重连端口并重新发布前继续使用原快照。

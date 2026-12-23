@@ -12,7 +12,6 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
 )
 
-
 WORKFLOW_APP_MODE_METADATA_KEY = "app_mode"
 WORKFLOW_APP_MODE_FORMAT = "amvision.workflow-app-mode.v1"
 
@@ -121,6 +120,22 @@ def validate_workflow_app_mode_config(
             )
         if "ui.preview" not in definition.capability_tags:
             raise ValueError(f"App Mode 节点 {display.node_id} 不是 Preview 节点")
+        role = definition.metadata.get("display_v1", {})
+        if role.get("output", display.output_port) != display.output_port:
+            raise ValueError(f"App Mode 节点 {display.node_id} 未声明此显示端口")
+        if event_input := role.get("event_input"):
+            incoming = [
+                edge for edge in template.edges
+                if edge.target_node_id == node.node_id and edge.target_port == event_input
+            ]
+            source = node_index.get(incoming[0].source_node_id) if len(incoming) == 1 else None
+            if (
+                not source or not source.enabled or source.node_type_id != "core.event.sdk"
+                or incoming[0].source_port != "value"
+                or (source.parameters.get("target_node_id") or node.node_id) != node.node_id
+                or any(edge.source_node_id == source.node_id and edge != incoming[0] for edge in template.edges)
+            ):
+                raise ValueError(f"App Mode 控件 {node.node_id} 需要直连独立的 SDK 事件入口")
         output_ports = {port.name for port in definition.output_ports}
         if display.output_port not in output_ports:
             raise ValueError(
