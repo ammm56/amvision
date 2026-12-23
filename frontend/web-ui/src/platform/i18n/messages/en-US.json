@@ -2469,7 +2469,7 @@
       "release": "Release ID",
       "generation": "Generation",
       "uninstall": "Uninstall",
-      "removed": "Uninstalled",
+      "archives": "Installation archives",
       "uninstallHint": "Selected parts will stop and lose rollback versions. Ownership and history remain.",
       "trust": "Import trusted packs only.",
       "stage": "Stage only. Keep the current version.",

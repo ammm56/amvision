@@ -29,7 +29,7 @@
               </div>
             </td>
             <td>
-              <StatusBadge :tone="row.state === 'failed' ? 'danger' : row.waiting ? 'warning' : row.active ? 'success' : 'neutral'">{{ row.label }}</StatusBadge>
+              <StatusBadge :tone="row.tone">{{ row.label }}</StatusBadge>
               <small v-if="diagnostics">{{ row.errors.join(' · ') }}</small>
             </td>
             <td><div class="node-pack-row-actions">
@@ -55,70 +55,109 @@
 
     <SideDrawer plain :open="!!current" :title="current?.name ?? t('customNodes.ui.packDetail')" :close-label="t('common.close')"
       panel-class="node-management-drawer" @close="selected = null">
-      <div v-if="current" class="pack-info">
-        <p>{{ current.pack.publisher_id }} / {{ current.id }} · {{ current.label }}</p>
+      <template #header-leading><Package :size="20" aria-hidden="true" /></template>
+      <div v-if="current" :key="current.id" class="pack-info">
+        <div class="pack-summary">
+          <div>
+            <div class="part">
+              <StatusBadge :tone="current.tone" with-dot>{{ current.label }}</StatusBadge>
+              <span>{{ t('customNodes.managed.publisher') }} · {{ current.pack.publisher_id }}</span>
+            </div>
+            <small v-if="current.id !== current.name">{{ current.id }}</small>
+          </div>
+          <Button v-if="current.active" size="sm" @click="emit('nodes', current.id)">
+            <Blocks :size="14" />{{ t('customNodes.ui.viewNodes') }}
+            <span v-if="nodeCount">{{ nodeCount }}</span>
+          </Button>
+        </div>
         <InlineError :message="error || current.otherErrors.join(' · ')" />
         <NodePackDependencyIssues :issues="relatedIssues" />
-        <div class="actions">
-          <Button v-for="action in actions" :key="action" :data-testid="'pack-action-' + action" size="sm"
-            :variant="action === 'uninstall' ? 'danger' : 'secondary'" :disabled="!writable"
-            @click="emit('change', { action, node_pack_id: current.id })">{{ t(labelKey(action)) }}</Button>
-          <Button v-if="current.active" size="sm" variant="ghost" @click="emit('nodes', current.id)">{{ t('customNodes.ui.viewNodes') }}</Button>
-        </div>
-        <div v-for="part in parts" :key="part" class="pack-part">
-          <h3>{{ t('customNodes.managed.' + part) }} · {{ current.pack[part].version ?? t('customNodes.ui.missingDependency') }}</h3>
-          <template v-if="current.pack[part].version">
-            <p>{{ t(current.pack[part].enabled ? 'customNodes.ui.enabled' : 'customNodes.status.disabled') }}
-              <template v-if="part === 'ui' && current.pack.ui.enabled">
-                · {{ t('customNodes.managed.' + (current.pack.bound ? 'paired' : 'waiting')) }}
-                <template v-if="current.runtime"> · {{ t('customNodes.managed.' + current.runtime.state) }} · {{ Math.round(current.runtime.elapsedMs) }} ms</template>
-              </template>
-            </p>
-            <p>{{ t('customNodes.managed.history') }} · {{ Object.keys(current.pack[part].versions).join(', ') }}</p>
-            <small>SHA-256 · {{ artifact(current.pack[part])?.digest }}</small>
-          </template>
-          <template v-if="part === 'ui' && current.pack.ui.version">
-            <p class="muted-note">{{ t('customNodes.managed.requirements') }}</p>
-            <details v-if="current.runtime?.timings">
-              <summary>{{ t('customNodes.ui.technical') }}</summary>
-              <p v-for="(duration, stage) in current.runtime.timings" :key="stage">{{ stage }} · {{ duration }} ms</p>
-            </details>
-            <Button v-if="current.retry" size="sm" :loading="!!retrying" :disabled="stale" @click="retry(current.id)">{{ t('customNodes.managed.retry') }}</Button>
-          </template>
-          <template v-if="part === 'backend'">
-            <div class="part">{{ t('customNodes.ui.requires') }}
-              <Button v-for="id in artifact(current.pack.backend)?.dependencies" :key="id" size="sm" variant="ghost"
-                :disabled="!status.packages[id]" @click="selected = id">{{ id }} · {{ status.packages[id]?.backend?.version ?? t('customNodes.status.missing') }}</Button>
-              <span v-if="!artifact(current.pack.backend)?.dependencies.length">—</span>
+        <section>
+          <h3>{{ t('customNodes.ui.currentVersion') }}</h3>
+          <div class="pack-components">
+            <div v-for="part in installedParts" :key="part" class="pack-component">
+              <div class="part">
+                <component :is="part === 'backend' ? Cpu : PanelsTopLeft" :size="16" aria-hidden="true" />
+                {{ t('customNodes.managed.' + part) }}
+              </div>
+              <strong>{{ current.pack[part].version }}</strong>
+              <small v-if="part === 'ui' && current.pack.ui.enabled">
+                {{ t('customNodes.managed.' + (current.pack.bound ? 'paired' : 'waiting')) }}
+                <template v-if="current.runtime?.elapsedMs"> · {{ Math.round(current.runtime.elapsedMs) }} ms</template>
+              </small>
+              <StatusBadge :tone="current.pack[part].enabled ? 'success' : 'neutral'">
+                {{ t(current.pack[part].enabled ? 'customNodes.ui.enabled' : 'customNodes.status.disabled') }}
+              </StatusBadge>
             </div>
-            <div class="part">{{ t('customNodes.ui.requiredBy') }}
-              <Button v-for="row in dependents" :key="row.id" size="sm" variant="ghost" @click="selected = row.id">{{ row.name }}</Button>
-              <span v-if="!dependents.length">—</span>
+          </div>
+          <Button v-if="current.retry" class="pack-retry" size="sm" :loading="!!retrying" :disabled="stale" @click="retry(current.id)">{{ t('customNodes.managed.retry') }}</Button>
+        </section>
+        <section v-if="dependencies.length || dependents.length">
+          <h3>{{ t('customNodes.ui.dependencies') }}</h3>
+          <div v-if="dependencies.length" class="part">
+            <span class="muted-note">{{ t('customNodes.ui.requires') }}</span>
+            <Button v-for="id in dependencies" :key="id" size="sm" variant="ghost"
+              :disabled="!status.packages[id]" @click="selected = id">{{ id }} · {{ status.packages[id]?.backend.version ?? t('customNodes.status.missing') }}</Button>
+          </div>
+          <div v-if="dependents.length" class="part">
+            <span class="muted-note">{{ t('customNodes.ui.requiredBy') }}</span>
+            <Button v-for="row in dependents" :key="row.id" size="sm" variant="ghost" @click="selected = row.id">{{ row.name }}</Button>
+          </div>
+        </section>
+        <section v-if="releases.length">
+          <h3>{{ t('customNodes.managed.archives') }} <span>{{ releases.length }}</span></h3>
+          <div v-for="[id, release] in releases" :key="id" class="pack-release">
+            <div>
+              <div class="part">
+                <span v-for="part in release.installed_parts" :key="part" class="release-version">
+                  {{ t('customNodes.managed.' + part) }} {{ release.versions[part] }}
+                  <CircleCheck v-if="artifact(current.pack[part])?.archive_sha256 === release.archive_sha256"
+                    :size="14" role="img" :aria-label="t('customNodes.ui.currentVersion')" />
+                </span>
+              </div>
+              <small :title="id">{{ formatSystemDateTime(release.installed_at) }} · {{ shortReleaseId(id) }}</small>
             </div>
-            <details v-if="manifest"><summary>{{ t('customNodes.detail.nodePackManifest') }}</summary><pre>{{ JSON.stringify(manifest, null, 2) }}</pre></details>
-          </template>
-        </div>
-        <h3>{{ t('customNodes.ui.versions') }} · {{ t('customNodes.ui.downloadZip') }}</h3>
-        <div v-for="[id, release] in releases" :key="id" class="pack-part">
-          <div class="part">
-            <strong>{{ id }}</strong>
-            <span v-for="part in parts" :key="part">{{ t('customNodes.managed.' + part) }} {{ release.versions[part] ?? '—' }}</span>
-            <Button v-if="release.installed_parts.length" size="sm" :disabled="!!downloadRequest || stale" @click="downloadVersion(current.id, id)">
+            <Button size="sm" :aria-label="t('customNodes.ui.downloadZip') + ' · ' + shortReleaseId(id)" :disabled="!!downloadRequest || stale" @click="downloadVersion(current.id, id)">
               <Download :size="14" />{{ t('customNodes.ui.downloadZip') }}
             </Button>
-            <span v-else>{{ t('customNodes.managed.removed') }}</span>
           </div>
-          <small>{{ formatSystemDateTime(release.installed_at) }} · {{ release.installed_by }}</small>
-          <small>ZIP SHA-256 · {{ release.archive_sha256 }}</small>
+        </section>
+        <div class="pack-details">
+          <details>
+            <summary>{{ t('customNodes.ui.technical') }}<ChevronDown :size="16" /></summary>
+            <div v-for="part in installedParts" :key="part">
+              <strong>{{ t('customNodes.managed.' + part) }} · SHA-256</strong>
+              <code>{{ artifact(current.pack[part])?.digest }}</code>
+            </div>
+            <div v-for="[id, release] in releases" :key="id">
+              <strong>{{ id }} · ZIP SHA-256</strong>
+              <code>{{ release.archive_sha256 }}</code>
+              <small>{{ formatSystemDateTime(release.installed_at) }} · {{ release.installed_by }}</small>
+            </div>
+            <div v-if="current.pack.ui.version">
+              <small>{{ t('customNodes.managed.requirements') }}</small>
+              <small v-for="(duration, stage) in current.runtime?.timings" :key="stage">{{ stage }} · {{ duration }} ms</small>
+            </div>
+          </details>
+          <details v-if="manifest">
+            <summary>{{ t('customNodes.detail.nodePackManifest') }}<ChevronDown :size="16" /></summary>
+            <pre>{{ JSON.stringify(manifest, null, 2) }}</pre>
+          </details>
         </div>
       </div>
-      <template #footer><Button @click="selected = null">{{ t('common.close') }}</Button></template>
+      <template #footer>
+        <div v-if="current" class="actions">
+          <Button v-for="action in actions" :key="action" :data-testid="'pack-action-' + action" size="sm"
+            :class="{ 'pack-uninstall': action === 'uninstall' }" :variant="action === 'uninstall' ? 'danger' : 'secondary'" :disabled="!writable"
+            @click="emit('change', { action, node_pack_id: current.id })">{{ t(labelKey(action)) }}</Button>
+        </div>
+      </template>
     </SideDrawer>
   </section>
 </template>
 
 <script setup lang="ts">
-import { CircleCheck, Download } from '@lucide/vue'
+import { Blocks, ChevronDown, CircleCheck, Cpu, Download, Package, PanelsTopLeft } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFeedbackStore } from '@/app/stores/feedback.store'
@@ -140,6 +179,7 @@ const props = defineProps<{
   status: NodePackStatusResponse
   names: Record<string, string>
   manifests: WorkflowNodePackManifest[]
+  nodeCount: number
   writable: boolean
   stale: boolean
   diagnostics: boolean
@@ -162,9 +202,11 @@ const filters = computed(() => [
   ...(!props.diagnostics ? [
     { label: t('customNodes.ui.enabled'), value: 'active' },
     { label: t('customNodes.status.disabled'), value: 'disabled' },
-    { label: t('customNodes.managed.removed'), value: 'removed' },
   ] : []),
 ])
+function shortReleaseId(id: string) {
+  return id.length > 28 ? id.slice(0, 16) + '…' + id.slice(-8) : id
+}
 function artifact(side: Selection) {
   return side.version ? side.versions[side.version] : undefined
 }
@@ -190,11 +232,12 @@ const rows = computed(() => Object.entries(props.status.packages).map(([id, pack
     t('customNodes.dependencies.' + item.code), item.provider, item.dependency,
   ].filter(Boolean).join(' · ')), ...otherErrors]
   const state = unavailable || props.status.backend_errors[id] ? 'failed' : waiting ? 'waiting' : errors.length ? 'failed'
-    : active ? 'active' : pack.backend.version || pack.ui.version ? 'disabled' : 'removed'
+    : active ? 'active' : 'disabled'
   const key = state === 'failed' ? 'managed.error' : waiting ? 'managed.waiting' : matched && !extension ? 'ui.unknown'
     : matched ? 'managed.' + (runtime?.state || 'idle')
-    : active ? 'status.available' : state === 'disabled' ? 'status.disabled' : 'managed.removed'
+    : active ? 'status.available' : 'status.disabled'
   return {
+    tone: ({ failed: 'danger', waiting: 'warning', active: 'success', disabled: 'neutral' } as const)[state],
     id, pack, name: Object.hasOwn(props.names, id) ? props.names[id] : id, state, errors, otherErrors, causes, waiting, runtime, active,
     label: t('customNodes.' + key), retry: matched && !!errors.length,
   }
@@ -211,6 +254,8 @@ watch(() => props.diagnostics, () => { filter.value = 'all'; query.value = ''; o
 watch([query, filter], () => { offset.value = 0 })
 watch(filtered, value => { if (offset.value >= value.length) offset.value = 0 })
 const current = computed(() => rows.value.find(row => row.id === selected.value))
+const installedParts = computed(() => parts.filter(part => current.value?.pack[part].version))
+const dependencies = computed(() => current.value ? artifact(current.value.pack.backend)?.dependencies ?? [] : [])
 const relatedIssues = computed(() => {
   // 详情仅展开选中包的上游故障，循环和共享提供包都只显示一次。
   const index = new Map(rows.value.map(row => [row.id, row.causes]))
@@ -222,7 +267,9 @@ const relatedIssues = computed(() => {
   }
   return [...ids].flatMap(id => index.get(id) ?? [])
 })
-const releases = computed(() => Object.entries(current.value?.pack.releases ?? {}).sort(([, a], [, b]) => b.installed_at.localeCompare(a.installed_at)))
+const releases = computed(() => Object.entries(current.value?.pack.releases ?? {})
+  .filter(([, release]) => release.installed_parts.length)
+  .sort(([, a], [, b]) => b.installed_at.localeCompare(a.installed_at)))
 const manifest = computed(() => props.manifests.find(item => (item.node_pack_id ?? item.id) === selected.value))
 const dependents = computed(() => rows.value.filter(row => selected.value && artifact(row.pack.backend)?.dependencies.includes(selected.value)))
 const actions = computed(() => (['enable', 'disable', 'upgrade', 'rollback', 'uninstall'] as NodePackAction[]).filter(action =>
@@ -271,11 +318,33 @@ async function downloadVersion(packId: string, version: string): Promise<void> {
 .pack-tools { margin-bottom: 14px; }
 .pack-tools > :first-child { flex: 1 1 200px; max-width: 330px; }
 .pack-tools > span { margin-inline-start: auto; }
-.pack-info, .pack-part { display: grid; gap: 12px; overflow-wrap: anywhere; }
-.pack-info :is(p,h3) { margin: 0; }
-.pack-info summary { cursor: pointer; }
-.pack-info pre { white-space: pre-wrap; }
-.pack-part { border-top: 1px solid var(--am-border); padding-block: 12px; }
+.pack-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; overflow-wrap: anywhere; }
+.pack-summary, .pack-release, .pack-info summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pack-summary > div, .pack-release > div { min-width: 0; }
+.pack-summary > button, .pack-release > button { flex-shrink: 0; }
+.pack-summary small, .pack-release small { margin-top: 5px; }
+.pack-info h3 { margin: 0 0 10px; color: var(--am-text-strong); font-size: 15px; }
+.pack-info h3 span { margin-left: 4px; font-weight: 400; color: var(--am-text-muted); font-size: 13px; }
+.pack-components, .pack-details { border: 1px solid var(--am-border); border-radius: 8px; overflow: hidden; }
+.pack-component { display: grid; grid-template-columns: 1fr 1fr 1fr auto; align-items: center; gap: 8px; padding: 12px; }
+.pack-component > :last-child { grid-column: 4; }
+.pack-component svg, .pack-info summary svg { color: var(--am-text-muted); }
+.pack-component + .pack-component, .pack-release + .pack-release, .pack-details details + details { border-top: 1px solid var(--am-border); }
+.pack-retry { margin-top: 8px; }
+.pack-release { padding-block: 10px; }
+.release-version { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.release-version svg { color: var(--am-brand-primary); flex: none; }
+.pack-release:last-child { padding-bottom: 0; }
+.pack-info summary { list-style: none; padding: 11px 12px; cursor: pointer; font-weight: 500; }
+.pack-info summary:hover { background: var(--am-hover-surface); }
+.pack-info details[open] > summary { background: var(--am-surface-soft); }
+.pack-info details[open] > summary svg { transform: rotate(180deg); }
+.pack-info details > :not(summary) { margin: 12px; font-size: 13px; }
+.pack-info code { display: block; margin-block: 4px; color: var(--am-text-muted); }
+.pack-info pre { white-space: pre-wrap; max-height: 260px; overflow: auto; }
+.actions { width: 100%; }
+.pack-uninstall { margin-inline-start: auto; }
+:global(.side-drawer.node-management-drawer .side-drawer__heading h2) { overflow-wrap: anywhere; }
 small { display: block; color: var(--am-text-muted); overflow-wrap: anywhere; }
 td { overflow-wrap: anywhere; }
 table { min-width: 760px; }

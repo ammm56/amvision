@@ -141,9 +141,9 @@
 
     </section>
 
-    <NodePackLibrary v-else-if="nodePackStatus && canManage" :key="identity" :status="nodePackStatus"
+    <NodePackLibrary v-else-if="installedStatus && canManage" :key="identity" :status="installedStatus"
       :diagnostics="activeTab === 'diagnostics'" :stale="stale.packs" :writable="writable" :names="packNames"
-      :manifests="catalog?.node_pack_manifests ?? []"
+      :manifests="catalog?.node_pack_manifests ?? []" :node-count="selectedNodePackId ? countByPack(selectedNodePackId) : 0"
       v-model:selected="selectedNodePackId" @change="beginChange" @nodes="browseNodes" @refresh="refresh"
       @issues="issueCount = $event" />
     </template>
@@ -277,6 +277,16 @@ const capabilityFilter = ref('all')
 const activeTab = ref<CatalogTabId>('nodes')
 const selectedNode = ref<NodeDefinition | null>(null)
 const selectedNodePackId = ref<string | null>(null)
+// 完全卸载后仍保留归属和发布记录供安装预检使用。管理列表只展示至少安装了一端的包。
+const installedStatus = computed(() => {
+  const status = nodePackStatus.value
+  if (!status) return null
+  const packages = Object.fromEntries(Object.entries(status.packages).filter(([, pack]) => pack.backend.version || pack.ui.version))
+  return { ...status, packages }
+})
+watch(installedStatus, status => {
+  if (selectedNodePackId.value && !status?.packages[selectedNodePackId.value]) selectedNodePackId.value = null
+})
 const changeIntent = ref<ChangeIntent | null>(null)
 const changeDrawer = ref<InstanceType<typeof NodePackChangeDrawer> | null>(null)
 const operationPending = ref(false)
@@ -378,7 +388,7 @@ async function copyText(value: string): Promise<void> {
 const tabs = computed<CatalogTabItem[]>(() => [
   { id: 'nodes', label: t('customNodes.tabs.nodes'), count: catalog.value ? allNodes.value.length : undefined },
   ...(canManage.value ? [
-    { id: 'packs' as const, label: t('customNodes.tabs.packs'), count: nodePackStatus.value ? Object.keys(nodePackStatus.value.packages).length : undefined },
+    { id: 'packs' as const, label: t('customNodes.tabs.packs'), count: installedStatus.value ? Object.keys(installedStatus.value.packages).length : undefined },
     { id: 'diagnostics' as const, label: t('customNodes.tabs.diagnostics'), count: issueCount.value },
   ] : []),
 ])
@@ -525,7 +535,7 @@ async function selectTab(tabId: string): Promise<void> {
 }
 async function openRelatedPack(packId: string): Promise<void> {
   selectedNode.value = null
-  if (!canManage.value || !nodePackStatus.value?.packages[packId]) {
+  if (!canManage.value || !installedStatus.value?.packages[packId]) {
     await browseNodes(packId)
     return
   }

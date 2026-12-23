@@ -2450,7 +2450,7 @@
       "release": "릴리스 ID",
       "generation": "세대",
       "uninstall": "제거",
-      "removed": "제거됨",
+      "archives": "설치 패키지",
       "uninstallHint": "선택한 부분이 중지되며 롤백할 수 없습니다. 소유권과 기록은 유지됩니다.",
       "trust": "신뢰할 수 있는 팩만 가져오세요.",
       "stage": "현재 버전을 유지하고 저장합니다.",

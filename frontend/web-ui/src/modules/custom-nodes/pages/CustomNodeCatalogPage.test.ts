@@ -46,6 +46,69 @@ describe('CustomNodeCatalogPage', () => {
     })
   })
 
+  it('counts only installed packages, including disabled and single-part installations', async () => {
+    const response = status()
+    const pack = response.packages['fixture.nodes']
+    const empty = { enabled: false, version: null, versions: {} }
+    response.packages['removed.nodes'] = { ...pack, backend: empty, ui: empty, bound: false,
+      releases: { old: { ...pack.releases.original, installed_parts: [] } } }
+    response.packages['disabled.nodes'] = { ...pack, backend: { ...pack.backend, enabled: false }, ui: empty, bound: false }
+    response.packages['ui.nodes'] = { ...pack, backend: empty, bound: false }
+    response.backend_errors['removed.nodes'] = 'old error'
+    const wrapper = await openPacks(response)
+    const tabs = wrapper.getComponent(TabList)
+    expect(tabs.props('tabs').find(tab => tab.id === 'packs')?.count).toBe(3)
+    expect(tabs.props('tabs').find(tab => tab.id === 'diagnostics')?.count).toBe(1)
+    expect(wrapper.findAll('[data-pack-id]').map(row => row.attributes('data-pack-id')))
+      .toEqual(['fixture.nodes', 'disabled.nodes', 'ui.nodes'])
+    await wrapper.get('.node-pack-workbench input').setValue('removed')
+    expect(wrapper.find('[data-pack-id]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('distinguishes same-version archives by the selected component digest', async () => {
+    const response = status()
+    const pack = response.packages['fixture.nodes']
+    const id = 'dev-' + 'a'.repeat(64)
+    pack.releases[id] = { ...pack.releases.original, archive_sha256: 'archive' }
+    const wrapper = await openPacks(response)
+    await wrapper.get('.node-pack-row-actions > button').trigger('click')
+    const archives = wrapper.findAll('.pack-release')
+    expect(archives).toHaveLength(2)
+    expect(archives[0].find('[role="img"]').exists()).toBe(false)
+    expect(archives[1].get('[role="img"]').attributes('aria-label')).toBe(i18n.global.t('customNodes.ui.currentVersion'))
+    expect(archives[1].get('small').attributes('title')).toBe(id)
+    expect(archives[1].text()).not.toContain(id)
+    expect(wrapper.get('details').text()).toContain(id)
+    wrapper.unmount()
+  })
+
+  it('hides removed releases and clears the selection after the last component is removed', async () => {
+    const response = status()
+    const pack = response.packages['fixture.nodes']
+    pack.releases['removed-release'] = { ...pack.releases.original, installed_parts: [] }
+    const wrapper = await openPacks(response)
+    await wrapper.get('.node-pack-row-actions > button').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('original')
+    expect(dialog.text()).not.toContain('removed-release')
+    expect(dialog.get('details').attributes('open')).toBeUndefined()
+    expect(dialog.get('details').text()).toContain('SHA-256')
+    const empty = { enabled: false, version: null, versions: {} }
+    const removed = { ...pack, backend: empty, ui: empty, bound: false, releases: { 'removed-release': pack.releases['removed-release'] } }
+    vi.mocked(getNodePackStatus).mockResolvedValueOnce({ ...response, packages: { 'fixture.nodes': removed } })
+    const refresh = wrapper.get('.custom-node-catalog__nav-actions button')
+    await refresh.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.find('[data-pack-id]').exists()).toBe(false)
+    await refresh.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-pack-id]').exists()).toBe(true)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('traces a failed provider to its Python dependency in package details', async () => {
     const state = status()
     state.packages['provider.nodes'] = { ...state.packages['fixture.nodes'] }
