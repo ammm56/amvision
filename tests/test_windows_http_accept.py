@@ -165,6 +165,67 @@ def test_stock_loop_closes_listener_on_winerror64() -> None:
         loop.close()
 
 
+@pytest.mark.parametrize("how, code", [(socket.SHUT_WR, 10054), (socket.SHUT_RDWR, 10053)])
+def test_shutdown_preserves_other_errors(monkeypatch, how, code):
+    """半关闭及其他故障必须保持原异常。"""
+    from backend.service.infrastructure.http.windows_event_loop import HttpAcceptedSocket
+
+    error = ConnectionResetError(code, "test", None, code)
+
+    def fail(sock, direction):
+        raise error
+
+    monkeypatch.setattr(socket.socket, "shutdown", fail)
+    with HttpAcceptedSocket() as conn, pytest.raises(ConnectionResetError) as caught:
+        conn.shutdown(how)
+    assert caught.value is error
+
+
+def test_reset_during_transport_shutdown_releases_server(monkeypatch) -> None:
+    """浏览器断开时 shutdown 报 10054，服务仍需完成连接摘除和停止。"""
+    from backend.service.infrastructure.http.windows_event_loop import create_loop
+
+    loop = create_loop()
+    errors = []
+    loop.set_exception_handler(lambda _, context: errors.append(context))
+    original = socket.socket.shutdown
+    resets = []
+
+    async def exercise():
+        """只在服务端已接受连接的双向关闭处模拟重置。"""
+        server = await loop.create_server(asyncio.Protocol, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+
+        reset_seen = asyncio.Event()
+
+        def reset(sock, how):
+            if how == socket.SHUT_RDWR and sock.getsockname()[1] == port:
+                resets.append(sock)
+                reset_seen.set()
+                raise ConnectionResetError(10054, "peer reset", None, 10054)
+            return original(sock, how)
+
+        monkeypatch.setattr(socket.socket, "shutdown", reset)
+        _, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.close()
+        await writer.wait_closed()
+        try:
+            await asyncio.wait_for(reset_seen.wait(), 2)
+            server.close()
+            await asyncio.wait_for(server.wait_closed(), 2)
+            assert len(resets) == 1 and resets[0].fileno() == -1
+            assert not errors
+        finally:
+            server.close()
+            for conn in resets:
+                conn.close()
+
+    try:
+        loop.run_until_complete(exercise())
+    finally:
+        loop.close()
+
+
 @pytest.mark.parametrize("failures", [1, 12])
 def test_recovered_accept_serves_real_connection(monkeypatch, failures: int) -> None:
     """失败连接全部释放，同一监听随后仍可完成真实收发。"""

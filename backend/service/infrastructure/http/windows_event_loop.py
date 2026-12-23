@@ -20,14 +20,28 @@ if sys.platform == "win32":
     import _overlapped
     from asyncio.windows_events import IocpProactor
 
+    class HttpAcceptedSocket(socket.socket):
+        """对端已重置时允许 asyncio 继续关闭连接并从 HTTP 监听摘除。"""
+
+        def shutdown(self, how: int) -> None:
+            """仅处理双向关闭的 WSAECONNRESET，保留正常读写和半关闭错误。"""
+            try:
+                super().shutdown(how)
+            except ConnectionResetError as error:
+                # CPython 3.12 在 shutdown 抛错后跳过 close 和 Server._detach，
+                # 会让 wait_closed 永久等待该连接，阻塞开发重载与正式停机。
+                if how != socket.SHUT_RDWR or error.winerror != 10054:
+                    raise
+
     class HttpProactor(IocpProactor):
         """为每个监听维持一个可取消的 accept，隔离 WinError 64。"""
 
         def _accept_once(self, listener):
             """返回单次 IOCP future 和尚未交付的连接；同步失败也关闭连接。"""
             self._register_with_iocp(listener)
-            conn = self._get_accept_socket(listener.family)
+            conn = HttpAcceptedSocket(listener.family)
             try:
+                conn.setblocking(False)
                 overlapped = _overlapped.Overlapped(0)
                 overlapped.AcceptEx(listener.fileno(), conn.fileno())
 
