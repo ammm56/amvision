@@ -360,8 +360,8 @@
     },
     {
       "file": "categories/calibration/backend/nodes/camera_calibrate.py",
-      "sha256": "50b2d15c6d84e13c04e938e386f1b9b8b7e1dc2f8ed34ea1264762c2db94e588",
-      "size": 12984
+      "sha256": "47e93caa90f8c94f4ddc29853dc2c390f63e2c346d533694539e3e45496336a6",
+      "size": 13130
     },
     {
       "file": "categories/calibration/backend/nodes/chessboard_corners.py",

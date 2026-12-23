@@ -202,10 +202,10 @@ def handle_node(request: Invocation) -> dict[str, object]:
             camera_matrix,
             distortion,
         )
-        error = cv2_module.norm(image_item, projected, cv2_module.NORM_L2) / len(
-            projected
-        )
-        per_view_errors.append(float(error))
+        # OpenCV 可能返回 (N, 2) 或 (N, 1, 2)。按每个角点的二维残差计算 RMS。
+        residuals = image_item.reshape(-1, 2) - projected.reshape(-1, 2)
+        squared = np_module.sum(residuals ** 2, axis=1)
+        per_view_errors.append(float(np_module.sqrt(np_module.mean(squared))))
     legacy_calibration = {
         "model": "pinhole",
         "pattern_kind": pattern_kind,
