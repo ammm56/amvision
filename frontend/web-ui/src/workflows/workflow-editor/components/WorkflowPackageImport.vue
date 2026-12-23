@@ -72,8 +72,9 @@
             <summary>查看包内版本与本机版本</summary>
             <div v-for="change of report.node_changes" :key="change.scope + change.source.kind + change.source.name" class="change">
               <div class="row"><span :title="change.source.name">{{ change.source.name }}</span><small>{{ change.scope === 'draft' ? '草稿' : versionName(change.scope) }}</small></div>
-              <small :title="change.source.sha256 + ' → ' + change.target.sha256">
-                {{ change.source.version }} · {{ change.source.sha256.slice(0, 8) }} → {{ change.target.version }} · {{ change.target.sha256.slice(0, 8) }}
+              <small class="package-hashes">
+                {{ change.source.version }} <ChecksumButton :value="change.source.sha256" label="应用包 · SHA-256" />
+                → {{ change.target.version }} <ChecksumButton :value="change.target.sha256" label="本机 · SHA-256" />
               </small>
             </div>
           </details>
@@ -131,6 +132,7 @@
 </template>
 
 <script setup lang="ts">
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { CheckCircle2, ChevronRight, FileArchive, X } from '@lucide/vue'
@@ -300,6 +302,7 @@ void validate(false)
 </script>
 
 <style scoped>
+.package-hashes { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .transfer, section, label { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; font-size:14px; }
 .transfer { gap:18px; overflow-wrap:anywhere; }
 .change { padding:6px 0; min-width:0; }

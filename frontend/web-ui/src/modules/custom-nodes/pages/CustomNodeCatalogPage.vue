@@ -90,46 +90,57 @@
           <Button v-if="keyword || sourceFilter !== 'all' || categoryFilter !== 'all' || appliedFilters.length" variant="secondary" @click="resetNodeSearch">{{ t('customNodes.actions.clearFilters') }}</Button>
         </EmptyState>
 
-        <div v-else class="paged-list">
-          <div class="resource-table custom-node-catalog__table paginated-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>{{ t('customNodes.columns.node') }}</th>
-                  <th>{{ t('customNodes.columns.source') }}</th>
-                  <th>{{ t('customNodes.columns.ports') }}</th>
-                  <th class="catalog-secondary">{{ t('customNodes.fields.version') }}</th><th>{{ t('customNodes.ui.actions') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="node in pageNodes"
-                  :key="node.node_type_id"
-                  :class="{ 'is-selected': selectedNode?.node_type_id === node.node_type_id }"
-                  :aria-selected="selectedNode?.node_type_id === node.node_type_id"
-                >
-                  <td>
-                    <button type="button" class="resource-table__row-action" :title="readNodeDisplayName(node) || node.node_type_id" @click="selectNode(node)">
-                      <strong>{{ readNodeDisplayName(node) || node.node_type_id }}</strong>
-                    </button>
-                    <span class="catalog-description">{{ readNodeDescription(node) }}</span>
-                  </td>
-                  <td>{{ readNodeSource(node) }}</td>
-                  <td>{{ node.input_ports.length }} / {{ node.output_ports.length }}</td>
-                  <td class="catalog-secondary">{{ node.version || '—' }}</td>
-                  <td><Button size="sm" variant="ghost" class="ui-button--row-view" @click.stop="selectNode(node)">{{ t('customNodes.ui.view') }}</Button></td>
-                </tr>
-              </tbody>
-            </table>
+        <TooltipProvider v-else :delay-duration="220">
+          <div class="paged-list">
+            <div class="resource-table custom-node-catalog__table paginated-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{{ t('customNodes.columns.node') }}</th>
+                    <th>{{ t('customNodes.columns.source') }}</th>
+                    <th>{{ t('customNodes.columns.ports') }}</th>
+                    <th class="catalog-secondary">{{ t('customNodes.fields.version') }}</th><th>{{ t('customNodes.ui.actions') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="node in pageNodes"
+                    :key="node.node_type_id"
+                    :class="{ 'is-selected': selectedNode?.node_type_id === node.node_type_id }"
+                    :aria-selected="selectedNode?.node_type_id === node.node_type_id"
+                  >
+                    <td>
+                      <TooltipRoot>
+                        <TooltipTrigger as-child>
+                          <button type="button" class="resource-table__row-action" @click="selectNode(node)">
+                            <strong>{{ readNodeDisplayName(node) || node.node_type_id }}</strong>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipPortal>
+                          <TooltipContent class="catalog-node-tooltip" side="top" align="start" :side-offset="6" :collision-padding="12">
+                            {{ readNodeDescription(node) || readNodeDisplayName(node) || node.node_type_id }}
+                          </TooltipContent>
+                        </TooltipPortal>
+                      </TooltipRoot>
+                    </td>
+                    <td><StatusBadge :tone="node.node_pack_id ? 'neutral' : 'brand'" :title="readNodeSource(node)">{{ readNodeSource(node) }}</StatusBadge></td>
+                    <td>{{ node.input_ports.length }} / {{ node.output_ports.length }}</td>
+                    <td class="catalog-secondary"><StatusBadge v-if="node.version" tone="neutral">{{ node.version }}</StatusBadge><span v-else>—</span></td>
+                    <td><Button size="sm" variant="ghost" class="ui-button--row-view" @click.stop="selectNode(node)">{{ t('customNodes.ui.view') }}</Button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <PaginationControls :offset="offsets.nodes" :limit="limits.nodes"
+              :item-count="pageNodes.length" :total-count="filteredNodes.length" @update:limit="setPageSize"
+              @go="setOffset" @next="setOffset(offsets.nodes + limits.nodes)" @previous="setOffset(offsets.nodes - limits.nodes)" />
           </div>
-          <PaginationControls :offset="offsets.nodes" :limit="limits.nodes"
-            :item-count="pageNodes.length" :total-count="filteredNodes.length" @update:limit="setPageSize"
-            @go="setOffset" @next="setOffset(offsets.nodes + limits.nodes)" @previous="setOffset(offsets.nodes - limits.nodes)" />
-        </div>
+        </TooltipProvider>
       </div>
 
       <SideDrawer plain :open="!!selectedNode" :title="selectedNode ? readNodeDisplayName(selectedNode) : t('customNodes.detail.title')" :close-label="t('common.close')" panel-class="node-management-drawer" @close="closeNodeDetails">
-        <NodeCatalogDetail v-if="selectedNode" :key="selectedNode.node_type_id" :node="selectedNode" :source="readNodeSource(selectedNode)" :can-open-editor="canWrite" @pack="openRelatedPack" />
+        <template #header-leading><Blocks :size="20" aria-hidden="true" /></template>
+        <NodeCatalogDetail v-if="selectedNode" :key="selectedNode.node_type_id" :node="selectedNode" :source="readNodeSource(selectedNode)" @pack="openRelatedPack" />
         <template #footer>
           <div v-if="selectedNode" class="node-pack-actions node-pack-actions--end">
             <span v-if="copyStatus" role="status" class="muted-note">{{ copyStatus }}</span>
@@ -151,10 +162,13 @@
 </template>
 
 <script setup lang='ts'>
+import { copyPlainText } from '@/shared/ui/clipboard'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
-import { Copy, ListFilter, RefreshCw, Upload } from '@lucide/vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
+import { Blocks, Copy, ListFilter, RefreshCw, Upload } from '@lucide/vue'
+import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 
 import type { SupportedLocale } from '@/platform/i18n'
@@ -204,7 +218,6 @@ const nodePackStatus = shallowRef<NodePackStatusResponse | null>(null)
 const loading = ref(false)
 const session = useSessionStore()
 const canRead = computed(() => session.hasScopes(['workflows:read']))
-const canWrite = computed(() => session.hasScopes(['workflows:write']))
 const denied = ref(false)
 const canManage = computed(() => canRead.value && !denied.value && session.hasScopes(['node-packs:manage']))
 const identity = computed(() => JSON.stringify([session.currentUser?.principal_id, session.currentUser?.project_ids, session.currentUser?.scopes]))
@@ -380,7 +393,7 @@ const appliedFilters = computed(() => [
 })))
 async function copyText(value: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(value)
+    await copyPlainText(value)
     copyStatus.value = t('customNodes.ui.copied')
   } catch { copyStatus.value = t('customNodes.ui.copyFailed') }
 }
@@ -638,22 +651,41 @@ function readStringField(source: WorkflowNodePackManifest, ...fieldNames: string
   box-shadow: var(--am-shadow-floating);
 }
 .catalog-filter-menu__panel { grid-template-columns: minmax(0, 1fr); }
-.catalog-description {
+:global(.catalog-node-tooltip) {
+  z-index: var(--am-z-tooltip);
+  max-width: min(380px, calc(100vw - 24px));
+  padding: 8px 12px;
+  border: 1px solid var(--am-border-strong);
+  border-radius: 6px;
+  background: var(--am-surface-raised);
+  color: var(--am-text);
+  box-shadow: var(--am-shadow-floating);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.custom-node-catalog__table .resource-table__row-action { width: fit-content; }
+.custom-node-catalog__table .resource-table__row-action,
+.custom-node-catalog__table .resource-table__row-action strong,
+.custom-node-catalog__table :deep(.status-badge__label) {
   display: block;
-  color: var(--am-text-muted);
-  max-width: min(420px, 36vw);
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  text-align: start;
 }
-.custom-node-catalog__table th:first-child { width: 44%; }
-.custom-node-catalog__table table { min-width: 0; }
+.custom-node-catalog__table :deep(.status-badge) { max-width: 100%; }
+.custom-node-catalog__table th:nth-child(2) { width: 22%; }
+.custom-node-catalog__table th:first-child { width: 39%; }
+.custom-node-catalog__table table { min-width: 0; table-layout: fixed; }
 .custom-node-catalog__table tbody tr { cursor: default; }
 .node-pack-actions--end { justify-content: flex-end; }
 :global(.side-drawer.node-management-drawer) { width: min(620px, 100vw); }
 :global(.side-drawer.node-management-drawer > .side-drawer__footer) { padding-block: 12px; }
 @media (max-width: 720px) {
   .catalog-secondary { display: none; }
+  .custom-node-catalog__table th:first-child { width: 34%; }
   .custom-node-catalog__navigation { flex-wrap: wrap; }
 }
 </style>

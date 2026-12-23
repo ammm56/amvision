@@ -25,12 +25,7 @@
         </dd></div>
         <div><dt>{{ zh ? '相对路径' : 'Relative path' }}</dt><dd class="model-build-detail__line model-build-detail__path">
           <span class="model-build-detail__path-text">{{ file.path }}</span>
-          <ModelFileChecksumTooltip v-if="fileStates[file.key]?.state === 'present' || checksumOpenKey === file.key"
-            :open="checksumOpenKey === file.key" :zh="zh" @update:open="setChecksumOpen(file, $event)">
-            <code v-if="checksums[file.key] && checksums[file.key] !== 'failed'">{{ checksums[file.key] }}</code>
-            <span v-else-if="checksums[file.key] === 'failed'">{{ zh ? '读取失败，重新悬停或点击重试。' : 'Could not read the hash. Hover again or click to retry.' }}</span>
-            <span v-else>{{ zh ? '正在读取…' : 'Reading…' }}</span>
-          </ModelFileChecksumTooltip>
+          <ChecksumButton v-if="fileStates[file.key]?.state === 'present'" :key="file.key" :load="() => loadChecksum(file)" />
           <Button variant="ghost" size="sm" icon-only :aria-label="zh ? '复制文件路径' : 'Copy file path'" @click="copyPath(file.path)"><Copy :size="14" /></Button>
         </dd></div>
       </template>
@@ -66,7 +61,7 @@ import { ArrowLeft, CircleAlert, CircleCheck, Copy, Download } from '@lucide/vue
 import Button from '@/shared/ui/components/Button.vue'
 import { ApiError } from '@/shared/api/error'
 import { downloadProjectModelFile, getProjectModelFileStatus, type ModelFileStatus, type PlatformBaseModelBuild, type PlatformBaseModelVersionDetail } from '../services/model.service'
-import ModelFileChecksumTooltip from './ModelFileChecksumTooltip.vue'
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 
 const props = defineProps<{ build?: PlatformBaseModelBuild | null; version: PlatformBaseModelVersionDetail; modelName: string; modelId: string; projectId: string; drawer?: boolean }>()
 defineEmits<{ back: [] }>()
@@ -83,9 +78,6 @@ const files = computed<ArtifactFile[]>(() => {
   return xml ? [...listed, { key: `${xml.key}:weights`, fileId: xml.fileId, part: 'weights', name: weights.split('/').pop() || weights, path: weights }] : listed
 })
 const fileStates = ref<Record<string, ModelFileStatus | { state: 'request-error' }>>({})
-const checksums = ref<Record<string, string>>({})
-const checksumOpenKey = ref('')
-let pendingChecksums = new Set<string>()
 let checkRequest: AbortController | undefined
 let downloadRequest: AbortController | undefined
 const downloading = ref('')
@@ -105,9 +97,6 @@ async function checkFiles(): Promise<void> {
   const request = new AbortController()
   checkRequest = request
   fileStates.value = {}
-  checksumOpenKey.value = ''
-  pendingChecksums = new Set()
-  checksums.value = {}
   await Promise.all(files.value.map(async file => {
     try {
       const result = await getProjectModelFileStatus(fileRequest(file, request.signal))
@@ -123,29 +112,13 @@ function statusText(fileId: string): string {
     : { present: 'File present', missing: 'File missing', unavailable: 'Cannot check', 'request-error': 'Request failed' }
   return labels[state] ?? state
 }
-async function loadChecksum(file: ArtifactFile): Promise<void> {
+async function loadChecksum(file: ArtifactFile): Promise<string | undefined> {
   const request = checkRequest
-  const pending = pendingChecksums
-  if (!request || pending.has(file.key) || (checksums.value[file.key] && checksums.value[file.key] !== 'failed')) return
-  pending.add(file.key)
-  delete checksums.value[file.key]
-  try {
-    const result = await getProjectModelFileStatus({ ...fileRequest(file, request.signal), includeSha256: true })
-    if (request.signal.aborted) return
-    if (!file.part || result.part === file.part) fileStates.value[file.key] = result
-    checksums.value[file.key] = (!file.part || result.part === file.part)
-      && result.sha256 && /^[0-9a-f]{64}$/i.test(result.sha256) ? result.sha256 : 'failed'
-  } catch {
-    if (!request.signal.aborted) checksums.value[file.key] = 'failed'
-  } finally { pending.delete(file.key) }
-}
-function setChecksumOpen(file: ArtifactFile, open: boolean): void {
-  if (open && fileStates.value[file.key]?.state === 'present') {
-    checksumOpenKey.value = file.key
-    void loadChecksum(file)
-  } else if (!open && checksumOpenKey.value === file.key) {
-    checksumOpenKey.value = ''
-  }
+  if (!request) return
+  const result = await getProjectModelFileStatus({ ...fileRequest(file, request.signal), includeSha256: true })
+  if (request.signal.aborted || (file.part && result.part !== file.part)) return
+  fileStates.value[file.key] = result
+  if (result.sha256 && /^[0-9a-f]{64}$/i.test(result.sha256)) return result.sha256
 }
 async function copyPath(path: string): Promise<void> {
   try {

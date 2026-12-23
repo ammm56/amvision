@@ -61,7 +61,7 @@
               {{ t('customNodes.managed.ui') }} {{ preview.versions.ui ?? '—' }}
               <template v-if="preview.versions.ui"> · {{ t(pairingLabel) }}</template>
             </p>
-            <p v-if="preview.archive_sha256">ZIP SHA-256 · {{ preview.archive_sha256 }}</p>
+            <p v-if="preview.archive_sha256">ZIP SHA-256 <ChecksumButton :value="preview.archive_sha256" label="ZIP SHA-256" /></p>
           </details>
           <p v-if="upload && !preview.blockers.length && !preview.impact.blocked" class="muted-note">{{ t('customNodes.managed.trust') }}</p>
         </template>
@@ -91,6 +91,7 @@ import Button from '@/shared/ui/components/Button.vue'
 import FilePicker from '@/shared/ui/components/FilePicker.vue'
 import SelectField from '@/shared/ui/components/Select.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import NodePackImpactDetails from './NodePackImpactDetails.vue'

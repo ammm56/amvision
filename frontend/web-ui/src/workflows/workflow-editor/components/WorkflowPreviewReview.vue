@@ -14,12 +14,14 @@
       <p v-else role="alert">复核界面缺失，或与本次执行的版本不符。请取消预览并检查节点包。</p>
     </section>
     <details><summary>执行版本与复核摘要</summary>
-      <pre>{{ JSON.stringify({ execution: review.execution, ui: review.ui, digest: review.review_digest }, null, 2) }}</pre>
+      <p>复核摘要 <ChecksumButton :value="review.review_digest" /></p>
+      <pre>{{ JSON.stringify({ execution: review.execution, ui: review.ui }, null, 2) }}</pre>
     </details>
   </ConfirmDialog>
 </template>
 
 <script setup lang="ts">
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import { computed, reactive } from 'vue'
 import { useTranslation } from '@/platform/i18n'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'

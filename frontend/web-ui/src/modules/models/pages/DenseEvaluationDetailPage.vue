@@ -299,7 +299,7 @@
         <p v-if="semantic">{{ zh ? 'mIoU 对计入均值的前景类别等权平均。真值为 ignore_index 的像素不参与统计。' : 'mIoU averages foreground classes with equal weight. Ground-truth pixels labeled ignore_index are excluded.' }}</p>
         <p v-if="semantic">{{ zh ? '输入为独立预测包。包内记录模型与数据来源。' : 'The independent prediction bundle records the model and dataset provenance.' }}</p>
         <p v-else>{{ zh ? '基于所选模型版本与数据集划分离线计算，保留训练原始标定与当前版本默认阈值。' : 'Computed offline from the selected model version and dataset split, preserving original training calibration and active version thresholds.' }}</p>
-        <p v-if="report.input_sha256" class="asset-hash">SHA-256 · {{ report.input_sha256 }}</p>
+        <p v-if="report.input_sha256" class="asset-hash">SHA-256 <ChecksumButton :value="report.input_sha256" /></p>
         <dl v-if="!semantic && (report.raw_calibration || report.active_thresholds)" class="pixel-metrics">
           <template v-if="report.model_type"><dt>{{ zh ? '模型架构' : 'Model architecture' }}</dt><dd>{{ report.model_type }} ({{ report.model_scale || 'default' }})</dd></template>
           <template v-if="report.training_mode"><dt>{{ zh ? '训练模式' : 'Training mode' }}</dt><dd>{{ report.training_mode }}</dd></template>
@@ -323,6 +323,7 @@
 </template>
 
 <script setup lang='ts'>
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import { useTaskProject } from '../composables/useTaskProject'
 import { formatAnomalyScore, formatAnomalyThreshold, isAnomalyThreshold } from '@/shared/formatters/anomaly'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'

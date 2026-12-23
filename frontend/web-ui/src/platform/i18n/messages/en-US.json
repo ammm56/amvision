@@ -18,6 +18,13 @@
     "action": "Actions"
   },
   "common": {
+    "checksum": {
+      "copy": "Copy SHA-256",
+      "copied": "SHA-256 copied",
+      "copyFailed": "Copy failed. Copy the value manually.",
+      "reading": "Reading…",
+      "readFailed": "Unable to read. Try again."
+    },
     "appName": "amvision",
     "loadingPage": "Loading…",
     "tagline": "Local Vision Workbench",
@@ -2552,7 +2559,6 @@
       "searchParameters": "Search parameters",
       "noParameters": "No configurable parameters",
       "noUsage": "No usage notes",
-      "openEditor": "Open graph editor",
       "timeout": "Timeout",
       "compatibility": "Compatibility",
       "selectedZip": "Select ZIP file",
@@ -2690,7 +2696,7 @@
       "nodePacks": "Node packs",
       "payloadTypes": "Payload types",
       "keyword": "Keyword",
-      "nodeTypeId": "Node type id",
+      "nodeTypeId": "Node type ID",
       "nodePackId": "Node pack id",
       "nodePack": "Node pack",
       "loadStatus": "Load status",

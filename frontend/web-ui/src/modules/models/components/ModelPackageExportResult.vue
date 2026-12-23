@@ -35,21 +35,11 @@
         <tbody><tr v-for="file in record.files" :key="`${file.owner}/${file.path}`">
           <td :title="file.path">{{ file.path }}</td>
           <td>
-            <div v-if="file.sha256" class="package-export-result__checksum-actions">
-              <ModelFileChecksumTooltip :open="openChecksum === file" :zh="zh"
-                @update:open="setOpenChecksum(file, $event)">
-                <code>{{ file.sha256 }}</code>
-              </ModelFileChecksumTooltip>
-              <Button variant="ghost" size="sm" icon-only :aria-label="zh ? '复制 SHA-256' : 'Copy SHA-256'" @click="copyChecksum(file.sha256)">
-                <Copy :size="14" aria-hidden="true" />
-              </Button>
-            </div>
-            <span v-else>—</span>
+            <ChecksumButton :value="file.sha256" />
           </td>
         </tr></tbody>
       </table>
     </div>
-    <p v-if="copyMessage" role="status" class="package-export-result__copy-status">{{ copyMessage }}</p>
     <footer>
       <Button @click="$emit('close')">{{ closeLabel }}</Button>
       <Button :variant="canRegenerate ? 'secondary' : 'primary'" :loading="busy && canDownload" :disabled="checking || actionsBlocked || !canDownload" @click="$emit('download')">{{ zh ? '下载 ZIP' : 'Download ZIP' }}</Button>
@@ -60,12 +50,12 @@
 
 <script setup lang="ts">
 import { useCatalogVersionLabel } from '../composables/useCatalogVersionLabel'
-import { computed, ref, shallowRef, watch } from 'vue'
-import { Copy, FileArchive } from '@lucide/vue'
+import { computed } from 'vue'
+import { FileArchive } from '@lucide/vue'
 import Button from '@/shared/ui/components/Button.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { canDownloadModelPackage, canRegenerateModelPackage, packageExportFileLabel, type ModelPackageRecord } from '../services/model-package.service'
-import ModelFileChecksumTooltip from './ModelFileChecksumTooltip.vue'
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import ModelPackageExportStatus from './ModelPackageExportStatus.vue'
 
 const props = defineProps<{ record: ModelPackageRecord; projectId?: string; zh: boolean; closeLabel: string; busy: boolean; checking?: boolean; actionsBlocked?: boolean }>()
@@ -80,27 +70,6 @@ const formats = computed(() => {
   const builds = props.record.builds?.map(build => `${names[build.build_format] || build.build_format} ${build.runtime_precision.toUpperCase()}`) ?? []
   return (options?.include_checkpoint ? ['PyTorch', ...builds] : builds).join(' · ')
 })
-type PackageFile = NonNullable<ModelPackageRecord['files']>[number]
-const openChecksum = shallowRef<PackageFile | null>(null)
-const copyMessage = ref('')
-watch(() => props.record.operation_id, () => {
-  openChecksum.value = null
-  copyMessage.value = ''
-})
-
-function setOpenChecksum(file: PackageFile, open: boolean): void {
-  if (open) openChecksum.value = file
-  else if (openChecksum.value === file) openChecksum.value = null
-}
-
-async function copyChecksum(sha256: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(sha256)
-    copyMessage.value = props.zh ? '已复制 SHA-256' : 'SHA-256 copied'
-  } catch {
-    copyMessage.value = props.zh ? '无法复制 SHA-256' : 'Could not copy SHA-256'
-  }
-}
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`
@@ -118,11 +87,9 @@ function formatBytes(bytes: number): string {
 .package-export-result__facts > div { display:grid; grid-template-columns:minmax(76px,24%) minmax(0,1fr); align-items:center; gap:12px; padding:8px 12px; }
 .package-export-result__facts > div + div { border-block-start:1px solid var(--am-border); }
 .package-export-result__note { padding:12px; background:var(--am-surface); border-radius:6px; color:var(--am-text-muted); }
-.package-export-result__copy-status { color:var(--am-text-muted); font-size:12px; }
 .package-export-result__error { color:var(--am-danger-text); }
 .package-export-result__files table { width:100%; table-layout:fixed; }
 .package-export-result__files th:last-child { width:106px; }
 .package-export-result__files td { overflow-wrap:anywhere; white-space:normal; }
-.package-export-result__checksum-actions { display:flex; align-items:center; gap:4px; }
 .package-export-result footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 </style>

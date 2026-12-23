@@ -1,11 +1,11 @@
 <template>
   <div class="node-detail">
-    <p v-if="description">{{ description }}</p>
     <div class="node-detail__summary">
-      <button v-if="node.node_pack_id" type="button" class="node-detail__link" @click="emit('pack', node.node_pack_id)">{{ source }}</button>
-      <span v-else>{{ source }}</span>
-      <span>{{ node.version || '—' }}</span>
+      <button v-if="node.node_pack_id" type="button" class="node-detail__link" @click="emit('pack', node.node_pack_id)"><StatusBadge tone="brand"><Package :size="13" />{{ source }}<ChevronRight :size="13" /></StatusBadge></button>
+      <StatusBadge v-else tone="brand"><Blocks :size="13" />{{ source }}</StatusBadge>
+      <StatusBadge v-if="node.version" tone="neutral">{{ node.version }}</StatusBadge>
     </div>
+    <p v-if="description && tab !== 'usage'" class="node-detail__description">{{ description }}</p>
     <TabList variant="underline" :model-value="tab" :tabs="tabs" :label="t('customNodes.detail.title')" @update:model-value="tab = $event" />
     <template v-if="tab === 'ports'">
       <section v-for="group in portGroups" :key="group.id">
@@ -15,7 +15,7 @@
             <thead><tr><th>{{ t('customNodes.ui.name') }}</th><th>{{ t('customNodes.ui.type') }}</th><th>{{ t('customNodes.ui.rules') }}</th></tr></thead>
             <tbody>
               <tr v-for="port in group.ports" :key="port.name">
-                <th scope="row">{{ port.display_name || port.name }}<small v-if="portDescription(port)">{{ portDescription(port) }}</small></th>
+                <th scope="row">{{ port.display_name || port.name }}</th>
                 <td>{{ port.payload_type_id }}</td>
                 <td>
                   <span>{{ portRule(port, group.id) }}</span>
@@ -30,7 +30,7 @@
       </section>
     </template>
     <section v-else-if="tab === 'parameters'" class="node-detail__parameters">
-      <label v-if="fields.length" class="field"><span>{{ t('customNodes.ui.searchParameters') }}</span><input v-model="query" type="search" /></label>
+      <SearchField v-if="fields.length" v-model="query" :aria-label="t('customNodes.ui.searchParameters')" :placeholder="t('customNodes.ui.searchParameters')" />
       <div v-if="filteredFields.length" class="resource-table">
         <table class="node-parameter-table">
           <thead><tr><th>{{ t('customNodes.ui.name') }}</th><th>{{ t('customNodes.ui.type') }}</th><th>{{ t('customNodes.fields.defaultValue') }}</th><th>{{ t('customNodes.ui.rules') }}</th></tr></thead>
@@ -43,10 +43,9 @@
                 </button>
                 <code v-else-if="field.nested" class="node-parameter-path"><template v-for="(segment, index) in field.name.split('.')" :key="index">{{ index ? '.' : '' }}<wbr v-if="index" />{{ segment }}</template></code>
                 <span v-else>{{ field.label }}</span>
-                <small v-if="field.description">{{ field.description }}</small>
               </th>
               <td>{{ schemaType(field.schema) }}</td>
-              <td>{{ field.defaultValue === null ? 'null' : format(field.defaultValue) }}</td>
+              <td class="node-parameter-default" :title="field.defaultValue === null ? 'null' : format(field.defaultValue)">{{ field.defaultValue === null ? 'null' : format(field.defaultValue) }}</td>
               <td>
                 {{ t(field.required ? 'customNodes.required' : 'customNodes.optional') }}
                 <small v-if="parameterRules(field.schema)">{{ parameterRules(field.schema) }}</small>
@@ -71,11 +70,10 @@
           <dd v-for="port in node.output_ports" :key="port.name">{{ port.display_name || port.name }} · {{ port.payload_type_id }}</dd>
         </div>
       </dl>
-      <ButtonLink v-if="canOpenEditor" to="/workflows/graph" size="sm" variant="secondary">{{ t('customNodes.ui.openEditor') }}</ButtonLink>
     </section>
     <details class="node-detail__technical">
       <summary>{{ t('customNodes.ui.technical') }}</summary>
-      <dl class="detail-list">
+      <dl class="node-detail__facts">
         <div><dt>{{ t('customNodes.fields.nodeTypeId') }}</dt><dd><code>{{ node.node_type_id }}</code></dd></div>
         <div><dt>{{ t('customNodes.fields.category') }}</dt><dd>{{ node.category || '—' }}</dd></div>
         <div><dt>{{ t('customNodes.fields.implementationKind') }}</dt><dd>{{ node.implementation_kind }}</dd></div>
@@ -87,16 +85,17 @@
 </template>
 
 <script setup lang="ts">
-import { ChevronDown } from '@lucide/vue'
+import { Blocks, ChevronDown, ChevronRight, Package } from '@lucide/vue'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SupportedLocale } from '@/platform/i18n'
-import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
+import SearchField from '@/shared/ui/components/SearchField.vue'
+import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
 import TabList from '@/shared/ui/navigation/TabList.vue'
 import type { NodeDefinition, NodePortDefinition, WorkflowJsonObject } from '@/workflows/workflow-editor/types'
-import { resolveNodeDefinitionDescription, resolveNodeParameterDescription, resolveNodeParameterDisplayName, resolveNodePortDescription } from '@/workflows/workflow-editor/node-definition-localization'
+import { resolveNodeDefinitionDescription, resolveNodeParameterDescription, resolveNodeParameterDisplayName } from '@/workflows/workflow-editor/node-definition-localization'
 
-const props = defineProps<{ node: NodeDefinition; source: string; canOpenEditor: boolean }>()
+const props = defineProps<{ node: NodeDefinition; source: string }>()
 const emit = defineEmits<{ pack: [id: string] }>()
 const { t, locale } = useI18n()
 const language = computed(() => locale.value as SupportedLocale)
@@ -151,10 +150,6 @@ const filteredFields = computed(() => {
 })
 function isGroupOpen(field: ParameterRow): boolean {
   return expanded.get(field.name) ?? (field.schema.type === 'array' || field.name.endsWith('[]'))
-}
-function portDescription(port: NodePortDefinition): string {
-  const description = resolveNodePortDescription(port, language.value)
-  return /^(必需|可选)(输入|输出).*数据契约为/.test(description) ? '' : description
 }
 function portRule(port: NodePortDefinition, group: string): string {
   const condition = port.metadata.condition ?? port.metadata.availability
@@ -229,19 +224,28 @@ function schemaType(schema: WorkflowJsonObject): string {
 .node-detail section, .node-detail td, .node-detail th { min-width: 0; overflow-wrap: anywhere; }
 .node-detail .resource-table table { width: 100%; min-width: 0; table-layout: fixed; }
 .node-detail .resource-table thead th:first-child { width: 38%; }
-.node-detail__parameters .field + .resource-table { margin-block-start: 12px; }
-.node-detail .node-parameter-table thead th:nth-child(1) { width: 44%; }
-.node-detail .node-parameter-table thead th:nth-child(2) { width: 19%; }
-.node-detail .node-parameter-table thead th:nth-child(3) { width: 14%; }
+.node-detail__parameters { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.node-detail .node-parameter-table thead th:nth-child(1) { width: 35%; }
+.node-detail .node-parameter-table thead th:nth-child(2) { width: 18%; }
+.node-detail .node-parameter-table thead th:nth-child(3) { width: 22%; }
 .node-parameter-path { font-weight: 500; }
 .node-detail .node-parameter-child { padding-inline-start: 23px; }
 .node-parameter-group { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 3px; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .node-parameter-group:hover { background: var(--am-hover-surface); }
 .node-parameter-group svg { flex: none; }
 .node-parameter-group[aria-expanded="false"] svg { transform: rotate(-90deg); }
-.node-detail td, .node-detail th { padding: 9px 12px; vertical-align: top; }
+.node-detail td, .node-detail th { padding: 9px 10px; vertical-align: middle; }
 .node-detail small { display: block; color: var(--am-text-muted); margin-top: 4px; font-weight: 400; }
-.node-detail__summary { display: flex; gap: 14px; align-items: center; }
+.node-detail__summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.node-detail__summary :deep(.status-badge__label) { display: inline-flex; gap: 5px; align-items: center; }
+.node-detail__description { color: var(--am-text-muted); overflow-wrap: anywhere; }
+.node-detail p.node-detail__description { margin: 0; }
+.node-detail__facts { display: grid; gap: 8px; }
+.node-detail__facts div { display: grid; grid-template-columns: minmax(90px, 28%) minmax(0, 1fr); gap: 12px; }
+.node-detail__facts dt { color: var(--am-text-muted); }
+.node-detail__facts dd { margin: 0; }
+.node-detail .node-parameter-default { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node-detail__link:hover { text-decoration: underline; }
 .node-detail__usage { white-space: pre-line; }
 .node-detail__usage-ports { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 0 0 12px; }
 .node-detail__usage-ports > div { padding: 8px 12px; border: 1px solid var(--am-border); border-radius: 8px; }

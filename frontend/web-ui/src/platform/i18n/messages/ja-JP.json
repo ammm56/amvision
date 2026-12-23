@@ -18,6 +18,13 @@
     "action": "操作"
   },
   "common": {
+    "checksum": {
+      "copy": "SHA-256 をコピー",
+      "copied": "SHA-256 をコピーしました",
+      "copyFailed": "コピーできません。手動でコピーしてください。",
+      "reading": "読み込み中…",
+      "readFailed": "読み込めません。再試行してください。"
+    },
     "appName": "amvision",
     "loadingPage": "読み込み中…",
     "project": "プロジェクト",
@@ -2533,7 +2540,6 @@
       "searchParameters": "Search parameters",
       "noParameters": "No configurable parameters",
       "noUsage": "No usage notes",
-      "openEditor": "Open graph editor",
       "timeout": "Timeout",
       "compatibility": "Compatibility",
       "selectedZip": "Select ZIP file",
@@ -2671,7 +2677,7 @@
       "nodePacks": "Node packs",
       "payloadTypes": "Payload types",
       "keyword": "キーワード",
-      "nodeTypeId": "Node type id",
+      "nodeTypeId": "ノードタイプ ID",
       "nodePackId": "Node pack id",
       "nodePack": "Node pack",
       "loadStatus": "ロード状態",

@@ -142,7 +142,7 @@
             </div>
             <div>
               <dt>内容校验值</dt>
-              <dd class="run-mono">{{ run.snapshot_fingerprint || '暂无' }}</dd>
+              <dd><ChecksumButton :value="run.snapshot_fingerprint" /></dd>
             </div>
           </dl>
         </details>
@@ -279,6 +279,7 @@
 </template>
 
 <script setup lang="ts">
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import { Copy } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 

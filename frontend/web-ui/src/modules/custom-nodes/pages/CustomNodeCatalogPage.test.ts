@@ -61,6 +61,7 @@ describe('CustomNodeCatalogPage', () => {
     expect(tabs.props('tabs').find(tab => tab.id === 'diagnostics')?.count).toBe(1)
     expect(wrapper.findAll('[data-pack-id]').map(row => row.attributes('data-pack-id')))
       .toEqual(['fixture.nodes', 'disabled.nodes', 'ui.nodes'])
+    expect(wrapper.find('[data-pack-id] td:first-child small').exists()).toBe(false)
     await wrapper.get('.node-pack-workbench input').setValue('removed')
     expect(wrapper.find('[data-pack-id]').exists()).toBe(false)
     wrapper.unmount()
@@ -79,7 +80,10 @@ describe('CustomNodeCatalogPage', () => {
     expect(archives[1].get('[role="img"]').attributes('aria-label')).toBe(i18n.global.t('customNodes.ui.currentVersion'))
     expect(archives[1].get('small').attributes('title')).toBe(id)
     expect(archives[1].text()).not.toContain(id)
-    expect(wrapper.get('details').text()).toContain(id)
+    expect(wrapper.get('details').text()).not.toContain(id)
+    expect(wrapper.get('details').findAll('[title]').some(item => item.attributes('title')?.startsWith(id))).toBe(true)
+    expect(wrapper.get('details').text()).not.toContain('digest')
+    expect(wrapper.get('details').findAll('button[aria-label*="SHA-256"]').length).toBeGreaterThan(1)
     wrapper.unmount()
   })
 
@@ -146,12 +150,22 @@ describe('CustomNodeCatalogPage', () => {
     const originalLocale = i18n.global.locale.value
     i18n.global.locale.value = 'en-US'
     const wrapper = mount(CustomNodeCatalogPage, {
-      global: { plugins: [i18n, createPinia()], stubs: { Teleport: true, RouterLink: true, NodePackChangeDrawer: true } },
+      attachTo: document.body,
+      global: { plugins: [i18n, createPinia()], stubs: { RouterLink: true, NodePackChangeDrawer: true } },
     })
     try {
       await flushPromises()
       // 初次展示只解析可见页，不能为了未使用的搜索提前扫描全部描述。
       expect(description.mock.calls.length).toBeLessThan(100)
+      const nameCell = wrapper.get('.custom-node-catalog__table td:first-child')
+      expect(nameCell.text()).toBe('Node 0')
+      const name = nameCell.get('button')
+      expect(name.attributes('title')).toBeUndefined()
+      name.element.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true }))
+      const tooltip = () => document.querySelector('.catalog-node-tooltip [role="tooltip"]')
+      await vi.waitFor(() => expect(tooltip()?.textContent).toBe('original description'))
+      await name.trigger('blur')
+      await vi.waitFor(() => expect(tooltip()).toBeNull())
       const search = wrapper.get('.catalog-toolbar input')
       await search.setValue('original')
       expect(wrapper.findAll('.custom-node-catalog__table tbody tr')).toHaveLength(20)
@@ -165,6 +179,11 @@ describe('CustomNodeCatalogPage', () => {
       await flushPromises()
       expect(wrapper.find('.custom-node-catalog__table').exists()).toBe(false)
       await search.setValue('原始说明')
+      const localizedName = wrapper.get('.custom-node-catalog__table td:first-child button')
+      expect(wrapper.get('.custom-node-catalog__table tbody').text()).not.toContain('原始说明')
+      await localizedName.trigger('focus')
+      await vi.waitFor(() => expect(tooltip()?.textContent).toBe('原始说明'))
+      await localizedName.trigger('blur')
       expect(wrapper.findAll('.custom-node-catalog__table tbody tr')).toHaveLength(20)
 
       vi.mocked(getWorkflowNodeCatalog).mockResolvedValue({ ...response, node_definitions: [
@@ -315,13 +334,14 @@ describe('CustomNodeCatalogPage', () => {
     wrapper.getComponent(TabList).vm.$emit('update:modelValue', 'diagnostics')
     await flushPromises()
     const table = wrapper.get('.node-diagnostics-workbench__table')
-    expect(table.get('tfoot').text()).toBe(i18n.global.t('customNodes.messages.zeroIssues'))
+    expect(table.get('tbody').text()).toContain(i18n.global.t('customNodes.messages.noIssuesTitle'))
+    expect(table.find('tfoot').exists()).toBe(false)
     const refresh = wrapper.get('.custom-node-catalog__nav-actions button')
     vi.mocked(getNodePackStatus).mockRejectedValueOnce(new Error('unavailable'))
     await refresh.trigger('click')
     await flushPromises()
     expect(table.get('tbody').text()).toContain(i18n.global.t('customNodes.ui.loadFailed'))
-    expect(table.find('tfoot').exists()).toBe(false)
+    expect(table.text()).not.toContain(i18n.global.t('customNodes.messages.noIssuesTitle'))
     vi.mocked(getNodePackStatus).mockResolvedValueOnce({ ...status(), backend_errors: { 'fixture.nodes': 'Unavailable dependency' } })
     await refresh.trigger('click')
     await flushPromises()

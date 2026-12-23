@@ -20,7 +20,7 @@
           <p v-if="!busy && !documents.length">{{ t('empty') }}</p>
         </div>
         <template v-if="selectedDocument">
-          <dl class="cloud-resource-summary"><dt>ID</dt><dd>{{ selectedDocument.reference.resource_id }}</dd><dt>SHA-256</dt><dd>{{ selectedDocument.reference.sha256 }}</dd><dt>{{ t('fields') }}</dt><dd>{{ selectedDocument.content.point_cloud?.fields.map(f => `${f.name}: ${f.dtype} x ${f.components}`).join(', ') }}</dd></dl>
+          <dl class="cloud-resource-summary"><dt>ID</dt><dd>{{ selectedDocument.reference.resource_id }}</dd><dt>SHA-256</dt><dd><ChecksumButton :value="selectedDocument.reference.sha256" /></dd><dt>{{ t('fields') }}</dt><dd>{{ selectedDocument.content.point_cloud?.fields.map(f => `${f.name}: ${f.dtype} x ${f.components}`).join(', ') }}</dd></dl>
           <div class="cloud-resource-actions">
             <button :title="t('export')" :disabled="busy || !archiveLimit" @click="exportSelected"><Download :size="17" />{{ t('export') }}</button>
             <button :title="t('delete')" :disabled="busy || disabled" @click="confirmDelete = true"><Trash2 :size="17" />{{ t('delete') }}</button>
@@ -32,6 +32,7 @@
   </Teleport>
 </template>
 <script setup lang="ts">
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Download, FolderOpen, RefreshCw, Trash2, X } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'

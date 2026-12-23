@@ -287,9 +287,8 @@ async function confirmInvalidation() {
             <td>
               <span class="ann-color-dot" :style="{ background: cat.color }" />
             </td>
-            <td :title="cat.name">
+            <td :title="cat.description ? cat.name + ' · ' + cat.description : cat.name">
               <strong class="ann-ellipsis">{{ cat.name }}</strong>
-              <small v-if="cat.description" class="ann-rule-description" :title="cat.description">{{ cat.description }}</small>
             </td>
             <td>
               <kbd v-if="cat.shortcut" class="ann-keycap">{{ cat.shortcut }}</kbd>
@@ -476,7 +475,6 @@ async function confirmInvalidation() {
   gap: 6px;
 }
 .ann-rules-panel { container-type: inline-size; }
-.ann-rule-description { display: none; }
 .ann-rules-table .col-rule-id { width: 64px; }
 .ann-rules-table .col-rule-color { width: 64px; }
 .ann-rules-table .col-rule-name { width: 22%; }
@@ -502,6 +500,5 @@ async function confirmInvalidation() {
   .ann-rules-table .col-rule-desc,
   .ann-rules-table tr > :nth-child(5) { display: none; }
   .ann-rules-table td, .ann-rules-table th { padding-inline: 6px; }
-  .ann-rule-description { display: block; color: var(--am-text-muted); overflow-wrap: anywhere; }
 }
 </style>

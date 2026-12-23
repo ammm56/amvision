@@ -498,10 +498,9 @@
                           class="app-schema-node"
                           :style="{ paddingLeft: `${12 + node.depth * 20}px` }"
                         >
-                          <span class="app-schema-name">{{ node.name }}</span>
+                          <span class="app-schema-name" :title="node.description || undefined">{{ node.name }}</span>
                           <span class="app-schema-type">{{ node.type }}</span>
                           <span v-if="node.required" class="app-schema-req">必填</span>
-                          <span v-if="node.description" class="app-schema-desc">{{ node.description }}</span>
                         </div>
                       </div>
                     </td>
@@ -2914,10 +2913,6 @@ async function handleCancelInspectedRun(run: WorkflowRun): Promise<void> {
   font-size: 11px;
   font-weight: 600;
   color: #d97706;
-}
-
-.app-schema-desc {
-  color: var(--am-text-muted);
 }
 
 .app-empty-block {

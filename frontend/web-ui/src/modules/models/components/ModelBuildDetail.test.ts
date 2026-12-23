@@ -61,13 +61,13 @@ describe('ModelBuildDetail', () => {
       .mockResolvedValueOnce({ file_id: 'file-1', state: 'present', size_bytes: 10, sha256: 'a'.repeat(64) })
     const wrapper = mount(ModelBuildDetail, { props: { build, version, modelName: 'part detector', modelId: 'm1', projectId: 'p1', drawer: true },
       attachTo: document.body, global: { plugins: [i18n] } })
-    const popup = () => document.querySelector('.model-file-checksum')
+    const popup = () => document.querySelector('.checksum-tip')
     try {
       await flushPromises()
       expect(status).toHaveBeenCalledTimes(1)
-      const checksum = wrapper.get('button[aria-label="查看 SHA256"]')
+      const checksum = wrapper.get('button[aria-label="复制 SHA-256"]')
       const path = wrapper.get('.model-build-detail__path')
-      expect(path.findAll('button').map(button => button.attributes('aria-label'))).toEqual(['查看 SHA256', '复制文件路径'])
+      expect(path.findAll('button').map(button => button.attributes('aria-label'))).toEqual(['复制 SHA-256', '复制文件路径'])
       expect(wrapper.get('.model-build-detail__file').text()).toContain('下载')
       await checksum.trigger('pointermove', { pointerType: 'mouse' })
       await vi.waitFor(() => expect(popup()?.textContent).toContain('读取失败'))

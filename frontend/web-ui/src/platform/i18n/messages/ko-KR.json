@@ -18,6 +18,13 @@
     "action": "작업"
   },
   "common": {
+    "checksum": {
+      "copy": "SHA-256 복사",
+      "copied": "SHA-256 복사됨",
+      "copyFailed": "복사에 실패했습니다. 직접 복사하세요.",
+      "reading": "읽는 중…",
+      "readFailed": "읽지 못했습니다. 다시 시도하세요."
+    },
     "appName": "amvision",
     "loadingPage": "불러오는 중…",
     "project": "프로젝트",
@@ -2533,7 +2540,6 @@
       "searchParameters": "Search parameters",
       "noParameters": "No configurable parameters",
       "noUsage": "No usage notes",
-      "openEditor": "Open graph editor",
       "timeout": "Timeout",
       "compatibility": "Compatibility",
       "selectedZip": "Select ZIP file",
@@ -2671,7 +2677,7 @@
       "nodePacks": "Node packs",
       "payloadTypes": "Payload types",
       "keyword": "키워드",
-      "nodeTypeId": "Node type id",
+      "nodeTypeId": "노드 유형 ID",
       "nodePackId": "Node pack id",
       "nodePack": "Node pack",
       "loadStatus": "로드 상태",

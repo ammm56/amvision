@@ -3,7 +3,6 @@
     <div class="pack-tools">
       <SearchField v-model="query" :aria-label="searchLabel" :placeholder="searchLabel" />
       <SelectField :model-value="filter" :options="filters" :aria-label="t('customNodes.fields.loadStatus')" @update:model-value="filter = String($event)" />
-      <span class="muted-note">{{ t('customNodes.managed.generation') }} {{ status.generation }}</span>
     </div>
     <InlineError :message="extensionError || error" />
     <div class="resource-table paginated-table" :class="diagnostics ? 'node-diagnostics-workbench__table' : 'node-pack-workbench__table'">
@@ -17,12 +16,11 @@
         <tbody>
           <tr v-for="row in page" :key="row.id" :data-pack-id="row.id" :class="{ 'is-selected': selected === row.id }">
             <td>
-              <button class="resource-table__row-action" type="button" @click="selected = row.id"><strong>{{ row.name }}</strong></button>
-              <small>{{ row.pack.publisher_id }} · {{ row.id }}</small>
+              <button class="resource-table__row-action" type="button" :title="row.name" @click="selected = row.id"><strong>{{ row.name }}</strong></button>
             </td>
             <td v-for="part in parts" :key="part">
               <div class="part">
-                <span>{{ row.pack[part].version || '—' }}</span>
+                <StatusBadge v-if="row.pack[part].version" tone="neutral">{{ row.pack[part].version }}</StatusBadge><span v-else>—</span>
                 <StatusBadge v-if="row.pack[part].version" :tone="row.pack[part].enabled ? 'success' : 'neutral'">
                   {{ t(row.pack[part].enabled ? 'customNodes.ui.enabled' : 'customNodes.status.disabled') }}
                 </StatusBadge>
@@ -47,7 +45,6 @@
             </div>
           </td></tr>
         </tbody>
-        <tfoot v-if="clean"><tr><td colspan="5">{{ t('customNodes.messages.zeroIssues') }}</td></tr></tfoot>
       </table>
     </div>
     <PaginationControls v-if="page.length" :offset="offset" :limit="limit" :item-count="page.length" :total-count="filtered.length"
@@ -61,9 +58,8 @@
           <div>
             <div class="part">
               <StatusBadge :tone="current.tone" with-dot>{{ current.label }}</StatusBadge>
-              <span>{{ t('customNodes.managed.publisher') }} · {{ current.pack.publisher_id }}</span>
             </div>
-            <small v-if="current.id !== current.name">{{ current.id }}</small>
+
           </div>
           <Button v-if="current.active" size="sm" @click="emit('nodes', current.id)">
             <Blocks :size="14" />{{ t('customNodes.ui.viewNodes') }}
@@ -115,7 +111,7 @@
                     :size="14" role="img" :aria-label="t('customNodes.ui.currentVersion')" />
                 </span>
               </div>
-              <small :title="id">{{ formatSystemDateTime(release.installed_at) }} · {{ shortReleaseId(id) }}</small>
+              <small :title="id">{{ formatSystemDateTime(release.installed_at) }}<template v-if="!Object.values(release.versions).includes(id)"> · {{ shortReleaseId(id) }}</template></small>
             </div>
             <Button size="sm" :aria-label="t('customNodes.ui.downloadZip') + ' · ' + shortReleaseId(id)" :disabled="!!downloadRequest || stale" @click="downloadVersion(current.id, id)">
               <Download :size="14" />{{ t('customNodes.ui.downloadZip') }}
@@ -125,14 +121,18 @@
         <div class="pack-details">
           <details>
             <summary>{{ t('customNodes.ui.technical') }}<ChevronDown :size="16" /></summary>
-            <div v-for="part in installedParts" :key="part">
-              <strong>{{ t('customNodes.managed.' + part) }} · SHA-256</strong>
-              <code>{{ artifact(current.pack[part])?.digest }}</code>
-            </div>
-            <div v-for="[id, release] in releases" :key="id">
-              <strong>{{ id }} · ZIP SHA-256</strong>
-              <code>{{ release.archive_sha256 }}</code>
-              <small>{{ formatSystemDateTime(release.installed_at) }} · {{ release.installed_by }}</small>
+            <div class="pack-facts">
+              <span>{{ t('customNodes.managed.generation') }}</span><span>{{ status.generation }}</span>
+              <span>{{ t('customNodes.managed.publisher') }}</span><strong>{{ current.pack.publisher_id }}</strong>
+              <span>{{ t('customNodes.columns.pack') }} ID</span><code>{{ current.id }}</code>
+              <template v-for="part in installedParts" :key="part">
+                <span>{{ t('customNodes.managed.' + part) }} · SHA-256</span>
+                <ChecksumButton :value="artifact(current.pack[part])?.digest" :label="t('customNodes.managed.' + part) + ' · SHA-256'" />
+              </template>
+              <template v-for="[id, release] in releases" :key="id">
+                <span :title="id + ' · ' + release.installed_by">{{ shortReleaseId(id) }} · ZIP SHA-256</span>
+                <ChecksumButton :value="release.archive_sha256" :label="shortReleaseId(id) + ' · ZIP SHA-256'" />
+              </template>
             </div>
             <div v-if="current.pack.ui.version">
               <small>{{ t('customNodes.managed.requirements') }}</small>
@@ -169,6 +169,7 @@ import SelectField from '@/shared/ui/components/Select.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import PaginationControls from '@/shared/ui/components/PaginationControls.vue'
 import StatusBadge from '@/shared/ui/data-display/StatusBadge.vue'
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import type { WorkflowNodePackManifest } from '@/workflows/workflow-editor/types'
 import { labelKey, parts, selectable } from '../services/node-pack-change'
@@ -317,7 +318,6 @@ async function downloadVersion(packId: string, version: string): Promise<void> {
 .pack-tools, .part, .actions, .node-pack-row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pack-tools { margin-bottom: 14px; }
 .pack-tools > :first-child { flex: 1 1 200px; max-width: 330px; }
-.pack-tools > span { margin-inline-start: auto; }
 .pack-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; overflow-wrap: anywhere; }
 .pack-summary, .pack-release, .pack-info summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pack-summary > div, .pack-release > div { min-width: 0; }
@@ -340,15 +340,20 @@ async function downloadVersion(packId: string, version: string): Promise<void> {
 .pack-info details[open] > summary { background: var(--am-surface-soft); }
 .pack-info details[open] > summary svg { transform: rotate(180deg); }
 .pack-info details > :not(summary) { margin: 12px; font-size: 13px; }
-.pack-info code { display: block; margin-block: 4px; color: var(--am-text-muted); }
+.pack-facts { display: grid; grid-template-columns: minmax(104px, 40%) minmax(0, 1fr); align-items: center; justify-items: start; gap: 8px 12px; }
+.pack-facts > span { color: var(--am-text-muted); }
+.resource-table__row-action, .resource-table__row-action strong { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
 .pack-info pre { white-space: pre-wrap; max-height: 260px; overflow: auto; }
 .actions { width: 100%; }
 .pack-uninstall { margin-inline-start: auto; }
 :global(.side-drawer.node-management-drawer .side-drawer__heading h2) { overflow-wrap: anywhere; }
 small { display: block; color: var(--am-text-muted); overflow-wrap: anywhere; }
 td { overflow-wrap: anywhere; }
-table { min-width: 760px; }
-.node-diagnostics-workbench__table--empty .node-diagnostics-empty-row:hover {
+table { min-width: 0; table-layout: fixed; }
+th:first-child { width: 32%; }
+th:nth-child(2), th:nth-child(3) { width: 19%; }
+th:last-child { width: 12%; }
+.node-diagnostics-empty-row:hover {
   background: transparent;
 }
 .node-diagnostics-empty-row > td {
@@ -375,13 +380,5 @@ table { min-width: 760px; }
   color: var(--am-text-strong);
   font-size: 16px;
   font-weight: 600;
-}
-.node-diagnostics-empty small,
-.node-diagnostics-workbench__table tfoot td {
-  color: var(--am-text-muted);
-  font-size: 13px;
-}
-.node-diagnostics-workbench__table tfoot td {
-  border-top: 1px solid var(--am-border);
 }
 </style>

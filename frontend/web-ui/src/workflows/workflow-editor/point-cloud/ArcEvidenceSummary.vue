@@ -31,13 +31,17 @@
         {{ zh ? '源边' : 'Source edge' }}: {{ object(object(geometry[key]).lineage).source_edge }};
         {{ zh ? '权重' : 'Weights' }}: {{ coordinates(object(object(geometry[key]).lineage).weights) }};
         {{ zh ? '源面数' : 'Source faces' }}: {{ object(object(geometry[key]).lineage).source_face_count }}
-        <details><summary>{{ zh ? '来源摘要' : 'Provenance digest' }}</summary>{{ object(object(geometry[key]).lineage).source_faces_sha256 }}</details>
+        <div v-if="object(object(geometry[key]).lineage).source_faces_sha256">
+          {{ zh ? '来源摘要' : 'Provenance digest' }}
+          <ChecksumButton :value="String(object(object(geometry[key]).lineage).source_faces_sha256)" />
+        </div>
       </dd>
     </dl>
   </section>
 </template>
 
 <script setup lang="ts">
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import { computed } from 'vue'
 import { object } from './preview-data'
 import type { MeasurementDisplay } from './measurement-display'

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import { computed, ref } from 'vue'
 import { AlertTriangle, Laptop, Server } from '@lucide/vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
@@ -69,6 +70,10 @@ const serverDiffCount = computed(
   () => rows.value.filter(r => JSON.stringify(r.server) !== JSON.stringify(r.base)).length,
 )
 
+function maskDigest(value: DraftDifference['local']) {
+  if (value && 'semantic_mask' in value && !value.semantic_mask_edit) return value.semantic_mask?.sha256
+}
+
 function describe(value: DraftDifference['local']) {
   if (!value) return text('已删除 / 不存在', 'Deleted / absent')
   if ('category_id' in value) {
@@ -77,7 +82,7 @@ function describe(value: DraftDifference['local']) {
   }
   if ('disposition' in value) return `${value.disposition}${value.reason ? ` · ${value.reason}` : ''}`
   if (value.semantic_mask_edit) return text('已编辑像素掩膜', 'Edited pixels')
-  if (value.semantic_mask) return `${value.semantic_mask.width} × ${value.semantic_mask.height} · ${value.semantic_mask.sha256.slice(0, 12)}`
+  if (value.semantic_mask) return `${value.semantic_mask.width} × ${value.semantic_mask.height}`
   return text('无掩膜', 'No mask')
 }
 </script>
@@ -140,9 +145,12 @@ function describe(value: DraftDifference['local']) {
               : text('样本状态', 'Sample status')
         }}
       </strong>
-      <span v-if="row.base" class="annotation-muted">{{ text('修改前基线', 'Base') }}: {{ describe(row.base) }}</span>
+      <span v-if="row.base" class="annotation-muted">
+        {{ text('修改前基线', 'Base') }}: {{ describe(row.base) }}
+        <ChecksumButton v-if="maskDigest(row.base)" :value="maskDigest(row.base)" :label="text('修改前基线', 'Base')" />
+      </span>
       <div class="choices">
-        <label
+        <div
           v-for="side in (['local', 'server'] as const)"
           :key="side"
           class="choice-card"
@@ -151,7 +159,7 @@ function describe(value: DraftDifference['local']) {
             'is-disabled': side === 'local' && invalidLocalRowIds.has(row.id),
           }"
         >
-          <div class="choice-card__title">
+          <label class="choice-card__title">
             <input
               v-model="choices[row.id]"
               type="radio"
@@ -167,13 +175,16 @@ function describe(value: DraftDifference['local']) {
             >
               {{ text('类别已失效', 'Disabled class') }}
             </span>
-          </div>
-          <span class="choice-card__desc">{{ describe(row[side]) }}</span>
+          </label>
+          <span class="choice-card__desc">{{ describe(row[side]) }}
+            <ChecksumButton v-if="maskDigest(row[side])" :value="maskDigest(row[side])"
+              :label="side === 'local' ? text('本地', 'Local') : text('服务端', 'Server')" />
+          </span>
           <details v-if="row.kind === 'object'" @click.stop>
             <summary>{{ text('查看差异明细', 'View details') }}</summary>
             <pre>{{ JSON.stringify(row[side], null, 2) }}</pre>
           </details>
-        </label>
+        </div>
       </div>
     </div>
 
@@ -235,6 +246,7 @@ function describe(value: DraftDifference['local']) {
   gap: 12px;
 }
 .choice-card {
+  position: relative;
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -262,6 +274,13 @@ function describe(value: DraftDifference['local']) {
   gap: 6px;
   font-size: 13px;
 }
+.choice-card__title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  cursor: inherit;
+}
+.choice-card__desc :deep(button), .choices details { position: relative; }
 .choice-card__desc {
   font-size: 12px;
   color: var(--am-text-muted);

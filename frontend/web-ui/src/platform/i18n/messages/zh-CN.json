@@ -18,6 +18,13 @@
     "action": "操作"
   },
   "common": {
+    "checksum": {
+      "copy": "复制 SHA-256",
+      "copied": "已复制 SHA-256",
+      "copyFailed": "复制失败，请手动复制",
+      "reading": "正在读取…",
+      "readFailed": "读取失败，请重试"
+    },
     "appName": "amvision",
     "loadingPage": "正在加载…",
     "tagline": "Local Vision Workbench",
@@ -2552,7 +2559,6 @@
       "searchParameters": "搜索参数",
       "noParameters": "无可配置参数",
       "noUsage": "暂无使用说明",
-      "openEditor": "打开图编辑",
       "timeout": "超时",
       "compatibility": "兼容条件",
       "selectedZip": "选择 ZIP 文件",
@@ -2690,7 +2696,7 @@
       "nodePacks": "节点包",
       "payloadTypes": "Payload 类型",
       "keyword": "关键词",
-      "nodeTypeId": "Node type id",
+      "nodeTypeId": "节点标识",
       "nodePackId": "Node pack id",
       "nodePack": "节点包",
       "loadStatus": "加载状态",

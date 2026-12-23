@@ -76,11 +76,11 @@
           </div>
           <div>
             <dt>内容指纹</dt>
-            <dd class="ver-mono">{{ version.content_fingerprint }}</dd>
+            <dd><ChecksumButton :value="version.content_fingerprint" label="内容指纹" /></dd>
           </div>
           <div>
             <dt>接口校验值</dt>
-            <dd class="ver-mono">{{ version.contract_fingerprint }}</dd>
+            <dd><ChecksumButton :value="version.contract_fingerprint" label="接口校验值" /></dd>
           </div>
         </dl>
       </details>
@@ -107,6 +107,7 @@
 </template>
 
 <script setup lang="ts">
+import ChecksumButton from '@/shared/ui/components/ChecksumButton.vue'
 import { computed, ref, watch } from 'vue'
 
 import { getErrorMessage } from '@/shared/api/error'
