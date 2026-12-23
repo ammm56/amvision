@@ -154,6 +154,7 @@ def recover_pending_imports(runtime):
             )
             triggers = WorkflowTriggerSourceService(
                 **common,
+                node_catalog_registry=runtime.node_catalog_registry,
                 trigger_source_supervisor=runtime.trigger_source_supervisor,
                 workflow_runtime_worker_manager=runtime.workflow_runtime_worker_manager,
             )

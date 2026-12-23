@@ -12,7 +12,7 @@ describe('runtime display lifecycle', () => {
     const view = useWorkflowPreviewDisplays()
     const complete = {type:'table-preview',columns:[{key:'value',label:'Value'}],rows:[{item_id:'weight',value:.6900000000000001}],row_count:1}
     const readMemoryBlob = vi.fn().mockResolvedValue({size:250,text:async()=>JSON.stringify(complete)})
-    await view.refreshDisplayOutputs({project_id:'p',preview_run_id:'r',readMemoryBlob},[{nodeId:'table',nodeTypeId:'core.io.value-preview',outputName:'body',payload:{...complete,rows:[{summary:true}],paged:true,value_descriptor:{transport_kind:'preview-memory',blob_id:'current-blob'}}}])
+    await view.refreshDisplayOutputs({project_id:'p',preview_run_id:'r',readMemoryBlob},[{nodeId:'table',nodeTypeId:'custom.amvar.ui.value-preview',outputName:'body',payload:{...complete,rows:[{summary:true}],paged:true,value_descriptor:{transport_kind:'preview-memory',blob_id:'current-blob'}}}])
     expect(readMemoryBlob).toHaveBeenCalledWith('current-blob','application/json')
     expect(view.previewNodeDisplays.value.table!.rows).toEqual(complete.rows)
     expect(view.previewNodeDisplays.value.table!.payload.paged).toBeUndefined()
@@ -20,7 +20,7 @@ describe('runtime display lifecycle', () => {
   })
   it('moves image and its explicit presentation together, then clears both', async () => {
     const view = useWorkflowPreviewDisplays()
-    const output = (count: number) => ({ nodeId: 'image', nodeTypeId: 'core.io.image-preview', outputName: 'body', payload: {
+    const output = (count: number) => ({ nodeId: 'image', nodeTypeId: 'custom.amvar.ui.image-preview', outputName: 'body', payload: {
       type: 'image-preview', image: { transport_kind: 'inline-base64', image_base64: 'AA==', media_type: 'image/jpeg' },
       presentation: { type: 'value-display', fields: [{ label: 'Count', value: count }] },
     } })
@@ -36,7 +36,7 @@ describe('runtime display lifecycle', () => {
   })
   it('refreshes the open image viewer when runtime displays are keyed by output', async () => {
     const view = useWorkflowPreviewDisplays()
-    const outputs = [{ nodeId: 'image', nodeTypeId: 'core.io.image-preview', outputName: 'body', payload: { type: 'image-preview', image: { transport_kind: 'inline-base64', image_base64: 'AA==', media_type: 'image/jpeg' } } }]
+    const outputs = [{ nodeId: 'image', nodeTypeId: 'custom.amvar.ui.image-preview', outputName: 'body', payload: { type: 'image-preview', image: { transport_kind: 'inline-base64', image_base64: 'AA==', media_type: 'image/jpeg' } } }]
     await view.refreshDisplayOutputs({ project_id: 'p' }, outputs, { keyByOutput: true })
     view.openImageViewer(view.previewNodeDisplays.value['["image","body"]']!.image)
     await view.refreshDisplayOutputs({ project_id: 'p' }, outputs, { keyByOutput: true, reopenImageViewerNodeId: 'image' })
@@ -45,7 +45,7 @@ describe('runtime display lifecycle', () => {
   })
   it('recognizes Value Display in preview node records as well as runtime outputs', async () => {
     const view = useWorkflowPreviewDisplays()
-    await view.refreshPreviewNodeDisplays({ project_id: 'p', node_records: [{ node_id: 'fields', node_type_id: 'core.io.value-display', outputs: { body: { type: 'value-display', fields: [{ label: 'total', value: 24 }] } } }] } as unknown as WorkflowPreviewRun)
+    await view.refreshPreviewNodeDisplays({ project_id: 'p', node_records: [{ node_id: 'fields', node_type_id: 'custom.amvar.ui.value-display', outputs: { body: { type: 'value-display', fields: [{ label: 'total', value: 24 }] } } }] } as unknown as WorkflowPreviewRun)
     const display = view.previewNodeDisplays.value.fields!
     expect(display.payload.type).toBe('value-display')
     view.openPreviewDisplayViewer(display)
@@ -72,7 +72,7 @@ describe('runtime display lifecycle', () => {
       return new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
     })
     const pending = view.refreshDisplayOutputs({ project_id: 'p' }, [{
-      nodeId: 'image', nodeTypeId: 'core.io.image-preview', outputName: 'body',
+      nodeId: 'image', nodeTypeId: 'custom.amvar.ui.image-preview', outputName: 'body',
       payload: { type: 'image-preview', image: { transport_kind: 'storage-ref', object_key: 'projects/p/image.jpg' } },
     }])
     expect(signals.length).toBeGreaterThan(0)

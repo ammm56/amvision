@@ -78,15 +78,14 @@ def _build_definition(*, preview_capability: bool = True) -> NodeDefinition:
 
 
 def test_grid_layout_versions() -> None:
-    """旧版原样输出，扩展尺寸需显式使用 v2。"""
+    """所有面板统一使用 v2，拒绝无效行高和未知格式。"""
     item = {"node_id": "preview-1", "output_port": "preview", "title": "图像", "size": "medium"}
-    original = {"format_id": "amvision.workflow-app-mode.v1", "title": "", "displays": [item]}
+    original = {"format_id": "amvision.workflow-app-mode.v2", "title": "", "displays": [item]}
     assert WorkflowAppModeConfig.model_validate(original).model_dump(mode="json") == original
     for layout in ({"rows": 2}, {"size": "quarter"}, {"size": "wide", "rows": 3}, {"size": "three-quarters"}):
         config = {**original, "displays": [{**item, **layout}]}
         with pytest.raises(ValidationError):
-            WorkflowAppModeConfig.model_validate(config)
-        config["format_id"] = "amvision.workflow-app-mode.v2"
+            WorkflowAppModeConfig.model_validate({**config, "format_id": "unknown"})
         checked = validate_workflow_app_mode_config(
             application=_build_application(config), template=_build_template(), node_definitions=(_build_definition(),),
         )
@@ -99,7 +98,7 @@ def test_grid_layout_versions() -> None:
 def test_control_requires_a_dedicated_event() -> None:
     """操作必须直接经过控件校验，禁止从入口连出旁路。"""
     application = _build_application({
-        "format_id": "amvision.workflow-app-mode.v1",
+        "format_id": "amvision.workflow-app-mode.v2",
         "displays": [{"node_id": "preview-1", "output_port": "preview", "size": "small"}],
     })
     definition = _build_definition().model_copy(update={"metadata": {
@@ -146,7 +145,7 @@ def test_app_mode_config_normalizes_and_validates_preview_reference() -> None:
 
     application = _build_application(
         {
-            "format_id": "amvision.workflow-app-mode.v1",
+            "format_id": "amvision.workflow-app-mode.v2",
             "title": "  Production view  ",
             "displays": [
                 {
@@ -194,7 +193,7 @@ def test_app_mode_rejects_invalid_preview_reference(
 
     application = _build_application(
         {
-            "format_id": "amvision.workflow-app-mode.v1",
+            "format_id": "amvision.workflow-app-mode.v2",
             "displays": [{"node_id": node_id, "output_port": output_port}],
         }
     )
@@ -213,7 +212,7 @@ def test_app_mode_rejects_duplicate_display_identity() -> None:
     with pytest.raises(ValidationError, match="不能重复"):
         WorkflowAppModeConfig.model_validate(
             {
-                "format_id": "amvision.workflow-app-mode.v1",
+                "format_id": "amvision.workflow-app-mode.v2",
                 "displays": [
                     {"node_id": "preview-1", "output_port": "preview"},
                     {"node_id": "preview-1", "output_port": "preview"},
@@ -225,15 +224,15 @@ def test_app_mode_rejects_duplicate_display_identity() -> None:
 @pytest.mark.parametrize(
     "config",
     [
-        {"format_id": "amvision.workflow-app-mode.v1", "displays": []},
+        {"format_id": "amvision.workflow-app-mode.v2", "displays": []},
         {
-            "format_id": "amvision.workflow-app-mode.v1",
+            "format_id": "amvision.workflow-app-mode.v2",
             "displays": [
                 {"node_id": "preview-1", "output_port": "preview", "size": "huge"}
             ],
         },
         {
-            "format_id": "amvision.workflow-app-mode.v1",
+            "format_id": "amvision.workflow-app-mode.v2",
             "title": "x" * 129,
             "displays": [{"node_id": "preview-1", "output_port": "preview"}],
         },

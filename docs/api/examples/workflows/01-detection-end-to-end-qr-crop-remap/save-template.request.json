@@ -13,7 +13,7 @@
       },
       {
         "node_id": "submit_import",
-        "node_type_id": "core.service.dataset-import.submit",
+        "node_type_id": "custom.amvar.system.dataset-import.submit",
         "parameters": {
           "task_type": "detection"
         }
@@ -41,7 +41,7 @@
       },
       {
         "node_id": "wait_import",
-        "node_type_id": "core.service.task.wait",
+        "node_type_id": "custom.amvar.system.task.wait",
         "parameters": {}
       },
       {
@@ -120,7 +120,7 @@
       },
       {
         "node_id": "submit_export",
-        "node_type_id": "core.service.dataset-export.submit",
+        "node_type_id": "custom.amvar.system.dataset-export.submit",
         "parameters": {}
       },
       {
@@ -153,7 +153,7 @@
       },
       {
         "node_id": "wait_export",
-        "node_type_id": "core.service.task.wait",
+        "node_type_id": "custom.amvar.system.task.wait",
         "parameters": {}
       },
       {
@@ -217,7 +217,7 @@
       },
       {
         "node_id": "submit_training",
-        "node_type_id": "core.service.model-training.submit",
+        "node_type_id": "custom.amvar.system.model-training.submit",
         "parameters": {
           "task_type": "detection",
           "model_type": "yolox"
@@ -246,7 +246,7 @@
       },
       {
         "node_id": "wait_training",
-        "node_type_id": "core.service.task.wait",
+        "node_type_id": "custom.amvar.system.task.wait",
         "parameters": {}
       },
       {
@@ -318,7 +318,7 @@
       },
       {
         "node_id": "submit_evaluation",
-        "node_type_id": "core.service.model-evaluation.submit",
+        "node_type_id": "custom.amvar.system.model-evaluation.submit",
         "parameters": {
           "task_type": "detection",
           "model_type": "yolox"
@@ -347,7 +347,7 @@
       },
       {
         "node_id": "wait_evaluation",
-        "node_type_id": "core.service.task.wait",
+        "node_type_id": "custom.amvar.system.task.wait",
         "parameters": {}
       },
       {
@@ -411,7 +411,7 @@
       },
       {
         "node_id": "submit_conversion",
-        "node_type_id": "core.service.model-conversion.submit",
+        "node_type_id": "custom.amvar.system.model-conversion.submit",
         "parameters": {
           "task_type": "detection",
           "model_type": "yolox"
@@ -440,7 +440,7 @@
       },
       {
         "node_id": "wait_conversion",
-        "node_type_id": "core.service.task.wait",
+        "node_type_id": "custom.amvar.system.task.wait",
         "parameters": {}
       },
       {
@@ -537,7 +537,7 @@
       },
       {
         "node_id": "create_deployment",
-        "node_type_id": "core.service.model-deployment.create",
+        "node_type_id": "custom.amvar.system.model-deployment.create",
         "parameters": {
           "cleanup_on_completion": true,
           "task_type": "detection",

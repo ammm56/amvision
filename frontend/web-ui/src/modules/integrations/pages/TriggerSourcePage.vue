@@ -271,7 +271,7 @@ function isStopped(source: SourceState): boolean {
 }
 
 function canEdit(source: WorkflowTriggerSource): boolean {
-  return canWrite.value && wizardProtocols.some(kind => kind === source.trigger_kind)
+  return canWrite.value && source.trigger_kind !== 'plc-register' && wizardProtocols.some(kind => kind === source.trigger_kind)
     && isStopped(source) && !stateBlocked(source) && source.protocol_available !== false
     && source.runtime_reference_state !== 'missing' && source.runtime_reference_state !== 'unavailable'
 }

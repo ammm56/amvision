@@ -52,6 +52,12 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 
 例如 Runtime 为 `workflow-runtime-0123456789abcdef0123456789abcdef` 时，两种 id 分别为 `zeromq-workflow-runtime-0123456789abcdef0123456789abcdef` 和 `local-shared-memory-workflow-runtime-0123456789abcdef0123456789abcdef`。
 
+## 在图中配置 PLC 入口
+
+在图内选择外部事件节点，将协议设为 `plc-register`。发布版本后在节点属性中选择目标实例和已发布的 Modbus TCP 读取节点，设置轮询周期、值类型及匹配规则。实例绑定保存在触发入口中，复制图不会占用端口或连接设备。
+
+`transport_config.read_node_id` 引用该发布版本的读取节点。连接、站号和地址由读取节点绑定的测点决定，不能重复指定。创建、编辑、启用和应用包导入预检均检查读取权限、点位与类型长度。图内新建采用异步提交和 `event-only`。停用后编辑可传 `match_rule`，省略则保留原规则。其他协议的编辑请求不接受该字段。
+
 ## 编辑已停用的触发入口
 
 `PATCH /{trigger_source_id}/configuration` 需要 `workflows:write`。请求包含 `expected_updated_at`、`expected_runtime_revision_id`、`operation_id`，以及完整的可编辑字段 `display_name`、`transport_config`、`input_binding_mapping`、`result_mapping`、`default_execution_metadata`、`result_mode` 和 `reply_timeout_seconds`。入口 ID、项目、协议及启停状态在该接口中固定。

@@ -52,7 +52,7 @@ describe('工作流的项目范围', () => {
     const fields = ['project_id', 'created_by'].map(parameter_name => ({ ...jsonObjectField, parameter_name }))
     fields.push(jsonObjectField)
     const definition = { parameter_ui_schema: { groups: [], fields } } as unknown as NodeDefinition
-    const node = { ...graphNode, node_type_id: 'core.service.dataset-export.submit' }
+    const node = { ...graphNode, node_type_id: 'custom.amvar.system.dataset-export.submit' }
     expect(nodeParameterFieldsForNode({ node, definition })).toEqual([jsonObjectField])
     expect(nodeParameterFieldsForNode({ node: graphNode, definition })).toEqual(fields)
   })

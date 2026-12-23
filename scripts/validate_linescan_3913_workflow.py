@@ -67,8 +67,8 @@ async def validate(args):
             # 仅修改本次执行快照：关闭显示节点、调试图和差异图，不删检测业务。
             for node in template["nodes"]:
                 if node["node_type_id"] in {
-                    "core.io.image-preview",
-                    "core.io.value-preview",
+                    "custom.amvar.ui.image-preview",
+                    "custom.amvar.ui.value-preview",
                     "custom.opencv.gallery-preview",
                 }:
                     node["enabled"] = False

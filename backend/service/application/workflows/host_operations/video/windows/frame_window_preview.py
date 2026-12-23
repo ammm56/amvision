@@ -196,7 +196,7 @@ def _read_response_transport_mode(raw_value: object) -> str:
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.io.frame-window-preview",
+        node_type_id="custom.amvar.ui.frame-window-preview",
         display_name="Frame Window Preview",
         category="core.ui.preview",
         description="把 frame-window.v1 采样整理成 gallery-preview response body，方便在 workflow editor 中直接预览多帧结果。",

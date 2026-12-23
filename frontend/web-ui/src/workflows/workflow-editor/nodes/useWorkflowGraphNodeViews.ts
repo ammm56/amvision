@@ -1,4 +1,3 @@
-import { isLegacyOperation } from '../node-roles'
 import { computed, type Ref } from 'vue'
 
 import { cloneWorkflowJson } from '../documents/workflow-app-document'
@@ -157,7 +156,7 @@ export function useWorkflowGraphNodeViews(options: WorkflowGraphNodeViewsOptions
   const nodeDefinitionsById = computed(() => new Map((options.nodeCatalog.value?.node_definitions ?? []).map((definition) => [definition.node_type_id, definition])))
   const nodePickerDefinitions = computed(() => (
     options.nodeCatalog.value?.node_definitions ?? []
-  ).filter((definition) => definition.metadata.palette_hidden !== true && !isLegacyOperation(definition.node_type_id)))
+  ).filter((definition) => definition.metadata.palette_hidden !== true))
 
   function buildGraphNodeView(
     node: WorkflowGraphNode,

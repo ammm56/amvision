@@ -457,7 +457,7 @@ def _build_table_preview_template() -> WorkflowGraphTemplate:
         nodes=(
             WorkflowGraphNode(
                 node_id="table_preview",
-                node_type_id="core.io.table-preview",
+                node_type_id="custom.amvar.ui.table-preview",
                 parameters={
                     "title": "Barcode Results",
                     "columns": [
@@ -654,7 +654,7 @@ def _build_value_preview_template(*, path: str | None = None) -> WorkflowGraphTe
         nodes=(
             WorkflowGraphNode(
                 node_id="value_preview",
-                node_type_id="core.io.value-preview",
+                node_type_id="custom.amvar.ui.value-preview",
                 parameters=parameters,
             ),
             WorkflowGraphNode(node_id="response", node_type_id="core.output.http-response"),
@@ -753,7 +753,7 @@ def _build_image_refs_item_get_template(*, index: int = 1) -> WorkflowGraphTempl
             ),
             WorkflowGraphNode(
                 node_id="preview",
-                node_type_id="core.io.image-preview",
+                node_type_id="custom.amvar.ui.image-preview",
                 parameters={"title": "Selected Crop", "response_transport_mode": "storage-ref"},
             ),
             WorkflowGraphNode(node_id="response", node_type_id="core.output.http-response"),
@@ -836,7 +836,7 @@ def _build_frame_window_preview_template() -> WorkflowGraphTemplate:
         nodes=(
             WorkflowGraphNode(
                 node_id="frame_window_preview",
-                node_type_id="core.io.frame-window-preview",
+                node_type_id="custom.amvar.ui.frame-window-preview",
                 parameters={
                     "title": "Video Frames",
                     "sample_mode": "head",
@@ -917,7 +917,7 @@ def _build_payload_composition_template() -> WorkflowGraphTemplate:
         nodes=(
             WorkflowGraphNode(
                 node_id="preview_image",
-                node_type_id="core.io.image-preview",
+                node_type_id="custom.amvar.ui.image-preview",
                 parameters={"title": "Input Preview", "response_transport_mode": "inline-base64"},
             ),
             WorkflowGraphNode(
@@ -1086,7 +1086,7 @@ def _build_tracks_table_preview_template() -> WorkflowGraphTemplate:
             ),
             WorkflowGraphNode(
                 node_id="table_preview",
-                node_type_id="core.io.table-preview",
+                node_type_id="custom.amvar.ui.table-preview",
                 parameters={
                     "title": "Tracks Preview",
                     "columns": [

@@ -1,7 +1,7 @@
 <template>
   <section class="trigger-wizard" :class="{ 'trigger-wizard--edit': editing }" :aria-label="editing ? e('title') : w('title')" @input="draftChanged = true">
     <header class="trigger-wizard__header">
-      <Button size="sm" variant="ghost" :disabled="saving" @click="leave"><ChevronLeft :size="16" />{{ t('triggerSources.workspace.backToList') }}</Button>
+      <Button size="sm" variant="ghost" :disabled="saving" @click="leave"><ChevronLeft :size="16" />{{ t(boundEntry ? 'common.back' : 'triggerSources.workspace.backToList') }}</Button>
       <h1>{{ editing ? e('title') : w('title') }}</h1>
     </header>
     <PageLoading v-if="loading && (editing ? !original : !capabilities)" />
@@ -71,10 +71,10 @@
           <div class="trigger-wizard__grid">
             <label class="field"><span>{{ w('bindingName') }}</span>
               <input v-model.trim="name" :maxlength="maxNameLength" :placeholder="w('namePlaceholder')" required /></label>
-            <label class="field"><span>{{ w('application') }}</span><SelectField :model-value="applicationId" :options="applicationOptions" :disabled="loading || applicationsFailed" :aria-label="w('application')" @update:model-value="requestTargetChange('application', $event)" /></label>
-            <label class="field"><span>{{ w('runtime') }}</span><SelectField :model-value="runtimeId" :options="runtimeOptions" :disabled="loading || applicationsFailed || runtimesFailed || !applicationId" :aria-label="w('runtime')" @update:model-value="requestTargetChange('runtime', $event)" /></label>
+            <label class="field"><span>{{ w('application') }}</span><SelectField :model-value="applicationId" :options="applicationOptions" :disabled="!!boundEntry || loading || applicationsFailed" :aria-label="w('application')" @update:model-value="requestTargetChange('application', $event)" /></label>
+            <label class="field"><span>{{ w('runtime') }}</span><SelectField :model-value="runtimeId" :options="runtimeOptions" :disabled="!!boundEntry || loading || applicationsFailed || runtimesFailed || !applicationId" :aria-label="w('runtime')" @update:model-value="requestTargetChange('runtime', $event)" /></label>
             <label v-if="entryOptions" class="field"><span>{{ w('targetEntry') }}</span>
-              <SelectField :model-value="entryId" :aria-label="w('targetEntry')" :options="entryOptions"
+              <SelectField :model-value="entryId" :aria-label="w('targetEntry')" :options="entryOptions" :disabled="!!boundEntry"
                 @update:model-value="chooseEntry(String($event))" /></label>
             <div class="trigger-wizard__instance">
               <span>{{ w('instanceInfo') }}</span>
@@ -107,7 +107,7 @@
             <p v-if="loading && !capabilities" role="status">{{ common('loading') }}</p>
             <p v-else-if="!capabilitiesFailed && capabilities && !availableProtocols.length">{{ w('noProtocols') }}</p>
             <div v-if="capabilities" class="trigger-wizard__protocol-grid">
-              <label v-for="item in wizardProtocols" :key="item" class="trigger-wizard__protocol" :class="{ 'is-selected': protocol === item, 'is-unavailable': capabilitiesFailed || !availableProtocols.includes(item) }">
+              <label v-for="item in (boundEntry?.protocol ? availableProtocols : offeredProtocols)" :key="item" class="trigger-wizard__protocol" :class="{ 'is-selected': protocol === item, 'is-unavailable': capabilitiesFailed || !availableProtocols.includes(item) }">
                 <input v-model="protocol" type="radio" name="trigger-protocol" :value="item" :disabled="loading || capabilitiesFailed || !availableProtocols.includes(item)" />
                 <component :is="protocolIcons[item]" :size="20" aria-hidden="true" />
                 <span><strong>{{ common(item) }}</strong><small>{{ availableProtocols.includes(item) ? protocolDescription(item) : a('adapterNotRegistered') }}</small></span>
@@ -128,12 +128,23 @@
             <label class="field"><span>{{ w('bindingName') }}</span>
               <input v-model.trim="name" :maxlength="maxNameLength" required /></label>
             <label v-if="entryOptions" class="field"><span>{{ w('targetEntry') }}</span>
-              <SelectField :model-value="entryId" :aria-label="w('targetEntry')" :options="entryOptions"
+              <SelectField :model-value="entryId" :aria-label="w('targetEntry')" :options="entryOptions" :disabled="!!boundEntry"
                 @update:model-value="chooseEntry(String($event))" /></label>
             <InlineMessage v-if="entryOptions && !entryOptions.length" tone="warning" :message="w('missingEntry')" />
           </div>
           <p v-else class="trigger-wizard__hint">{{ protocolDescription(protocol) }}</p>
-          <div v-if="!isDirectory" class="trigger-wizard__grid">
+          <div v-if="isPlc" class="trigger-wizard__grid">
+            <label class="field"><span>{{ w('plcReader') }}</span>
+              <SelectField v-model="plc.node" :options="plcReaders" :aria-label="w('plcReader')" />
+              <small v-if="!plcReaders.length">{{ w('plcMissing') }}</small>
+            </label>
+            <label class="field"><span>{{ w('plcType') }}</span>
+              <SelectField v-model="plc.type" :options="plcTypes" :aria-label="w('plcType')" />
+            </label>
+            <label class="field"><span>{{ w('plcPoll') }}</span><input v-model.number="plc.interval" type="number" min="1" required /></label>
+            <label class="field"><span>{{ w('plcRule') }}</span><textarea v-model.trim="plc.rule" rows="3" spellcheck="false" /></label>
+          </div>
+          <div v-else-if="!isDirectory" class="trigger-wizard__grid">
             <label v-if="protocol === 'zeromq-topic'" class="field"><span>{{ w('endpoint') }}</span><input v-model.trim="endpoint" placeholder="tcp://127.0.0.1:5555" required /></label>
             <label class="field"><span>{{ w('timeout') }}</span><input v-model.number="timeout" type="number" min="1" step="1" required /></label>
             <label v-if="imageInputOptions.length" class="field">
@@ -206,9 +217,9 @@
           <h2>{{ w('results') }}</h2>
           <div class="trigger-wizard__grid">
             <label v-if="protocol === 'directory-poll'" class="field"><span>{{ w('delivery') }}</span><SelectField v-model="pollDelivery" :options="deliveryOptions" :aria-label="w('delivery')" /></label>
-            <div v-else class="trigger-wizard__instance"><span>{{ w('delivery') }}</span><div>{{ w(isDirectory ? 'eventsOnly' : 'reply') }}</div></div>
+            <div v-else class="trigger-wizard__instance"><span>{{ w('delivery') }}</span><div>{{ w(isDirectory || isPlc ? 'eventsOnly' : 'reply') }}</div></div>
             <label class="field"><span>{{ w('records') }}</span><SelectField v-model="recordMode" :options="recordOptions" :aria-label="w('records')" /></label>
-            <label v-if="!isDirectory" class="trigger-wizard__checkboxes"><input v-model="returnDiagnostics" type="checkbox" />{{ w('returnDiagnostics') }}</label>
+            <label v-if="!isDirectory && !isPlc" class="trigger-wizard__checkboxes"><input v-model="returnDiagnostics" type="checkbox" />{{ w('returnDiagnostics') }}</label>
           </div>
           <fieldset v-if="resultMode !== 'event-only'" class="trigger-wizard__outputs">
             <legend>{{ w('selectOutputs') }}</legend>
@@ -231,13 +242,14 @@
             <div v-if="runtime || pending?.draft?.runtimeName"><dt>{{ w('runtime') }}</dt><dd>{{ runtime?.display_name || pending?.draft?.runtimeName }}</dd></div>
             <div v-if="version || pending?.draft?.versionLabel"><dt>{{ common('version') }}</dt><dd>{{ version?.display_version || pending?.draft?.versionLabel }}</dd></div>
             <div v-if="reviewProtocol"><dt>{{ w('protocol') }}</dt><dd>{{ common(reviewProtocol) }}</dd></div>
-            <div v-if="reviewProtocol && reviewProtocol !== 'local-shared-memory' && reviewAddress"><dt>{{ reviewProtocol === 'zeromq-topic' ? w('endpoint') : w('directory') }}</dt><dd>{{ reviewAddress }}</dd></div>
-            <div v-if="reviewProtocol && !isDirectoryProtocol(reviewProtocol)"><dt>{{ w('timeout') }}</dt><dd>{{ pending?.draft?.timeout ?? timeout }}</dd></div>
+            <div v-if="reviewProtocol === 'plc-register'"><dt>{{ w('plcReader') }}</dt><dd>{{ pending?.draft?.transport.read_node_id ?? plc.node }}</dd></div>
+            <div v-else-if="reviewProtocol && reviewProtocol !== 'local-shared-memory' && reviewAddress"><dt>{{ reviewProtocol === 'zeromq-topic' ? w('endpoint') : w('directory') }}</dt><dd>{{ reviewAddress }}</dd></div>
+            <div v-if="reviewProtocol && reviewProtocol !== 'plc-register' && !isDirectoryProtocol(reviewProtocol)"><dt>{{ w('timeout') }}</dt><dd>{{ pending?.draft?.timeout ?? timeout }}</dd></div>
             <div v-if="reviewProtocol === 'directory-poll'"><dt>{{ w('delivery') }}</dt><dd>{{ w((pending?.draft?.pollDelivery ?? pollDelivery) === 'event-only' ? 'eventsOnly' : 'queryRecords') }}</dd></div>
             <div v-if="version || pending?.draft"><dt>{{ w('mapping') }}</dt><dd>{{ w('mappedCount', { count: pending?.draft?.mappedCount ?? mappedInputs.length }) }}</dd></div>
             <div v-if="version || pending?.draft"><dt>{{ w('results') }}</dt><dd>{{ (pending?.draft?.outputNames ?? chosenOutputs.map(item => item.name)).join(' · ') || common('none') }}</dd></div>
             <div v-if="version || pending?.draft"><dt>{{ w('records') }}</dt><dd>{{ w(pending?.draft?.recordMode ?? recordMode) }}</dd></div>
-            <div v-if="reviewProtocol && !isDirectoryProtocol(reviewProtocol)"><dt>{{ w('returnDiagnostics') }}</dt><dd>{{ a((pending?.draft?.returnDiagnostics ?? returnDiagnostics) ? 'yes' : 'no') }}</dd></div>
+            <div v-if="reviewProtocol && reviewProtocol !== 'plc-register' && !isDirectoryProtocol(reviewProtocol)"><dt>{{ w('returnDiagnostics') }}</dt><dd>{{ a((pending?.draft?.returnDiagnostics ?? returnDiagnostics) ? 'yes' : 'no') }}</dd></div>
             <div><dt>{{ w('statusAfterSave') }}</dt><dd><StatusBadge tone="neutral" with-dot>{{ common('disabled') }}</StatusBadge></dd></div>
             <div v-if="pending"><dt>{{ w('submittedAt') }}</dt><dd>{{ formatSystemDateTime(pending.submittedAt) }}</dd></div>
           </dl>
@@ -254,7 +266,7 @@
     </div>
 
     <footer class="trigger-wizard__footer">
-      <Button :disabled="saving" @click="leave">{{ saved || pending ? t('triggerSources.workspace.backToList') : t('common.cancel') }}</Button>
+      <Button :disabled="saving" @click="leave">{{ saved || pending ? t(boundEntry ? 'common.back' : 'triggerSources.workspace.backToList') : t('common.cancel') }}</Button>
       <Button v-if="!editing && step > 0 && !pending && !saved" :disabled="saving" @click="goTo(step - 1)">{{ w('previous') }}</Button>
       <Button v-if="saved" variant="primary" @click="emit('viewSource', saved)">{{ common('viewSource') }}</Button>
       <Button v-else-if="editing && editPending" variant="primary" :loading="saving || checking" @click="checkEdit">{{ w('checkResult') }}</Button>
@@ -340,7 +352,7 @@ import {
   type MappingDraft, type PendingTriggerSave, type PublishedBinding, type WizardProtocol,
 } from '../trigger-create-draft'
 
-const props = defineProps<{ runtimeId: string; applicationId: string; editId?: string }>()
+const props = defineProps<{ runtimeId: string; applicationId: string; editId?: string; boundEntry?: { id: string; protocol: string; readers?: string[] } }>()
 const emit = defineEmits<{ cancel: []; created: [source: WorkflowTriggerSource]; viewSource: [source: WorkflowTriggerSource] }>()
 const { t } = useI18n()
 const projectStore = useProjectStore()
@@ -369,22 +381,24 @@ const configurationComparison = computed(() => {
   const latest = latestConfiguration.value
   if (!latest) return []
   const text = (value: unknown) => value === undefined || value === null || value === '' ? '—' : String(value)
-  const primaryField = latest.trigger_kind === 'zeromq-topic'
+  const primaryField = latest.trigger_kind === 'plc-register'
+    ? { label: w('plcReader'), draft: plc.node, latest: text(latest.transport_config.read_node_id) }
+    : latest.trigger_kind === 'zeromq-topic'
     ? { label: w('endpoint'), draft: endpoint.value, latest: text(latest.transport_config.bind_endpoint) }
     : { label: w('directory'), draft: directory.path, latest: text(latest.transport_config.directory_path) }
   return [
     { label: common('name'), draft: name.value, latest: latest.display_name },
     ...(latest.trigger_kind === 'local-shared-memory' ? [] : [primaryField]),
-    ...(isDirectory.value ? [] : [{ label: w('timeout'), draft: text(timeout.value), latest: text(latest.reply_timeout_seconds) }]),
+    ...(isDirectory.value || isPlc.value ? [] : [{ label: w('timeout'), draft: text(timeout.value), latest: text(latest.reply_timeout_seconds) }]),
     { label: w('mapping'), draft: String(mappedInputs.value.length), latest: String(Object.keys(latest.input_binding_mapping).length) },
     { label: w('results'), draft: String(chosenOutputs.value.length), latest: String(latest.result_mapping.result_bindings.length) },
   ]
 })
-const pendingKey = computed(() => `amvision.trigger-create.${encodeURIComponent(sessionStore.currentUser?.principal_id || '')}.${encodeURIComponent(project.value)}`)
+const pendingKey = computed(() => `amvision.trigger-create.${encodeURIComponent(sessionStore.currentUser?.principal_id || '')}.${encodeURIComponent(project.value)}${props.boundEntry ? '.' + [props.applicationId, props.runtimeId, props.boundEntry.id, props.boundEntry.protocol].map(encodeURIComponent).join('/') : ''}`)
 const editPendingKey = computed(() => `${pendingKey.value}.edit.${encodeURIComponent(props.editId || '')}`)
 
 const stages = ['associate', 'protocol', 'mapping', 'results', 'confirm'] as const
-const protocolIcons = { 'zeromq-topic': Link2, 'local-shared-memory': Monitor, 'directory-watch': FolderOpen, 'directory-poll': FolderSearch }
+const protocolIcons = { 'plc-register': Link2, 'zeromq-topic': Link2, 'local-shared-memory': Monitor, 'directory-watch': FolderOpen, 'directory-poll': FolderSearch }
 const step = ref(0)
 const body = ref<HTMLElement>()
 const loading = ref(false)
@@ -417,7 +431,9 @@ const capabilities = ref<WorkflowTriggerCapabilities | null>(null)
 const applicationsFailed = ref(false)
 const capabilitiesFailed = ref(false)
 const runtimesFailed = ref(false)
-const availableProtocols = computed(() => wizardProtocols.filter(kind => capabilities.value?.trigger_kinds.includes(kind)))
+const offeredProtocols = computed(() => wizardProtocols.filter(kind => kind !== 'plc-register' || props.boundEntry))
+const availableProtocols = computed(() => offeredProtocols.value.filter(kind => capabilities.value?.trigger_kinds.includes(kind)
+  && (!props.boundEntry?.protocol || props.boundEntry.protocol === kind)))
 const protocol = ref<WizardProtocol | null>(null)
 const maxNameLength = 120
 const nameSuffix = ' trigger'
@@ -465,17 +481,30 @@ const runtimeState = computed(() => {
   const state = runtime.value?.observed_state
   return state ? common(state) : common('unavailable')
 })
+const plc = reactive({ node: '', type: 'uint16', interval: 200, rule: '{"operator":"eq","expected_value":1}' })
+const plcTypes = ['bool', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'float64'].map(value => ({ value, label: value }))
+const plcReaders = computed(() => {
+  const nodes = version.value?.template?.nodes
+  if (!Array.isArray(nodes)) return []
+  return nodes.flatMap(n => {
+    if (!n || typeof n !== 'object' || Array.isArray(n) || n.enabled === false || typeof n.node_id !== 'string'
+      || !props.boundEntry?.readers?.includes(n.node_id)) return []
+    return [{ value: n.node_id, label: n.node_id }]
+  })
+})
+const isPlc = computed(() => protocol.value === 'plc-register')
 const isDirectory = computed(() => Boolean(protocol.value && isDirectoryProtocol(protocol.value)))
-const resultMode = computed(() => !isDirectory.value ? 'sync-reply' : protocol.value === 'directory-watch' ? 'event-only' : pollDelivery.value)
+const resultMode = computed(() => isPlc.value ? 'event-only' : !isDirectory.value ? 'sync-reply' : protocol.value === 'directory-watch' ? 'event-only' : pollDelivery.value)
 const applicationOptions = computed(() => applications.value.map(item => ({ value: item.application_id, label: item.display_name || item.application_id })))
 const runtimeOptions = computed(() => runtimes.value.map(item => ({ value: item.workflow_runtime_id, label: item.display_name || item.workflow_runtime_id })))
 const entryId = ref('')
 const entryOptions = computed(() => {
   const routes = version.value?.contract.entry_routes_v2
-  if (!Array.isArray(routes)) return null
+  if (!Array.isArray(routes)) return props.boundEntry ? [] : null
   return routes.flatMap(route => {
     if (!route || typeof route !== 'object' || Array.isArray(route)
       || typeof route.entry_id !== 'string' || route.kind !== 'trigger'
+      || (props.boundEntry && route.entry_id !== props.boundEntry.id)
       || (route.protocol && route.protocol !== protocol.value)) return []
     const value = route.entry_id
     const label = [route.display_name || value, route.group_name, route.display_name !== value && value]
@@ -507,6 +536,8 @@ const defaultImageInput = computed(() => imageInputOptions.value.find(option => 
   ?? imageInputOptions.value.find(option => option.value === 'request_image_ref')?.value
   ?? imageInputOptions.value[0]?.value ?? '')
 const canSelectInstance = computed(() => !applicationsFailed.value && !capabilitiesFailed.value && !runtimesFailed.value
+  && (!props.boundEntry || (entryId.value === props.boundEntry.id && runtimeId.value === props.runtimeId
+    && applicationId.value === props.applicationId && runtime.value?.application_id === props.applicationId))
   && (!entryOptions.value || entryOptions.value.some(item => item.value === entryId.value))
   && Boolean(runtime.value && version.value && protocol.value && availableProtocols.value.includes(protocol.value)))
 const chosenOutputs = computed(() => resultMode.value === 'event-only' ? [] : outputs.value.filter(item => selectedOutputs.value.includes(item.id)))
@@ -597,6 +628,7 @@ function payloadLabel(type: string): string {
 }
 
 function protocolDescription(kind: WizardProtocol): string {
+  if (kind === 'plc-register') return w('plcHelp')
   if (kind === 'zeromq-topic') return w(capabilities.value?.zeromq_image_ref ? 'zeromqHelp' : 'zeromqDataHelp')
   return w({ 'local-shared-memory': 'sharedHelp', 'directory-watch': 'watchHelp', 'directory-poll': 'pollHelp' }[kind])
 }
@@ -653,6 +685,11 @@ function loadTransportForm(config: WorkflowJsonObject): void {
   const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter(item => typeof item === 'string') : []
   const number = (value: unknown, fallback: number): number => typeof value === 'number' ? value : fallback
   const string = (value: unknown, fallback: string): string => typeof value === 'string' ? value : fallback
+  if (config.read_node_id) {
+    plc.node = string(config.read_node_id, '')
+    plc.type = string(config.data_type, 'uint16')
+    plc.interval = number(config.poll_interval_ms, 200)
+  }
   endpoint.value = string(config.bind_endpoint, '')
   imageInput.value = string(config.default_input_binding, editing.value && !isRebinding.value ? 'request_image_ref' : '')
   Object.assign(directory, {
@@ -688,7 +725,8 @@ async function loadEdit(): Promise<void> {
       getWorkflowTriggerCapabilities(projectId),
     ])
     if (ticket !== contextLoad || project.value !== projectId) return
-    if (source.project_id !== projectId) throw new Error(e('loadFailed'))
+    if (source.project_id !== projectId || (props.boundEntry && (source.workflow_runtime_id !== props.runtimeId
+      || source.entry_id !== props.boundEntry.id))) throw new Error(e('loadFailed'))
     if (!wizardProtocols.includes(source.trigger_kind as WizardProtocol)) throw new Error(w('protocolChanged'))
     const missingRuntime = source.runtime_reference_state === 'missing'
     const selectedRuntime = missingRuntime ? null : await getWorkflowAppRuntime(source.workflow_runtime_id)
@@ -708,6 +746,7 @@ async function loadEdit(): Promise<void> {
     protocol.value = source.trigger_kind as WizardProtocol
     timeout.value = source.reply_timeout_seconds ?? 30
     loadTransportForm(source.transport_config)
+    if (isPlc.value) plc.rule = JSON.stringify(source.match_rule)
     pollDelivery.value = source.result_mode === 'accepted-then-query' ? 'accepted-then-query' : 'event-only'
     const record = source.default_execution_metadata.workflow_run_record_mode
     recordMode.value = record === 'full' || record === 'minimal' ? record : pollDelivery.value === 'accepted-then-query' ? 'minimal' : 'none'
@@ -840,7 +879,8 @@ async function saveEdit(rescan: boolean): Promise<void> {
         ...(recordMode.value === originalRecordMode.value ? {} : { workflow_run_record_mode: recordMode.value }),
         ...(returnDiagnostics.value === originalReturnDiagnostics.value ? {} : diagnosticsMetadata(returnDiagnostics.value)),
       },
-      result_mode: resultMode.value, reply_timeout_seconds: isDirectory.value ? null : timeout.value,
+      ...(isPlc.value ? { match_rule: JSON.parse(plc.rule) } : {}),
+      result_mode: resultMode.value, reply_timeout_seconds: isDirectory.value || isPlc.value ? null : timeout.value,
       rescan_confirmed: rescan,
     }, AbortSignal.timeout(15000))
     if (updated.metadata.configuration_operation_id === id) {
@@ -1099,6 +1139,7 @@ async function loadVersion(): Promise<void> {
       return
     }
     version.value = detail
+    if (!editing.value && !plc.node && plcReaders.value.length === 1) plc.node = plcReaders.value[0].value
     if (!entryOptions.value) entryId.value = ''
     else if (!entryOptions.value.some(item => item.value === entryId.value)) {
       entryId.value = !editing.value && entryOptions.value.length === 1 ? entryOptions.value[0].value : ''
@@ -1148,6 +1189,14 @@ function goTo(next: number): void {
 }
 
 function protocolIssue(): string | null {
+  if (isPlc.value) {
+    if (!plcReaders.value.some(reader => reader.value === plc.node)) return 'plcMissing'
+    if (!Number.isSafeInteger(plc.interval) || plc.interval < 1) return 'plcInvalid'
+    try {
+      const rule = JSON.parse(plc.rule)
+      return rule?.expected_value == null ? 'plcInvalid' : null
+    } catch { return 'plcInvalid' }
+  }
   if (!isDirectory.value) {
     if (!Number.isSafeInteger(timeout.value) || timeout.value <= 0) return 'invalidTimeout'
     if (protocol.value !== 'zeromq-topic') return null
@@ -1182,6 +1231,7 @@ async function advance(): Promise<void> {
 }
 
 function buildTransport(kind: WizardProtocol): WorkflowJsonObject {
+  if (kind === 'plc-register') return { read_node_id: plc.node, data_type: plc.type, poll_interval_ms: plc.interval }
   const image = imageInputOptions.value.find(option => option.value === defaultImageInput.value && !option.disabled)
   const existingImage = original.value?.transport_config.default_input_binding ?? 'request_image_ref'
   const imageBinding = image && (!editing.value || isRebinding.value || image.value !== existingImage)
@@ -1254,6 +1304,7 @@ async function save(): Promise<void> {
     requestId, projectId: project.value, runtimeId: selected.workflow_runtime_id,
     revisionId: revisionId.value, kind, name: name.value, submittedAt: new Date().toISOString(),
     draft: {
+      ...(isPlc.value ? { matchRule: JSON.parse(plc.rule) } : {}),
       applicationId: selected.application_id, transport: buildTransport(kind), timeout: timeout.value,
       applicationName: appName.value, runtimeName: selected.display_name, versionLabel: version.value.display_version,
       mappedCount: mappedInputs.value.length, outputNames: chosenOutputs.value.map(item => item.name),
@@ -1265,7 +1316,7 @@ async function save(): Promise<void> {
   }
   const key = pendingKey.value
   const inputBindingMapping = Object.fromEntries(mappedInputs.value.map(row => [row.binding.id, buildWizardMapping(row.binding, row.draft)]))
-  const directoryProtocol = isDirectoryProtocol(kind)
+  const asynchronous = isDirectoryProtocol(kind) || kind === 'plc-register'
   saving.value = true
   creationNotFound.value = ''
   errorMessage.value = null
@@ -1275,15 +1326,16 @@ async function save(): Promise<void> {
     const source = await createWorkflowTriggerSource({
       projectId: attempt.projectId, triggerSourceId: attempt.id, displayName: attempt.name, triggerKind: kind,
       workflowRuntimeId: attempt.runtimeId, entryId: attempt.entryId, expectedRuntimeRevisionId: attempt.revisionId,
-      submitMode: directoryProtocol ? 'async' : 'sync', enabled: false, transportConfig: attempt.draft?.transport,
+      submitMode: asynchronous ? 'async' : 'sync', enabled: false, transportConfig: attempt.draft?.transport,
+      ...(isPlc.value ? { matchRule: attempt.draft?.matchRule } : {}),
       inputBindingMapping, resultMapping: { result_bindings: chosenOutputs.value.map(item => item.id) },
       defaultExecutionMetadata: {
         workflow_run_record_mode: recordMode.value,
         trace_level: 'none',
-        ...(directoryProtocol ? {} : { ...diagnosticsMetadata(returnDiagnostics.value), retain_input_payload_enabled: false, retain_outputs_enabled: false }),
+        ...(asynchronous ? {} : { ...diagnosticsMetadata(returnDiagnostics.value), retain_input_payload_enabled: false, retain_outputs_enabled: false }),
       },
-      ackPolicy: directoryProtocol ? 'ack-after-run-created' : 'ack-after-run-finished', resultMode: resultMode.value,
-      replyTimeoutSeconds: directoryProtocol ? null : timeout.value,
+      ackPolicy: asynchronous ? 'ack-after-run-created' : 'ack-after-run-finished', resultMode: resultMode.value,
+      replyTimeoutSeconds: asynchronous ? null : timeout.value,
       idempotencyKeyPath: kind === 'directory-poll' ? 'payload.batch_id' : kind === 'directory-watch' ? 'payload.directory_event_value.value.event_id' : null,
       metadata: { source: 'web-ui-trigger-source-wizard', application_id: selected.application_id, creation_request_id: requestId },
     }, AbortSignal.timeout(15000))
@@ -1323,6 +1375,7 @@ async function restoreCreationDraft(attempt: PendingTriggerSave): Promise<void> 
   if (draft) {
     applicationId.value = draft.applicationId
     loadTransportForm(draft.transport)
+    if (draft.matchRule) plc.rule = JSON.stringify(draft.matchRule)
     timeout.value = draft.timeout
     pollDelivery.value = draft.pollDelivery
     recordMode.value = draft.recordMode
@@ -1391,6 +1444,7 @@ function guardNavigation(): boolean | Promise<boolean> {
   return !hasDraft.value || confirmDiscard()
 }
 
+defineExpose({ leave })
 onBeforeRouteLeave(guardNavigation)
 onBeforeRouteUpdate((to, from) => {
   if (['mode', 'runtime_id', 'application_id', 'trigger_source_id'].some(key => to.query[key] !== from.query[key])) return guardNavigation()

@@ -11,6 +11,6 @@
     {"binding_id": "summary", "direction": "output", "template_port_id": "summary", "binding_kind": "http-response", "required": true, "config": {"payload_type_id": "value.v1"}}
   ],
   "metadata": {
-    "app_mode": {"format_id": "amvision.workflow-app-mode.v1", "title": "Point Cloud Normals", "displays": [{"node_id": "preview", "output_port": "body", "title": "Cloud and normals", "size": "large"}]}
+    "app_mode": {"format_id": "amvision.workflow-app-mode.v2", "title": "Point Cloud Normals", "displays": [{"node_id": "preview", "output_port": "body", "title": "Cloud and normals", "size": "large"}]}
   }
 }

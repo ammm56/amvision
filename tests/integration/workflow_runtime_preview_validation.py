@@ -51,9 +51,9 @@ def _create(client: httpx.Client, image_path: Path) -> dict:
         "template_version": "1.0.0", "display_name": name,
         "nodes": [
             node("image", "core.io.image-load-local", {"local_path": str(image_path.resolve())}, 40, 40),
-            node("image_preview", "core.io.image-preview", {"title": "生产结果图片"}, 430, 40),
+            node("image_preview", "custom.amvar.ui.image-preview", {"title": "生产结果图片"}, 430, 40),
             node("json", "core.logic.coalesce", {"fallback_value": {"optional": True, "empty": "", "zero": 0, "flag": False}}, 40, 470),
-            node("json_preview", "core.io.value-preview", {"title": "调用 JSON"}, 430, 470),
+            node("json_preview", "custom.amvar.ui.value-preview", {"title": "调用 JSON"}, 430, 470),
         ],
         "edges": [
             {"edge_id": "image-display", "source_node_id": "image", "source_port": "image", "target_node_id": "image_preview", "target_port": "image"},

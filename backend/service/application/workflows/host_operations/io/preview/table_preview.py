@@ -136,7 +136,7 @@ def _read_optional_non_empty_string(raw_value: object, *, field_name: str) -> st
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.io.table-preview",
+        node_type_id="custom.amvar.ui.table-preview",
         display_name="Table Preview",
         category="core.ui.preview",
         description="把对象列表整形成可直接进入 HTTP 响应的表格预览 body。",

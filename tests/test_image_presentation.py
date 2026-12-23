@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from backend.nodes.core_nodes.io.image import image_preview
+from backend.service.application.workflows.host_operations.io.image import image_preview
 from backend.nodes.core_nodes.support.display_body import validate_display_body
 from backend.service.application.errors import InvalidRequestError
 from tests.test_file_display_nodes import request

@@ -63,7 +63,7 @@ def _result(request):
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.task.result",
+        node_type_id="custom.amvar.system.task.result",
         display_name="读取任务结果",
         category="core.task.observation",
         description="连接任务完成事件。产物引用可传给下一步，完整结果可用于判断指标和查看标定。",

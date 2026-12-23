@@ -490,7 +490,7 @@ def build_documents(*, bilateral=False, selected=False, strip=None):
                 calibration_status="engineering-candidate-unconfirmed",
                 reference_report={n: REPORT[n] for n in names},
                 app_mode=dict(
-                    format_id="amvision.workflow-app-mode.v1",
+                    format_id="amvision.workflow-app-mode.v2",
                     title=graph.display_name,
                     displays=[
                         dict(

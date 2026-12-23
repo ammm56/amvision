@@ -16,7 +16,7 @@ def definitions():
 
 NODE_TYPES = [
     "core.input.box-prompt", "core.input.mask-editor", "core.input.point-prompt", "core.input.polygon-prompt",
-    "core.io.frame-window-preview", "core.io.image-preview", "core.io.table-preview", "core.io.value-preview",
+    "custom.amvar.ui.frame-window-preview", "custom.amvar.ui.image-preview", "custom.amvar.ui.table-preview", "custom.amvar.ui.value-preview",
     "core.vision.roi-create", "core.vision.roi-from-contour", "core.vision.roi-from-rotated-rect", "core.vision.roi-grid-create",
     *[f"custom.opencv.{name}" for name in (
         "affine-transform", "bilateral-filter", "caliper-edge", "canny", "circle-measure", "contour",
@@ -137,7 +137,7 @@ def test_nested_custom_display_converts_binary_and_pages_values(definitions):
     from base64 import b64encode
     from tests.api_test_support import build_valid_test_png_bytes
     import json
-    definition = definitions["core.io.value-preview"]
+    definition = definitions["custom.amvar.ui.value-preview"]
     source = build_valid_test_png_bytes()
     payload = {"data": {"annotated_image": {"type": "image-preview", "image": {
         "transport_kind": "inline-base64", "image_base64": b64encode(source).decode(), "media_type": "image/png"}},

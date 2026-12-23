@@ -20,7 +20,7 @@ def _model_deployment_reset_handler(request) -> dict[str, object]:
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-deployment.reset",
+        node_type_id="custom.amvar.system.model-deployment.reset",
         display_name="Reset Deployment",
         category="core.deployment.runtime",
         description="按 task_type 重置指定 sync 或 async 通道上的 deployment 实例池状态。",

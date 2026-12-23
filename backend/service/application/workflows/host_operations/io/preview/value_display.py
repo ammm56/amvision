@@ -123,7 +123,7 @@ def _handler(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.io.value-display",
+        node_type_id="custom.amvar.ui.value-display",
         display_name="Value Display",
         category="core.ui.preview",
         description="选择字段、格式和状态颜色，独立显示或与图片组合。",

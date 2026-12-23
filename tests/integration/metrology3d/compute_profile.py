@@ -8,7 +8,7 @@ from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 def numerical_graph(template):
     """移除明确的显示支路，数值节点、参数和原始支持保持不变。"""
     payload = template.model_dump(mode="json")
-    display_types = {"custom.metrology3d.cloud-preview", "core.io.value-preview"}
+    display_types = {"custom.metrology3d.cloud-preview", "custom.amvar.ui.value-preview"}
     removed = {
         node["node_id"]
         for node in payload["nodes"]

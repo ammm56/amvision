@@ -136,8 +136,7 @@ HTTP / SDK / ZeroMQ / 本机共享内存 / 目录 Trigger
 - `application.metadata.app_mode` 不存在表示尚未配置，不再增加含义重复的 `enabled` 状态。
 - `app_mode` 不保存输入列表。Runtime 预览快照按只读方式返回 `contract` 和规范化后的 `app_mode`；App Mode 按 Application binding 顺序与 Contract binding identity 合并，生成全部公开输入。该加法不创建新执行接口，也不改变现有 WebSocket 消息。
 - `displays` 至少包含一个显示项；`node_id + output_port` 在配置内唯一。引用节点必须存在、启用并声明 `ui.preview`，输出端口必须真实存在。
-- `amvision.workflow-app-mode.v1` 使用 `small`、`medium`、`large`，对应 1/3、1/2、整行，不含 `rows`。已有发布快照无需迁移。
-- `amvision.workflow-app-mode.v2` 另支持 `quarter`、`wide`、`three-quarters`，对应 1/4、2/3、3/4。可选 `rows` 取整数 1 至 3，默认一行，序列化时省略默认值。使用扩展尺寸前，编辑器和后端都需支持 v2。
+- `amvision.workflow-app-mode.v2` 使用 `small`、`medium`、`large`，对应 1/3、1/2、整行。另支持 `quarter`、`wide`、`three-quarters`，对应 1/4、2/3、3/4。可选 `rows` 取整数 1 至 3，默认一行，序列化时省略默认值。旧布局需从原始版本重新生成 v2 并重新发布，核对输入输出契约后切换对应实例。
 - 预览与现场按同一顺序逐行排放。面板区宽度低于 904、684、460 CSS 像素时，最多依次显示三列、两列、一列。单列时每块面板占一行。折行、放大、还原均不写入发布配置。
 - 首次创建配置时，编辑器明确列出当时已有的全部 Preview 输出，由使用者选择需要展示的输出；保存后新增 Preview 节点不得自动进入既有配置。删除节点、禁用节点或改变端口时不静默删除配置，编辑器显示失效项并阻止保存或发布。
 - 纯 App Mode 配置变化进入 Workflow App 内容指纹和不可变发布快照，但不改变 App Contract 指纹，不应被判断为公开输入输出的破坏性变化。应用复制、现有 Workflow 文档导入导出和版本快照自然携带 metadata；读取和导入后仍执行相同校验。

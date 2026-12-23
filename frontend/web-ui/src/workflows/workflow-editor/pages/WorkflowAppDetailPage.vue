@@ -750,6 +750,7 @@
       @edit-config="(rt) => { runtimeDetailsRuntimeId = ''; openEditConfigDialog(rt) }"
       @monitor="openRuntimeMonitor"
       @refresh-health="refreshRuntimeHealth"
+      @inspect-run="inspectedRun = $event"
       @refresh-devices="refreshRuntimeDevices"
     />
 

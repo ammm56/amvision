@@ -197,7 +197,7 @@ def _build_inference_task_request(
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-inference.submit",
+        node_type_id="custom.amvar.system.model-inference.submit",
         display_name="Submit Inference",
         category="core.model.inference",
         description="按 task_type 调用正式 inference API 提交推理任务。",

@@ -7,7 +7,7 @@
 - `core.io.video-load-local`
 - `core.io.video-decode-frames`
 - `core.io.frame-window-item-get`
-- `core.io.frame-window-preview`
+- `custom.amvar.ui.frame-window-preview`
 - `core.vision.tracks-filter`
 - `core.vision.tracks-to-regions`
 - `core.io.video-overlay-render`

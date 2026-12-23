@@ -14,7 +14,7 @@ def connect_measurement_output(graph, sources):
             ),
             dict(
                 node_id="table",
-                node_type_id="core.io.value-preview",
+                node_type_id="custom.amvar.ui.value-preview",
                 parameters=dict(
                     title="Measurements",
                     display_mode="table",

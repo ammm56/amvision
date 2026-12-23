@@ -90,7 +90,7 @@ def build(application, template):
     edge("circles", "circles", "draw_anchors", "circles")
     node(
         "anchors_preview",
-        "core.io.image-preview",
+        "custom.amvar.ui.image-preview",
         2100,
         -400,
         title="托盘圆定位",
@@ -158,7 +158,7 @@ def build(application, template):
     edge("compare_foreground", "regions", "draw_inspection", "regions")
     node(
         "inspection_preview",
-        "core.io.image-preview",
+        "custom.amvar.ui.image-preview",
         3150,
         150,
         title="正面18槽放置检查",
@@ -286,7 +286,7 @@ def build(application, template):
         edge(name, "field", "report", "entries")
     node(
         "report_preview",
-        "core.io.value-preview",
+        "custom.amvar.ui.value-preview",
         8400,
         700,
         title="正面放置与白码结果",
@@ -419,7 +419,7 @@ def add_editable_roi_and_debug(application, template):
         kind = (
             "custom.opencv.gallery-preview"
             if gallery
-            else ("core.io.value-preview" if value else "core.io.image-preview")
+            else ("custom.amvar.ui.value-preview" if value else "custom.amvar.ui.image-preview")
         )
         params = {"title": title}
         if not value:

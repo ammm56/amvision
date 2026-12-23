@@ -38,7 +38,7 @@
   ],
   "metadata": {
     "app_mode": {
-      "format_id": "amvision.workflow-app-mode.v1",
+      "format_id": "amvision.workflow-app-mode.v2",
       "title": "Point Cloud Pose Operations",
       "displays": [
         {

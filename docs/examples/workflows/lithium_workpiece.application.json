@@ -78,7 +78,7 @@
       }
     },
     "app_mode": {
-      "format_id": "amvision.workflow-app-mode.v1",
+      "format_id": "amvision.workflow-app-mode.v2",
       "title": "锂电工件三维测量",
       "displays": [
         {

@@ -198,14 +198,14 @@ def inspection_application(
             _node("values", "core.value.numeric-table-to-value", {}, 1950, 760),
             _node(
                 "measurements",
-                "core.io.value-preview",
+                "custom.amvar.ui.value-preview",
                 {"title": "尺寸与有效性", "path": "items", "display_mode":"table", "columns":_result_columns((("item_id","检查项"),("value","实测值"),("unit","单位"),("valid","有效"),("reason","原因")))},
                 2400,
                 760,
             ),
             _node(
                 "decisions",
-                "core.io.value-preview",
+                "custom.amvar.ui.value-preview",
                 {"title": "逐项判定", "path": "items", "display_mode":"table", "columns":_result_columns((("item_id","检查项"),("value","实测值"),("unit","单位"),("lower","下限"),("upper","上限"),("passed","结果"),("reason","原因")))},
                 2850,
                 760,
@@ -337,7 +337,7 @@ def calibration_applications(assets: Path, *, project_id: str):
             0,
         ),
         _node(
-            "result", "core.io.value-preview", {"title": "相机内参与逐视图误差"}, 960, 0
+            "result", "custom.amvar.ui.value-preview", {"title": "相机内参与逐视图误差"}, 960, 0
         ),
     ]
     plane_nodes = [
@@ -348,9 +348,9 @@ def calibration_applications(assets: Path, *, project_id: str):
             0,
             0,
         ),
-        _node("image", "core.io.image-preview", {"title": "平面标定参考棋盘"}, 480, 0),
+        _node("image", "custom.amvar.ui.image-preview", {"title": "平面标定参考棋盘"}, 480, 0),
         _node("calibrate", "custom.opencv.planar-calibrate", plane_settings, 960, 0),
-        _node("result", "core.io.value-preview", {"title": "平面标定验证"}, 1440, 0),
+        _node("result", "custom.amvar.ui.value-preview", {"title": "平面标定验证"}, 1440, 0),
     ]
     specs = [
         (

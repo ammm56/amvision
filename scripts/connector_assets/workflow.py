@@ -258,7 +258,7 @@ def build_example(
         ),
         (
             "display",
-            "core.io.value-display",
+            "custom.amvar.ui.value-display",
             {
                 "title": "Connector checks",
                 "fields": [
@@ -279,7 +279,7 @@ def build_example(
             1920,
             0,
         ),
-        ("image", "core.io.image-preview", {"title": family}, 2240, 0),
+        ("image", "custom.amvar.ui.image-preview", {"title": family}, 2240, 0),
     ]
     connections = [
         ("input", "image", "locate", "image"),

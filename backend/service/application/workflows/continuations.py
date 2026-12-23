@@ -174,27 +174,59 @@ class Continuations:
                 self._watch(rid)
 
     def _loop(self):
-        """不占用执行组等待任务，停止实例不轮询。"""
-        while not self.manager._stopping.wait(1):
-            with self._lock:
-                if not self._watching:
-                    self._thread = None
-                    return
-                ids = tuple(self._watching)
-            for rid in ids:
-                try:
-                    with self._lock:
-                        pending = [key for key, row in self._load(rid).items() if row["state"] == "waiting"]
-                        if not pending:
-                            self._watching.discard(rid)
-                    for key in pending:
-                        try:
-                            self.advance(rid, key)
-                        except (ResourceConflictError, WorkflowRuntimeBusyError):
-                            # 单个执行组忙不能阻止同实例的其他组继续。
-                            continue
-                except Exception:
-                    LOG.exception("未能核对运行实例 %s 的任务续接状态", rid)
+        """每个步骤仅允许一个在途检查。饱和时下轮从未提交的位置继续。"""
+        from functools import partial
+
+        from backend.service.application.errors import WorkflowTriggerExecutorBusyError
+
+        from .trigger_sources.local_shared_runtime import BoundedWorkflowTriggerExecutor
+
+        pool = BoundedWorkflowTriggerExecutor(max_workers=4)
+        active = {}
+        resume = None
+        try:
+            while not self.manager._stopping.wait(1):
+                active = {k: f for k, f in active.items() if not f.done()}
+                with self._lock:
+                    if not self._watching and not active:
+                        self._thread = None
+                        return
+                    ids = tuple(self._watching)
+                pending = []
+                for rid in ids:
+                    try:
+                        with self._lock:
+                            keys = [(rid, k) for k, row in self._load(rid).items() if row["state"] == "waiting"]
+                            if not keys:
+                                self._watching.discard(rid)
+                        pending.extend(keys)
+                    except Exception:
+                        LOG.exception("未能读取运行实例 %s 的续接记录", rid)
+                if resume in pending:
+                    offset = pending.index(resume)
+                    pending = pending[offset:] + pending[:offset]
+                resume = None
+                for pair in pending:
+                    if pair in active:
+                        continue
+                    if self.manager._stopping.is_set():
+                        break
+                    try:
+                        active[pair] = pool.submit(partial(self._advance_pending, *pair))
+                    except WorkflowTriggerExecutorBusyError:
+                        resume = pair
+                        break
+        finally:
+            pool.shutdown()
+
+    def _advance_pending(self, rid, key):
+        """沿用实例原有准入和执行组互斥，不在观察线程等待业务回调。"""
+        try:
+            self.advance(rid, key)
+        except (ResourceConflictError, WorkflowRuntimeBusyError):
+            return
+        except Exception:
+            LOG.exception("未能续接运行实例 %s 的任务 %s", rid, key)
 
     def _authorized(self, row):
         """自动续接按实例创建者当前项目权限复核，无法核验时禁止自动执行。"""

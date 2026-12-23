@@ -246,6 +246,12 @@
         @open-preview-json="openPreviewJsonViewer"
       >
         <template #presentation>
+          <TriggerEntryBindings
+            v-if="selectedNode?.node.node_type_id === 'core.event.trigger' && !isNewApp"
+            :key="JSON.stringify([selectedProjectId, routeApplicationId, selectedNode.node.node_id, selectedNode.node.parameters.protocol])"
+            :project-id="selectedProjectId || ''" :application-id="routeApplicationId" :entry-id="selectedNode.node.node_id"
+            :protocol="String(selectedNode.node.parameters.protocol || '')" :readers="plcReaderIds"
+          />
           <WorkflowPresentationConnections :selected="selectedNode" :nodes="graphNodes" :edges="graphEdges" @locate="locatePresentationNode" />
         </template>
       </WorkflowInspectorShell>
@@ -416,6 +422,7 @@ import type { SupportedLocale } from '@/platform/i18n'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import Button from '@/shared/ui/components/Button.vue'
+import TriggerEntryBindings from '../project/TriggerEntryBindings.vue'
 import WorkflowPresentationConnections from '../components/WorkflowPresentationConnections.vue'
 import { provideDeviceEditor, type Binding } from '../project/devices'
 import { deviceMessages } from '../project/messages'
@@ -1553,6 +1560,11 @@ function commitPendingNodeParameterDrafts(nodes: typeof graphNodes.value) {
   }
   return commitOtherDrafts(nodes)
 }
+const plcReaderIds = computed(() => graphNodes.value.flatMap(item => {
+  const op = item.definition?.metadata?.device_operation_v1
+  return op && typeof op === 'object' && 'driver' in op && 'action' in op && op.driver === 'modbus-tcp'
+    && op.action === 'read' && item.node.enabled !== false ? [item.node.node_id] : []
+}))
 const editorTitle = computed(() => isNewApp.value ? newWorkflowAppDraft.value.displayName || t('workflowEditor.editor.newTitle') : workflowApp.value?.applicationDocument.application.display_name || routeApplicationId.value)
 const editorTitleEditable = computed(() => !isNewApp.value && Boolean(workflowApp.value?.applicationDocument.application_id))
 const { saving: editorTitleSaving, save: saveEditorTitle } = useWorkflowTitleUpdate({

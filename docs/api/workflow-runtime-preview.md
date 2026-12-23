@@ -14,7 +14,7 @@ Runtime 监视显示实际发布图中 Image、Value、Table、Gallery Preview �
 
 ## 图片与字段的明确关联
 
-`core.io.image-preview` 的可选 `presentation` 输入通过 `response-body.v1` 连线接受 `type=value-display` 的正文，输出的 `type=image-preview` Body 可携带同名 `presentation`。该字段只包含显示元数据，不包含另一个图片载荷。未连接时不输出 presentation，也不查找其他节点结果。运行和传输协议继续为 v1，业务响应绑定不变。
+`custom.amvar.ui.image-preview` 的可选 `presentation` 输入通过 `response-body.v1` 连线接受 `type=value-display` 的正文，输出的 `type=image-preview` Body 可携带同名 `presentation`。该字段只包含显示元数据，不包含另一个图片载荷。未连接时不输出 presentation，也不查找其他节点结果。运行和传输协议继续为 v1，业务响应绑定不变。
 
 应用模式的 `displays[]` 只包含 node_id、output_port、title、size。旧 overlay 需显式迁移为图连线后重新发布，不提供运行时隐式兼容；迁移工具与界面说明见 [文件记录与显示](../nodes/file-record-display.md#app-mode-与大图)。
 
@@ -28,7 +28,7 @@ Value Preview 的表格列可显式设置 `columns[].format`：`value`（省略�
 
 快照格式为 `amvision.workflow-runtime-preview-snapshot.v1`，还包含 `workflow_app_version_id`、`snapshot_fingerprint`、`project_id`、`application_id`、`display_name`、当前发布版本的 `contract`、规范化后的 `app_mode`、`node_definitions` 和 `node_definition_warnings`。未配置 App Mode 时 `app_mode` 为 `null`。重复获取快照不启动 Runtime。
 
-`app_mode.format_id` 可为 `amvision.workflow-app-mode.v1` 或 `amvision.workflow-app-mode.v2`。[布局配置契约](../architecture/workflows/runtime-display.md#配置契约)定义支持的宽度和行数。读取端按内部格式解析，不支持时提示升级，不能忽略尺寸或重写旧发布版本。快照和 WebSocket 消息版本保持不变。
+`app_mode.format_id` 统一使用 `amvision.workflow-app-mode.v2`。[布局配置契约](../architecture/workflows/runtime-display.md#配置契约)定义支持的宽度和行数。读取端按内部格式解析，不支持时提示升级，不能忽略尺寸或重写旧发布版本。快照和 WebSocket 消息版本保持不变。
 
 可选的 `package_digests` 按节点包 ID 提供发布时冻结的后端内容摘要。工作台只为来源匹配的节点显示对应的结果扩展。摘要缺失或不符时保留通用显示，不用当前安装版本推断历史执行身份。
 
@@ -64,7 +64,7 @@ WebSocket 使用现有鉴权：第三方客户端可传 `Authorization: Bearer <
   "displays": [
     {
       "node_id": "json_preview",
-      "node_type_id": "core.io.value-preview",
+      "node_type_id": "custom.amvar.ui.value-preview",
       "output_port": "body",
       "invocation_id": "json_preview",
       "duration_ms": 0.1,

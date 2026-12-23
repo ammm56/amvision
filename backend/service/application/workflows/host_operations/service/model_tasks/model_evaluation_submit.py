@@ -132,7 +132,7 @@ def _build_platform_evaluation_request(
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-evaluation.submit",
+        node_type_id="custom.amvar.system.model-evaluation.submit",
         display_name="Submit Evaluation",
         category="core.model.lifecycle",
         description="按统一 task_type 提交评估任务。",

@@ -31,7 +31,7 @@ const snapshot = {
   workflow_runtime_id: 'workflow-runtime-1',
   project_id: 'project-1',
   application_id: 'workflow-app-1',
-  app_mode: { format_id: 'amvision.workflow-app-mode.v1', displays: [] },
+  app_mode: { format_id: 'amvision.workflow-app-mode.v2', displays: [] },
 }
 
 enableAutoUnmount(afterEach)

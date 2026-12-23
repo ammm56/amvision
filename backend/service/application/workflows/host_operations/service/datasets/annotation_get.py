@@ -27,7 +27,7 @@ def _read(request):
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.annotation.get",
+        node_type_id="custom.amvar.system.annotation.get",
         display_name="读取标注作业",
         category="core.annotation",
         description="读取当前项目的作业进度及修订号。可连接到从标注生成数据集节点。",

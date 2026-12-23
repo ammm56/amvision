@@ -20030,7 +20030,7 @@
         }
       },
       "app_mode": {
-        "format_id": "amvision.workflow-app-mode.v1",
+        "format_id": "amvision.workflow-app-mode.v2",
         "title": "四胶条 TIFF 工程候选 · 标定待确认",
         "displays": [
           {

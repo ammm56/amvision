@@ -31,7 +31,7 @@ def _invoke(request):
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.workflow.invoke",
+        node_type_id="custom.amvar.system.workflow.invoke",
         display_name="调用工作流应用",
         category="core.workflow",
         description="同步调用当前项目已启动实例的默认入口。按输入名传 JSON 对象，目标忙时直接返回错误。",

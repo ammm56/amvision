@@ -183,7 +183,7 @@ def _read_optional_int(metadata: dict[str, object], key: str) -> int | None:
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.dataset-import.submit",
+        node_type_id="custom.amvar.system.dataset-import.submit",
         display_name="Submit Dataset Import",
         category="core.dataset.import",
         description="按现有 DatasetImport API 的上传语义直接提交一个数据集导入任务。",

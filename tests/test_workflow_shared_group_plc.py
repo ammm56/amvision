@@ -47,6 +47,30 @@ def test_one_connection_three_groups_and_trigger(tmp_path):
         mgr = service.worker_manager
         members = mgr._groups[rid].members
         assert set(members) == {"default", "connection", "sensor"}
+        url = "/api/v1/workflows/trigger-sources"
+        config = {
+            "display_name": "读取触发", "entry_id": "sensor",
+            "transport_config": {"read_node_id": "connectionOp", "data_type": "uint16", "poll_interval_ms": 100},
+            "match_rule": {"operator": "eq", "expected_value": 22, "emit_initial_match": True},
+            "input_binding_mapping": {}, "result_mapping": {}, "default_execution_metadata": {},
+            "result_mode": "event-only",
+        }
+        created = client.post(url, headers=headers, json={
+            **config, "trigger_source_id": "sensor-source", "project_id": "project-1",
+            "workflow_runtime_id": rid, "trigger_kind": "plc-register", "submit_mode": "async",
+        })
+        assert created.is_success, created.text
+        patch = dict(config, reply_timeout_seconds=None, expected_updated_at=created.json()["updated_at"],
+                     expected_runtime_revision_id=mgr._groups[rid].revision_id, operation_id="change-match")
+        edit = url + "/sensor-source/configuration"
+        patch["match_rule"]["expected_value"] = 23
+        patch["transport_config"]["read_node_id"] = "read"  # 此节点实际执行写入
+        invalid = client.patch(edit, headers=headers, json=patch)
+        assert 400 <= invalid.status_code < 500 and "PLC" in invalid.text, invalid.text
+        patch["transport_config"]["read_node_id"] = "connectionOp"
+        saved = client.patch(edit, headers=headers, json=patch)
+        assert saved.is_success, saved.text
+        assert client.get(url + "/sensor-source", headers=headers).json()["match_rule"]["expected_value"] == 23
         assert plc.opens == 1 and not plc.calls
         with ThreadPoolExecutor(1) as pool:
             future = pool.submit(service.invoke_workflow_app_runtime, rid, Invoke(), created_by="test")

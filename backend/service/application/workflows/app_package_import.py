@@ -16,7 +16,7 @@ from backend.service.infrastructure.integrations.directory._directory_trigger_su
     parse_directory_watch_trigger_config,
 )
 from backend.service.infrastructure.integrations.modbus.plc_register_trigger_adapter import (
-    _parse_trigger_config, parse_point_trigger,
+    validate_plc_trigger,
 )
 
 from .app_package_archive import check_config, digest, encode
@@ -106,7 +106,7 @@ class AppPackageService(AppPackageExport):
             ):
                 raise InvalidRequestError("包内多个触发入口使用了相同的监听地址")
             with self.versions._open_unit_of_work() as unit:
-                self.triggers._validate_trigger_source_resource_binding(
+                self.triggers.validate_zeromq_binding(
                     unit_of_work=unit, request=request, existing_trigger_source_id=None
                 )
             endpoints.append(endpoint)
@@ -129,15 +129,7 @@ class AppPackageService(AppPackageExport):
                 dataset_storage_root_dir=self.versions.dataset_storage.root_dir,
             )
         elif kind == "plc-register":
-            if request.submit_mode != "async":
-                raise InvalidRequestError("PLC 寄存器只支持异步提交")
-            if "read_node_id" in request.transport_config:
-                binding = (device_routes or {}).get(request.transport_config["read_node_id"])
-                if not binding or binding[0].driver != "modbus-tcp" or binding[0].action != "read":
-                    raise InvalidRequestError("请先完成项目设备映射并选择本版本的 PLC 读取节点")
-                parse_point_trigger(request, binding[1], binding[2])
-            else:
-                _parse_trigger_config(request)
+            validate_plc_trigger(request, device_routes)
         elif kind != "local-shared-memory":
             raise InvalidRequestError("此协议尚未支持应用迁移")
 

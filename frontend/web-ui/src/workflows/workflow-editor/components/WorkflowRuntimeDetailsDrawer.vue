@@ -42,6 +42,7 @@
         <RuntimeAdmission
           v-if="open && activeTab === 'overview' && runtime.active_revision_id"
           :runtime="runtime"
+          @inspect-run="emit('inspect-run', $event)"
           @refresh-intervals="emit('refresh-devices', runtime, $event)"
         />
         <dl class="rtd-kv">
@@ -196,7 +197,7 @@ import { useI18n } from 'vue-i18n'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
-import type { WorkflowAppRuntime, WorkflowJsonObject } from '../types'
+import type { WorkflowAppRuntime, WorkflowJsonObject, WorkflowRun } from '../types'
 import WorkflowRuntimeDeviceHealth from './WorkflowRuntimeDeviceHealth.vue'
 import RuntimeAdmission from '../project/RuntimeAdmission.vue'
 
@@ -223,6 +224,7 @@ const emit = defineEmits<{
   close: []
   'edit-config': [runtime: WorkflowAppRuntime]
   monitor: [runtime: WorkflowAppRuntime]
+  'inspect-run': [run: WorkflowRun]
   'refresh-health': [runtime: WorkflowAppRuntime]
   'refresh-devices': [runtime: WorkflowAppRuntime, scheduled?: boolean]
 }>()

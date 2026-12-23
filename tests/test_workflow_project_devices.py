@@ -194,12 +194,11 @@ def camera_lease(serial, worker, *, latest=False):
     )
 
 
-def test_ten_camera_connections_share_frames_and_release_once(tmp_path, monkeypatch):
-    """十个独立序列号，经真实设备线程和 SDK 模拟绑定核对打开、拍摄和归还。"""
+def simulated_cameras(tmp_path, monkeypatch):
+    """共用相机 SDK 测试替身，打开连接后按序列号独立拍照。"""
     from custom_nodes.hikrobot_mvs_nodes.backend.entry import MvsSdk, parameters
     from custom_nodes.hikrobot_mvs_nodes.backend.project_device import register_project_camera
     from tests.hikrobot_mvs_camera import FakeCamera
-    from tests.test_hikrobot_mvs_runtime_snapshot import check_lifecycle
 
     monkeypatch.setenv("AMVAR_MVS_STATE_DIR", str(tmp_path / "devices"))
     provided = {}
@@ -222,6 +221,14 @@ def test_ten_camera_connections_share_frames_and_release_once(tmp_path, monkeypa
         register_device_provider=lambda key, provider: provided.update({key: provider}),
         register_python_callable=lambda key, handler: None,
     ), factory, parameters)
+    return Camera, cameras, current, provided
+
+
+def test_ten_camera_connections_share_frames_and_release_once(tmp_path, monkeypatch):
+    """十个独立序列号，经真实设备线程和 SDK 模拟绑定核对打开、拍摄和归还。"""
+    from tests.test_hikrobot_mvs_runtime_snapshot import check_lifecycle
+
+    Camera, cameras, current, provided = simulated_cameras(tmp_path, monkeypatch)
     with closing(ProjectConnections("line", tmp_path, provided["hikrobot-mvs"])) as hub:
         for i in range(10):
             serial = f"serial-{i}"

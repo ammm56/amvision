@@ -146,8 +146,8 @@ def main():
             result["disabled_evidence_nodes"] = sorted(evidence_ids)
             for node in template["nodes"]:
                 if node["node_id"] in evidence_ids or node["node_type_id"] in {
-                    "core.io.image-preview",
-                    "core.io.value-preview",
+                    "custom.amvar.ui.image-preview",
+                    "custom.amvar.ui.value-preview",
                     "custom.opencv.gallery-preview",
                 }:
                     node["enabled"] = False

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from tests.workflow_editor_graph_support import execute_editor_graph
-
 import threading
 import time
 from pathlib import Path
@@ -23,9 +21,10 @@ from backend.service.application.tasks.task_service import (
     SqlAlchemyTaskService,
 )
 from tests.test_workflow_runtime_sanitization import _build_runtime_service
+from tests.workflow_official_packages import execute_snapshot
 
 
-def test_preview_run_task_wait_node_blocks_until_task_reaches_terminal_state(tmp_path: Path) -> None:
+def test_snapshot_run_task_wait_node_blocks_until_task_reaches_terminal_state(tmp_path: Path) -> None:
     """验证 task.wait 节点会等待任务进入终态并返回最终详情。"""
 
     service, _, _ = _build_runtime_service(tmp_path)
@@ -60,12 +59,11 @@ def test_preview_run_task_wait_node_blocks_until_task_reaches_terminal_state(tmp
     worker = threading.Thread(target=_finish_task, daemon=True)
     worker.start()
     try:
-        preview_run = execute_editor_graph(service, project_id="project-1", application=_build_task_wait_application(), template=_build_task_wait_template(task_id=task_record.task_id), input_bindings={}, timeout_seconds=5)
+        snapshot_run = execute_snapshot(service, project_id="project-1", application=_build_task_wait_application(), template=_build_task_wait_template(task_id=task_record.task_id), input_bindings={}, timeout_seconds=5)
     finally:
         worker.join(timeout=2)
 
-    assert preview_run.state == "succeeded"
-    body = preview_run.outputs["task_body"]
+    body = snapshot_run.outputs["task_body"]
     assert body["task_id"] == task_record.task_id
     assert body["state"] == "succeeded"
     assert body["result"]["model_version_id"] == "model-version-1"
@@ -73,7 +71,7 @@ def test_preview_run_task_wait_node_blocks_until_task_reaches_terminal_state(tmp
     assert body["events"] == []
 
 
-def test_preview_run_task_wait_node_can_include_events_when_requested(tmp_path: Path) -> None:
+def test_snapshot_run_task_wait_node_can_include_events_when_requested(tmp_path: Path) -> None:
     """验证 task.wait 节点在显式请求时会返回事件列表。"""
 
     service, _, _ = _build_runtime_service(tmp_path)
@@ -105,19 +103,18 @@ def test_preview_run_task_wait_node_can_include_events_when_requested(tmp_path: 
     worker = threading.Thread(target=_finish_task, daemon=True)
     worker.start()
     try:
-        preview_run = execute_editor_graph(service, project_id="project-1", application=_build_task_wait_application(), template=_build_task_wait_template(task_id=task_record.task_id, include_events=True), input_bindings={}, timeout_seconds=5)
+        snapshot_run = execute_snapshot(service, project_id="project-1", application=_build_task_wait_application(), template=_build_task_wait_template(task_id=task_record.task_id, include_events=True), input_bindings={}, timeout_seconds=5)
     finally:
         worker.join(timeout=2)
 
-    assert preview_run.state == "succeeded"
-    body = preview_run.outputs["task_body"]
+    body = snapshot_run.outputs["task_body"]
     assert body["task_id"] == task_record.task_id
     assert body["state"] == "succeeded"
     assert body["result"]["model_version_id"] == "model-version-events-1"
     assert any(event["message"] == "task finished with events" for event in body["events"])
 
 
-def test_preview_run_task_wait_node_accepts_dynamic_request_payload(tmp_path: Path) -> None:
+def test_snapshot_run_task_wait_node_accepts_dynamic_request_payload(tmp_path: Path) -> None:
     """验证 task.wait 节点可以从 request 输入读取动态 task_id。"""
 
     service, _, _ = _build_runtime_service(tmp_path)
@@ -151,7 +148,7 @@ def test_preview_run_task_wait_node_accepts_dynamic_request_payload(tmp_path: Pa
     worker = threading.Thread(target=_finish_task, daemon=True)
     worker.start()
     try:
-        preview_run = execute_editor_graph(service, project_id="project-1", application=_build_dynamic_task_wait_application(), template=_build_dynamic_task_wait_template(), input_bindings={
+        snapshot_run = execute_snapshot(service, project_id="project-1", application=_build_dynamic_task_wait_application(), template=_build_dynamic_task_wait_template(), input_bindings={
                     "request_payload": {
                         "value": {
                             "task_id": task_record.task_id,
@@ -164,8 +161,7 @@ def test_preview_run_task_wait_node_accepts_dynamic_request_payload(tmp_path: Pa
     finally:
         worker.join(timeout=2)
 
-    assert preview_run.state == "succeeded"
-    body = preview_run.outputs["task_body"]
+    body = snapshot_run.outputs["task_body"]
     assert body["task_id"] == task_record.task_id
     assert body["state"] == "succeeded"
     assert body["result"]["model_version_id"] == "model-version-dynamic-1"
@@ -190,7 +186,7 @@ def _build_task_wait_template(*, task_id: str, include_events: bool | None = Non
         nodes=(
             WorkflowGraphNode(
                 node_id="task_wait",
-                node_type_id="core.service.task.wait",
+                node_type_id="custom.amvar.system.task.wait",
                 parameters=parameters,
             ),
         ),
@@ -245,7 +241,7 @@ def _build_dynamic_task_wait_template() -> WorkflowGraphTemplate:
         nodes=(
             WorkflowGraphNode(
                 node_id="task_wait",
-                node_type_id="core.service.task.wait",
+                node_type_id="custom.amvar.system.task.wait",
                 parameters={},
             ),
         ),

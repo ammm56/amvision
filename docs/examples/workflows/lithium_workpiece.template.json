@@ -11472,7 +11472,7 @@
     },
     {
       "node_id": "decision-table",
-      "node_type_id": "core.io.value-preview",
+      "node_type_id": "custom.amvar.ui.value-preview",
       "parameters": {
         "title": "尺寸判定",
         "display_mode": "table",

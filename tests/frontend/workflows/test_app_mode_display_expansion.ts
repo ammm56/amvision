@@ -6,14 +6,14 @@ import WorkflowPreviewTableViewer from '@/workflows/workflow-editor/components/W
 import type { PreviewNodeDisplay } from '@/workflows/workflow-editor/preview/useWorkflowPreviewDisplays'
 
 const config = {
-  format_id: 'amvision.workflow-app-mode.v1' as const,
+  format_id: 'amvision.workflow-app-mode.v2' as const,
   title: '',
   displays: [{ node_id: 'table', output_port: 'body', title: 'Measurements', size: 'large' as const }],
 }
 
 function table(prefix: string): PreviewNodeDisplay {
   return {
-    nodeId: 'table', nodeTypeId: 'core.io.table-preview', outputName: 'body',
+    nodeId: 'table', nodeTypeId: 'custom.amvar.ui.table-preview', outputName: 'body',
     title: 'Measurements', kind: 'table', payload: {}, statusText: '', formattedValue: '',
     image: null, galleryItems: [], columns: [{ key: 'item', label: 'Item' }],
     rows: Array.from({ length: 50 }, (_, index) => ({ item: `${prefix}-${index + 1}` })),

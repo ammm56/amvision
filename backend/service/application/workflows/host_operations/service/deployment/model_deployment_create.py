@@ -180,7 +180,7 @@ def _resolve_deployment_create_request_class(
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-deployment.create",
+        node_type_id="custom.amvar.system.model-deployment.create",
         display_name="Create Deployment",
         category="core.deployment.runtime",
         description="按 task_type 调用正式 deployment API 创建 DeploymentInstance。",

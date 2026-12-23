@@ -101,7 +101,7 @@ def _resolve_conversion_request_class(*, task_type: str, model_type: str) -> typ
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-conversion.submit",
+        node_type_id="custom.amvar.system.model-conversion.submit",
         display_name="Submit Conversion",
         category="core.model.lifecycle",
         description="按统一 task_type 和 model_type 提交转换任务。",

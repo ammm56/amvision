@@ -92,6 +92,22 @@ wheel 同时提供[工作台 TypeScript 声明](../../sdks/node/python/src/amvar
 
 `payload_contracts` 中的数据类型 ID 带主版本后缀，例如 `example.length.v1`。同一类型只能由一个提供包声明。节点端口可使用本包类型、显式依赖的类型和宿主内联 JSON 类型。版本范围采用 Python packaging 的版本比较规则。缺少直接或传递依赖、类型冒用、算法版本不符、注册键重复、循环依赖均拒绝启用。
 
+## 声明跨项目资源
+
+在节点的 `parameter_schema` 里为资源标识字符串指定 `x-amvar-resource`。工作台按已安装节点包的声明生成应用包依赖。支持嵌套对象的 `properties` 和数组的 `items`。例如下列节点同时引用一个被调用实例和多个标注作业。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "target": {"type": "string", "x-amvar-resource": "runtime_id"},
+    "jobs": {"type": "array", "items": {"type": "string", "x-amvar-resource": "job_id"}}
+  }
+}
+```
+
+可用类型包括 `project_device`、`runtime_id`、`job_id`、`annotation_version_id`、`dataset_id`、`dataset_version_id`、`dataset_export_id`、`model_version_id`、`model_build_id`、`deployment_instance_id` 和 `execution_policy_id`。业务文本无需标记。应用包不会安装节点包或复制资源文件。目标实例须在导入时明确选择，见[应用包说明](../api/workflow-app-packages.md)。
+
 ## 登记和执行
 
 入口函数同步接收 `Registrar`，只读 `definitions` 提供本包节点类型、版本和各端口类型。每个声明的处理器必须恰好登记一次。节点用 `register_python_callable(node_type_id, handler)`，算法用 `register_algorithm(id, handler)`。注册结束后禁止追加登记。模块导入和注册函数不得连接设备、加载模型或读写业务数据。

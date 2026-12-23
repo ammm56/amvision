@@ -36,6 +36,7 @@ def build_trigger_source_service(request: Request) -> WorkflowTriggerSourceServi
         raise ServiceConfigurationError("当前服务尚未完成 backend_service_settings 装配")
     return WorkflowTriggerSourceService(
         session_factory=require_session_factory(request),
+        node_catalog_registry=require_node_catalog_registry(request),
         trigger_source_supervisor=read_trigger_source_supervisor(request),
         dataset_storage=require_dataset_storage(request),
         workflow_runtime_worker_manager=require_workflow_runtime_worker_manager(

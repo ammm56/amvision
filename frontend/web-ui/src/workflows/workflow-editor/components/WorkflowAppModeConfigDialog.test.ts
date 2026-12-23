@@ -14,11 +14,11 @@ const candidates = [
 
 describe('WorkflowAppModeConfigDialog', () => {
   it('随图用途独立于数据面板勾选，隐藏图片只改变用途提示且取消不写入', async () => {
-    const image = { ...candidates[0]!, node_type_id: 'core.io.image-preview', presentationSource: { nodeId: 'values', title: '治具检测', enabled: true } }
+    const image = { ...candidates[0]!, node_type_id: 'custom.amvar.ui.image-preview', presentationSource: { nodeId: 'values', title: '治具检测', enabled: true } }
     const secondImage = { ...image, node_id: 'image-2', title: '结果图' }
-    const values = { ...candidates[1]!, node_id: 'values', node_type_id: 'core.io.value-display', node_title: '治具检测', title: '治具检测',
+    const values = { ...candidates[1]!, node_id: 'values', node_type_id: 'custom.amvar.ui.value-display', node_title: '治具检测', title: '治具检测',
       connectedImages: [{ nodeId: image.node_id, title: image.title, enabled: true }, { nodeId: secondImage.node_id, title: secondImage.title, enabled: true }] }
-    const config = { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [image, secondImage] }
+    const config = { format_id: 'amvision.workflow-app-mode.v2' as const, title: '', displays: [image, secondImage] }
     const before = JSON.stringify({ config, image, secondImage, values })
     const wrapper = mount(WorkflowAppModeConfigDialog, { global: { plugins: [i18n] }, props: { applicationTitle: 'Test', config, candidates: [image, secondImage, values] } })
     const rows = wrapper.findAll('.app-mode-dialog__row')
@@ -48,8 +48,8 @@ describe('WorkflowAppModeConfigDialog', () => {
     const locale = i18n.global.locale.value
     const wrapper = mount(WorkflowAppModeConfigDialog, { global: { plugins: [i18n] }, props: { applicationTitle: 'Test', config: null,
       candidates: [
-        { ...candidates[0]!, node_type_id: 'core.io.image-preview', presentationSource: { nodeId: 'disabled', title: 'Disabled source', enabled: false } },
-        { ...candidates[1]!, node_type_id: 'core.io.value-display', connectedImages: [] },
+        { ...candidates[0]!, node_type_id: 'custom.amvar.ui.image-preview', presentationSource: { nodeId: 'disabled', title: 'Disabled source', enabled: false } },
+        { ...candidates[1]!, node_type_id: 'custom.amvar.ui.value-display', connectedImages: [] },
       ] } })
     try {
       expect(wrapper.text()).toContain('未在此页面显示')
@@ -68,7 +68,7 @@ describe('WorkflowAppModeConfigDialog', () => {
   it('shows the graph source without saving a second binding', async () => {
     const wrapper = mount(WorkflowAppModeConfigDialog, {
       global: { plugins: [i18n] }, props: { applicationTitle: 'Test', config: null,
-        candidates: [{ ...candidates[0]!, node_type_id: 'core.io.image-preview', presentationSource: { nodeId: 'values', title: 'Statistics', enabled: true } }] },
+        candidates: [{ ...candidates[0]!, node_type_id: 'custom.amvar.ui.image-preview', presentationSource: { nodeId: 'values', title: 'Statistics', enabled: true } }] },
     })
     await wrapper.find('input[type="checkbox"]').setValue(true)
     expect(wrapper.find('.app-mode-dialog__usage select').exists()).toBe(false)
@@ -132,7 +132,7 @@ describe('WorkflowAppModeConfigDialog', () => {
         applicationTitle: 'Test',
         candidates,
         config: {
-          format_id: 'amvision.workflow-app-mode.v1',
+          format_id: 'amvision.workflow-app-mode.v2',
           title: '',
           displays: candidates.map(({ node_title: _nodeTitle, output_title: _outputTitle, ...display }) => display),
         },

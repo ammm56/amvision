@@ -25,17 +25,21 @@
           <small :class="binding.ready ? 'ok' : 'fault'">{{ binding.ready ? t('healthy') : t('unavailable') }}</small>
         </div>
       </details>
-      <template v-for="entry in group.rows" :key="'step-' + entry.entry_id">
-        <div v-for="step in steps.filter(s => s.entry_id === entry.entry_id)" :key="step.id" class="row">
-          <span :title="step.run_id || step.task_id">{{ entry.display_name }} · {{ step.task_id }}</span>
-          <small>{{ t('step.' + (step.state === 'missing' ? 'task_missing' : step.state)) }}</small>
-          <Button v-if="step.state === 'confirm'" size="sm" variant="secondary"
-            :disabled="!!confirming || !entry.ready || entry.busy" @click="resume(step)">
-            {{ t('step.resume') }}
-          </Button>
-        </div>
-      </template>
       <small v-if="group.error" class="fault">{{ group.error }}</small>
+    </div>
+    <div v-for="{ step, entry } in visibleSteps" :key="step.id" class="group">
+      <div class="row">
+        <span :title="step.task_id">{{ entry?.display_name || step.entry_id }} · {{ step.task_id }}</span>
+        <small>{{ t('step.' + (step.state === 'missing' ? 'task_missing' : step.state)) }}</small>
+        <Button v-if="step.state === 'confirm' && entry" size="sm" variant="secondary"
+          :disabled="!!confirming || !entry.ready || entry.busy" @click="resume(step)">
+          {{ t('step.resume') }}
+        </Button>
+      </div>
+      <div v-if="step.run_id" class="row">
+        <code>{{ step.run_id }}</code>
+        <Button size="sm" variant="ghost" @click="inspect(step.run_id)">{{ t('step.check_result') }}</Button>
+      </div>
     </div>
     <small v-if="stepsError || submitError" class="fault">{{ submitError || t('step.load_steps_error') }}</small>
   </section>
@@ -46,8 +50,8 @@ import { computed, shallowRef, ref, watch } from 'vue'
 import Button from '@/shared/ui/components/Button.vue'
 import { apiRequest } from '@/shared/api/http-client'
 import { useI18n } from 'vue-i18n'
-import type { WorkflowAppRuntime } from '../types'
-import { getWorkflowRuntimeStatus, type RuntimeAdmission, type EntryAdmission } from '../services/workflow-runtime.service'
+import type { WorkflowAppRuntime, WorkflowRun } from '../types'
+import { getWorkflowRun, getWorkflowRuntimeStatus, type RuntimeAdmission, type EntryAdmission } from '../services/workflow-runtime.service'
 import { admissionMessages } from './admission-messages'
 
 const { t, te } = useI18n({ useScope: 'local', messages: admissionMessages })
@@ -77,7 +81,20 @@ async function resume(step: Step) {
     confirming.value = ''
   }
 }
-const emit = defineEmits<{ 'refresh-intervals': [scheduled: boolean] }>()
+const visibleSteps = computed(() => steps.value.map(step => ({
+  step, entry: status.value?.entries.find(e => e.kind === 'task' && e.entry_id === step.entry_id),
+})))
+async function inspect(id: string) {
+  const runtimeId = props.runtime.workflow_runtime_id
+  submitError.value = ''
+  try {
+    const run = await getWorkflowRun(id)
+    if (runtimeId === props.runtime.workflow_runtime_id && run.workflow_runtime_id === runtimeId) emit('inspect-run', run)
+  } catch (error) {
+    if (runtimeId === props.runtime.workflow_runtime_id) submitError.value = error instanceof Error ? error.message : t('step.check_result')
+  }
+}
+const emit = defineEmits<{ 'inspect-run': [run: WorkflowRun]; 'refresh-intervals': [scheduled: boolean] }>()
 const expanded = new Set<string>()
 let refreshAfter = 0
 
@@ -146,6 +163,7 @@ watch([() => props.runtime.project_id, () => props.runtime.workflow_runtime_id,
   stepsError.value = false
   const request = new AbortController()
   let timer: number | undefined
+  let checkedSteps = false
   async function refresh() {
     if (request.signal.aborted) return
     if (!document.hidden) {
@@ -153,12 +171,13 @@ watch([() => props.runtime.project_id, () => props.runtime.workflow_runtime_id,
         const result = await getWorkflowRuntimeStatus(project, id, AbortSignal.any([request.signal, AbortSignal.timeout(4500)]))
         if (!request.signal.aborted) status.value = result.workflow_runtime_revision_id === revision
           && result.runtime_generation === generation ? result : null
-        if (!request.signal.aborted && status.value?.entries.some(e => e.kind === 'task') && !confirming.value) {
+        if (!request.signal.aborted && (!checkedSteps || steps.value.length || status.value?.entries.some(e => e.kind === 'task')) && !confirming.value) {
           try {
             const data = await apiRequest<{ steps: Step[] }>(stepsUrl.value, {
               signal: AbortSignal.any([request.signal, AbortSignal.timeout(4500)]),
             })
             if (!request.signal.aborted) {
+              checkedSteps = true
               steps.value = data.steps
               stepsError.value = false
             }

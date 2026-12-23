@@ -110,6 +110,7 @@ export interface WorkflowTriggerSourceCreateInput {
 }
 
 export interface TriggerConfigurationUpdate {
+  match_rule?: WorkflowJsonObject
   entry_id?: string | null
   expected_updated_at: string
   expected_runtime_revision_id: string

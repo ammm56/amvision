@@ -59,7 +59,7 @@ def test_unrelated_production_nodes_are_not_frozen_by_inspection_upgrade():
     """原分类/普通值显示及文件输出不因三态批次要求重发。"""
     registry = NodeCatalogRegistry()
     ids = [
-        "core.io.value-preview",
+        "custom.amvar.ui.value-preview",
         "core.logic.payload-to-value",
         "core.output.json-save-local",
     ]
@@ -74,7 +74,7 @@ def test_unrelated_production_nodes_are_not_frozen_by_inspection_upgrade():
         next(
             item
             for item in registry.get_workflow_node_definitions()
-            if item.node_type_id == "core.io.value-preview"
+            if item.node_type_id == "custom.amvar.ui.value-preview"
         ).version
         == "2.0.0"
     )

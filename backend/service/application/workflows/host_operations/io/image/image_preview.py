@@ -91,7 +91,7 @@ def _image_preview_handler(request: WorkflowNodeExecutionRequest) -> dict[str, o
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.io.image-preview",
+        node_type_id="custom.amvar.ui.image-preview",
         display_name="Image Preview",
         category="core.ui.preview",
         description="把图片引用转换成可直接进入 HTTP 响应的预览 body。",

@@ -24,10 +24,10 @@ describe('Value Display contracts', () => {
     expect(formatDisplayField({ ...field, format: 'integer', value: 9007199254740992 })).toBe('—')
   })
   it('rejects old overlay configuration instead of silently hiding fields', () => {
-    expect(readWorkflowAppModeConfig({ app_mode: { format_id: 'amvision.workflow-app-mode.v1', displays: [{
+    expect(readWorkflowAppModeConfig({ app_mode: { format_id: 'amvision.workflow-app-mode.v2', displays: [{
       node_id: 'image', output_port: 'body', title: '', size: 'medium', overlay: { node_id: 'values' },
     }] } })).toBeNull()
-    const config = { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [{
+    const config = { format_id: 'amvision.workflow-app-mode.v2' as const, title: '', displays: [{
       node_id: 'image', output_port: 'body', title: '', size: 'medium' as const,
     }] }
     expect(readWorkflowAppModeConfig(writeWorkflowAppModeConfig({}, config))).toEqual(config)

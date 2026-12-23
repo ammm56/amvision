@@ -117,7 +117,7 @@ def documents():
         )
     ]
     application["metadata"]["app_mode"] = dict(
-        format_id="amvision.workflow-app-mode.v1",
+        format_id="amvision.workflow-app-mode.v2",
         title="S1 / S2 圆弧测量",
         displays=[
             dict(

@@ -302,7 +302,7 @@ def build_result_nodes(
     field("count_field", count, "count", report)
     field("items_field", items, "items", report)
     preview = put(
-        "preview", "core.io.value-preview", title="最终返回 JSON", display_mode="json"
+        "preview", "custom.amvar.ui.value-preview", title="最终返回 JSON", display_mode="json"
     )
     link(report, "value", preview, "value")
     return nodes, edges

@@ -137,7 +137,7 @@ def _build_platform_training_request(
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-training.submit",
+        node_type_id="custom.amvar.system.model-training.submit",
         display_name="Submit Training",
         category="core.model.lifecycle",
         description="按统一 task_type 和 model_type 提交训练任务。",

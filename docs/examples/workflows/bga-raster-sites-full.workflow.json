@@ -205,7 +205,7 @@
       },
       {
         "node_id": "offset-result",
-        "node_type_id": "core.io.value-preview",
+        "node_type_id": "custom.amvar.ui.value-preview",
         "parameters": {
           "title": "有无、高度与偏移",
           "display_mode": "table",
@@ -259,7 +259,7 @@
       },
       {
         "node_id": "volume-result",
-        "node_type_id": "core.io.value-preview",
+        "node_type_id": "custom.amvar.ui.value-preview",
         "parameters": {
           "title": "表面积分体积（估计）",
           "display_mode": "table",
@@ -327,7 +327,7 @@
       },
       {
         "node_id": "surface-result",
-        "node_type_id": "core.io.value-preview",
+        "node_type_id": "custom.amvar.ui.value-preview",
         "parameters": {
           "title": "裸板最小区域平面度"
         },
@@ -361,7 +361,7 @@
       },
       {
         "node_id": "terminals-result",
-        "node_type_id": "core.io.value-preview",
+        "node_type_id": "custom.amvar.ui.value-preview",
         "parameters": {
           "title": "球端共面度与间隙"
         },
@@ -440,7 +440,7 @@
       },
       {
         "node_id": "profiles-result",
-        "node_type_id": "core.io.value-preview",
+        "node_type_id": "custom.amvar.ui.value-preview",
         "parameters": {
           "title": "裸板有限带截面"
         },
@@ -837,7 +837,7 @@
     "metadata": {
       "project_id": "project-1",
       "app_mode": {
-        "format_id": "amvision.workflow-app-mode.v1",
+        "format_id": "amvision.workflow-app-mode.v2",
         "title": "固定装夹锡球 · 整板测量",
         "displays": [
           {

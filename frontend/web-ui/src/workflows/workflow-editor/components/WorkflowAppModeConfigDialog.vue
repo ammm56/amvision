@@ -91,7 +91,7 @@ import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import WorkflowAppModeLayout from './WorkflowAppModeLayout.vue'
-import { GRID_FORMAT, WORKFLOW_APP_MODE_FORMAT, needsGrid, panelWidths, panelSizes } from '../app-mode/workflow-app-mode'
+import { WORKFLOW_APP_MODE_FORMAT, panelWidths, panelSizes } from '../app-mode/workflow-app-mode'
 import { presentationMessages } from '../app-mode/presentation-messages'
 import type {
   WorkflowAppModeConfig,
@@ -183,7 +183,7 @@ function identity(display: Pick<WorkflowAppModeDisplayCandidate, 'node_id' | 'ou
 function apply(): void {
   if (!canApply.value) return
   emit('apply', {
-    format_id: selectedDisplays.value.some(needsGrid) ? GRID_FORMAT : WORKFLOW_APP_MODE_FORMAT,
+    format_id: WORKFLOW_APP_MODE_FORMAT,
     title: title.value.trim(),
     displays: selectedDisplays.value.map((row) => ({
       node_id: row.node_id,

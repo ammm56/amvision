@@ -459,6 +459,20 @@ class PlcRegisterTriggerAdapter:
         _record_trigger_result(state, result)
 
 
+def validate_plc_trigger(request, device_routes):
+    """创建、编辑、启用和应用包预检共用同一套静态校验，不连接 PLC。"""
+    if request.submit_mode != "async":
+        raise InvalidRequestError("PLC 寄存器只支持异步提交")
+    if "read_node_id" not in request.transport_config:
+        _parse_trigger_config(request)
+        return
+    node_id = _read_required_text(request.transport_config["read_node_id"], "read_node_id")
+    binding = (device_routes or {}).get(node_id)
+    if not binding or binding[0].driver != "modbus-tcp" or binding[0].action != "read":
+        raise InvalidRequestError("请先完成项目设备映射并选择本版本的 PLC 读取节点")
+    parse_point_trigger(request, binding[1], binding[2])
+
+
 def parse_point_trigger(source, connection, point):
     """从发布图已授权的点位推导连接与逻辑地址，入口仅选择值解释及触发条件。"""
     data = dict(source.transport_config)

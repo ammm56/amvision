@@ -82,7 +82,7 @@ def _task_wait_handler(request: WorkflowNodeExecutionRequest) -> dict[str, objec
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.task.wait",
+        node_type_id="custom.amvar.system.task.wait",
         display_name="Wait Task Terminal State",
         category="core.task.observation",
         description="轮询指定任务，直到进入 succeeded、failed 或 cancelled 终态。",

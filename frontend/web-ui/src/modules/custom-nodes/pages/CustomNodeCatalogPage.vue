@@ -151,7 +151,6 @@
 </template>
 
 <script setup lang='ts'>
-import { isLegacyOperation } from '../../../workflows/workflow-editor/node-roles'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
@@ -309,7 +308,7 @@ async function refresh(): Promise<void> {
 }
 
 
-const allNodes = computed(() => (catalog.value?.node_definitions ?? []).filter(node => !isLegacyOperation(node.node_type_id)))
+const allNodes = computed(() => catalog.value?.node_definitions ?? [])
 const runtimeKindOptions = computed(() => {
   const runtimeKinds = Array.from(new Set(allNodes.value.map((node) => node.runtime_kind).filter(Boolean))).sort((left, right) =>
     left.localeCompare(right),

@@ -5,7 +5,7 @@ import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import WorkflowAppModeConfigDialog from '@/workflows/workflow-editor/components/WorkflowAppModeConfigDialog.vue'
 
 const candidate = { node_id: 'preview', output_port: 'body', title: 'Node', size: 'medium' as const, node_title: 'Preview', output_title: 'Body' }
-const config = { format_id: 'amvision.workflow-app-mode.v1' as const, title: 'Page', displays: [candidate] }
+const config = { format_id: 'amvision.workflow-app-mode.v2' as const, title: 'Page', displays: [candidate] }
 beforeEach(() => setI18nLocale('zh-CN'))
 function mountDialog(candidates = [candidate]) {
   return mount(WorkflowAppModeConfigDialog, { attachTo: document.body, global: { plugins: [i18n] }, props: { applicationTitle: 'App', config, candidates } })

@@ -1,54 +1,42 @@
 """工程模板实际执行：定位、PIN、物理量、规则、显示共用现有执行器。"""
 
-from types import SimpleNamespace
+from functools import cache
+from pathlib import Path
 
 import pytest
 
 from backend.nodes import ExecutionImageRegistry
-from backend.nodes.core_nodes import get_core_node_specs
+from backend.nodes.local_node_pack_loader import LocalNodePackLoader
+from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.nodes.runtime_support import register_image_matrix
-from backend.service.application.workflows.graph_executor import (
-    WorkflowGraphExecutor,
-    WorkflowNodeRuntimeRegistry,
-)
 from backend.service.application.workflows.documents.measurement_resources import (
     PreparedMeasurementResources,
     collect_measurement_references,
 )
+from backend.service.application.workflows.graph_executor import WorkflowGraphExecutor
+from backend.service.application.workflows.runtime_registry_loader import (
+    WorkflowNodeRuntimeRegistryLoader,
+)
 from scripts.connector_assets.workflow import build_example
 from tests.test_connector_nodes import ASSETS, request, source
-from tests.test_measurement_resources import service as service
+from tests.test_measurement_resources import service as service  # noqa: PLC0414
 
 
+@cache
 def build_registry():
-    """注册仓库真实节点定义与处理器；不替换图像、测量或显示计算。"""
-    from custom_nodes.opencv_nodes.workflow.catalog_builder import (
-        build_custom_node_catalog_document as cv_catalog,
+    """按真实 SDK 注册生产处理器，确保矩阵、执行控制和标定资源经宿主传递。"""
+    loader = LocalNodePackLoader(Path(__file__).resolve().parents[1] / "custom_nodes")
+    loader.refresh()
+    registry = WorkflowNodeRuntimeRegistryLoader(
+        node_pack_loader=loader,
+        node_catalog_registry=NodeCatalogRegistry(node_pack_loader=loader),
+        required_node_type_ids={
+            node.node_type_id for node in loader.get_workflow_node_definitions()
+            if node.node_pack_id in {"opencv.nodes", "connector.nodes", "amvar.ui-nodes"}
+        },
     )
-    from custom_nodes.connector_nodes.workflow.catalog_builder import (
-        build_custom_node_catalog_document as connector_catalog,
-    )
-    from custom_nodes.opencv_nodes.backend.entry import register as register_cv
-    from custom_nodes.connector_nodes.backend.entry import (
-        register as register_connector,
-    )
-
-    registry = WorkflowNodeRuntimeRegistry()
-    for spec in get_core_node_specs():
-        spec.register_handler(registry)
-    definitions = {
-        n.node_type_id: n
-        for catalog in (cv_catalog(), connector_catalog())
-        for n in catalog.node_definitions
-    }
-    context = SimpleNamespace(
-        register_python_callable=lambda identifier, handler: (
-            registry.register_python_callable(definitions[identifier], handler)
-        )
-    )
-    register_cv(context)
-    register_connector(context)
-    return registry
+    registry.refresh()
+    return registry.get_runtime_registry()
 
 
 @pytest.mark.parametrize("family", ["single10_front", "dual08_top"])
@@ -85,7 +73,7 @@ def test_complete_example_without_stale_image_or_implicit_disk_outputs(
     graph, app, _ = build_example(service, ASSETS, project_id="example", family=family)
     # 写入完整公开契约，浏览器不能依赖 Python 校验时才补入的默认字段。
     config = app.metadata["app_mode"]
-    assert config["format_id"] == "amvision.workflow-app-mode.v1"
+    assert config["format_id"] == "amvision.workflow-app-mode.v2"
     assert config["title"] == ""
     assert config["displays"] == [
         {"node_id": "image", "output_port": "body", "title": family, "size": "large"}
@@ -113,7 +101,9 @@ def test_complete_example_without_stale_image_or_implicit_disk_outputs(
         ]
         assert result.outputs["image"], "本次结果图必须可显示"
         # 同时验证真实判定字段能够进入显示节点，避免业务结果正确但界面为空。
-        from backend.service.application.workflows.host_operations.io.preview.value_display import _handler as display
+        from backend.service.application.workflows.host_operations.io.preview.value_display import (
+            _handler as display,
+        )
         display_node = next(node for node in graph.nodes if node.node_id == "display")
         fields = display(request(images, parameters=display_node.parameters,
             inputs={"value": result.outputs["result"]}))["body"]["fields"]
@@ -169,8 +159,9 @@ def test_numeric_table_merge_rejects_duplicate_items_and_wrong_observation():
 def test_upgrade_example_preserves_layout_references_and_limits(service, family):
     """升级是幂等的最小配置修改，不覆盖用户命名、诊断参数和公差。"""
     from copy import deepcopy
-    from scripts.connector_assets.upgrade_recipe import upgrade_example_recipe
+
     from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
+    from scripts.connector_assets.upgrade_recipe import upgrade_example_recipe
 
     canonical, _, _ = build_example(service, ASSETS, project_id="example", family=family)
     old = canonical.model_dump(mode="json")

@@ -8,7 +8,7 @@ from backend.service.application.errors import InvalidRequestError
 
 @lru_cache(maxsize=1)
 def operations():
-    """旧图和独立包共用一套处理器，迁移不复制运行逻辑。"""
+    """按受控操作登记宿主处理器，仅由独立节点包绑定。"""
     from .host_operations import operation_specs
 
     return {

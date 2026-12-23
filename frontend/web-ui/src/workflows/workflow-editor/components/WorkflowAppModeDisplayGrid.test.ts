@@ -79,7 +79,7 @@ describe('WorkflowAppModeDisplayGrid', () => {
 
   it('界面恢复只同步最后有效读数，拒绝旧帧、非法值和停用后的提交', async () => {
     const props = {
-      config: { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [{ node_id: 'value', output_port: 'body', title: '读数', size: 'small' as const }] },
+      config: { format_id: 'amvision.workflow-app-mode.v2' as const, title: '', displays: [{ node_id: 'value', output_port: 'body', title: '读数', size: 'small' as const }] },
       displays: {}, nodeTitles: {}, hasRun: true, enabledEntries: new Set(['input']),
       widgets: { value: { kind: 'number', interactive: true, entryId: 'input', parameters: { minimum: 0 } } },
     }
@@ -111,7 +111,7 @@ describe('WorkflowAppModeDisplayGrid', () => {
 
   it('曲线仅记录同一面板的读数，独立入口互不清空，同入口无结果时清空', async () => {
     const props = {
-      config: { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [{ node_id: 'value', output_port: 'body', title: '读数', size: 'small' as const }] },
+      config: { format_id: 'amvision.workflow-app-mode.v2' as const, title: '', displays: [{ node_id: 'value', output_port: 'body', title: '读数', size: 'small' as const }] },
       displays: {}, nodeTitles: {}, hasRun: true,
       widgets: { value: { kind: 'trend', interactive: false, parameters: { unit: 'px' } } },
     }
@@ -135,7 +135,7 @@ describe('WorkflowAppModeDisplayGrid', () => {
     imageDisplay.image!.presentation = { type: 'value-display', fields: [{ label: '总产量', value: 24, format: 'integer' }] }
     values.payload = { type: 'value-display', fields: [{ label: 'Other', value: 999 }] }
     const props = {
-      config: { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [{ node_id: 'image', output_port: 'body', title: 'Image', size: 'medium' as const }] },
+      config: { format_id: 'amvision.workflow-app-mode.v2' as const, title: '', displays: [{ node_id: 'image', output_port: 'body', title: 'Image', size: 'medium' as const }] },
       displays: { '["image","body"]': imageDisplay, '["value","body"]': values }, nodeTitles: {}, hasRun: true,
     }
     const wrapper = mount(WorkflowAppModeDisplayGrid, { props, global: { plugins: [i18n] } })
@@ -154,7 +154,7 @@ describe('WorkflowAppModeDisplayGrid', () => {
     const wrapper = mount(WorkflowAppModeDisplayGrid, {
       props: {
         config: {
-          format_id: 'amvision.workflow-app-mode.v1',
+          format_id: 'amvision.workflow-app-mode.v2',
           title: '',
           displays: [
             { node_id: 'image', output_port: 'body', title: 'Image', size: 'medium' },

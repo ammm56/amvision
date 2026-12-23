@@ -168,7 +168,7 @@ def test_runtime_preview_snapshot_exposes_published_app_mode_and_contract(
                     "metadata": {
                         **application.metadata,
                         "app_mode": {
-                            "format_id": "amvision.workflow-app-mode.v1",
+                            "format_id": "amvision.workflow-app-mode.v2",
                             "title": "Barcode station",
                             "displays": [
                                 {
@@ -210,7 +210,7 @@ def test_runtime_preview_snapshot_exposes_published_app_mode_and_contract(
             assert snapshot["contract"]["application_id"] == application.application_id
             assert snapshot["contract"]["inputs"][0]["binding_id"] == "request_image_base64"
             assert snapshot["app_mode"] == {
-                "format_id": "amvision.workflow-app-mode.v1",
+                "format_id": "amvision.workflow-app-mode.v2",
                 "title": "Barcode station",
                 "displays": [
                     {

@@ -16,7 +16,7 @@ function snapshot(overrides: Partial<RuntimePreviewSnapshot> = {}): RuntimePrevi
     workflow_runtime_id: 'workflow-runtime-1',
     project_id: 'project-1',
     application_id: 'workflow-app-1',
-    app_mode: { format_id: 'amvision.workflow-app-mode.v1', title: '', displays: [] },
+    app_mode: { format_id: 'amvision.workflow-app-mode.v2', title: '', displays: [] },
     ...overrides,
   } as RuntimePreviewSnapshot
 }

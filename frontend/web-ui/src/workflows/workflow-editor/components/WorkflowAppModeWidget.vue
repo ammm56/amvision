@@ -22,7 +22,7 @@
       </svg>
     </template>
     <span v-else>{{ t('workflowEditor.appMode.waitingOutput') }}</span>
-    <small v-if="widget.interactive && disabled">{{ pt('disabledAction') }}</small>
+    <small v-if="widget.interactive && disabled">{{ disabledReason || pt('disabledAction') }}</small>
     <small v-else-if="numeric && minimum > maximum" role="alert">{{ pt('badRange') }}</small>
     <small v-else-if="numeric && String(input) && !valid" role="alert">{{ minimum }} ≤ {{ title }} ≤ {{ maximum }}</small>
     <small v-else-if="sent && !edited" role="status">{{ pt('sent') }}</small>
@@ -43,6 +43,7 @@ import { presentationMessages } from '../app-mode/presentation-messages'
 const props = defineProps<{
   widget: RuntimeWidget; title: string; display: PreviewNodeDisplay | null
   currentRun?: string
+  disabledReason?: string
   disabled: boolean; busy: boolean; sent: boolean
 }>()
 const emit = defineEmits<{ send: [value: string | boolean | number] }>()
@@ -86,6 +87,7 @@ async function sendValue(value: string | number | boolean) {
     throw new Error(pt('disabledAction'))
   }
 }
+let sampledRun = ''
 const samples = ref<number[]>([])
 const updated = ref('')
 watch([() => props.display, () => props.currentRun], ([display, currentRun]) => {
@@ -94,12 +96,16 @@ watch([() => props.display, () => props.currentRun], ([display, currentRun]) => 
   const value = display?.payload.value
   if (display?.workflowRunId !== currentRun || display.stale
     || (typeof value !== 'boolean' && typeof value !== 'number' && typeof value !== 'string')) {
+    samples.value = []
+    sampledRun = ''
     latest.value = undefined
     updated.value = ''
     return
   }
   latest.value = value
   if (props.widget.interactive) return
+  if (currentRun === sampledRun) return
+  sampledRun = currentRun
   updated.value = new Date().toLocaleTimeString()
   if (props.widget.kind === 'trend' && typeof value === 'number') {
     samples.value = [...samples.value.slice(-59), value]

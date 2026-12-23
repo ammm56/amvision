@@ -5480,7 +5480,7 @@
         }
       },
       "app_mode": {
-        "format_id": "amvision.workflow-app-mode.v1",
+        "format_id": "amvision.workflow-app-mode.v2",
         "title": "J3 胶条 TIFF 工程候选 · 标定待确认 · 独立选位",
         "displays": [
           {

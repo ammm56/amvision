@@ -27,7 +27,7 @@
     },
     {
       "node_id": "image_preview",
-      "node_type_id": "core.io.image-preview",
+      "node_type_id": "custom.amvar.ui.image-preview",
       "parameters": {
         "title": "Detected Barcode Image"
       }
@@ -66,7 +66,7 @@
     },
     {
       "node_id": "table_preview",
-      "node_type_id": "core.io.table-preview",
+      "node_type_id": "custom.amvar.ui.table-preview",
       "parameters": {
         "title": "Barcode Results",
         "columns": [

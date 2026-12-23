@@ -36,8 +36,8 @@ FlowApplication 是可变保存文档；生产发布使用不可变 WorkflowAppV
 
 当前 workflow 中直接复用后端服务能力的节点分成两组：
 
-- 任务节点：例如 core.service.model-training.submit、core.service.model-conversion.submit、core.service.model-evaluation.submit、core.service.dataset-export.submit、core.service.model-inference.submit。这组节点直接调用现有应用服务并提交后台任务，训练、转换、评估、导出和异步推理仍由独立 worker 与 queue backend 执行。
-- deployment 资源与控制节点：core.service.model-deployment.create 负责创建 DeploymentInstance 资源；core.service.model-deployment.start、warmup、status、health、stop、reset 负责控制或观察已有 deployment 运行态。这组节点控制的是 backend-service 已装配的 deployment control plane，在编辑态内存快照或 app-runtime 固定 snapshot 内执行，不会临时发布另一套 deployment 服务。
+- 任务节点：例如 custom.amvar.system.model-training.submit、custom.amvar.system.model-conversion.submit、custom.amvar.system.model-evaluation.submit、custom.amvar.system.dataset-export.submit、custom.amvar.system.model-inference.submit。这组节点直接调用现有应用服务并提交后台任务，训练、转换、评估、导出和异步推理仍由独立 worker 与 queue backend 执行。
+- deployment 资源与控制节点：custom.amvar.system.model-deployment.create 负责创建 DeploymentInstance 资源；custom.amvar.system.model-deployment.start、warmup、status、health、stop、reset 负责控制或观察已有 deployment 运行态。这组节点控制的是 backend-service 已装配的 deployment control plane，在编辑态内存快照或 app-runtime 固定 snapshot 内执行，不会临时发布另一套 deployment 服务。
 
 ## 接口入口
 

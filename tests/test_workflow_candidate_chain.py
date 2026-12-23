@@ -28,19 +28,19 @@ def chain(start):
             node_type_id="core.event.invoke",
             parameters={"target_node_id": "first"},
         ),
-        Node(node_id="first", node_type_id="core.service.model-training.submit"),
+        Node(node_id="first", node_type_id="custom.amvar.system.model-training.submit"),
         Node(
             node_id="trained",
             node_type_id="core.event.task",
             parameters={"task_node_id": start, "target_node_id": "second"},
         ),
-        Node(node_id="second", node_type_id="core.service.model-evaluation.submit"),
+        Node(node_id="second", node_type_id="custom.amvar.system.model-evaluation.submit"),
         Node(
             node_id="evaluated",
             node_type_id="core.event.task",
             parameters={"task_node_id": "second", "target_node_id": "third"},
         ),
-        Node(node_id="third", node_type_id="core.service.model-conversion.submit"),
+        Node(node_id="third", node_type_id="custom.amvar.system.model-conversion.submit"),
     )
     return graph.model_copy(
         update={"nodes": nodes, "edges": (), "template_outputs": ()}
@@ -137,7 +137,7 @@ def test_application_call_admission():
     )
     node = Node(
         node_id="invoke",
-        node_type_id="core.service.workflow.invoke",
+        node_type_id="custom.amvar.system.workflow.invoke",
         parameters={"runtime_id": "target"},
     )
     session.template = SimpleNamespace(nodes=[node])

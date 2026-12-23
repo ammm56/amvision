@@ -7,7 +7,7 @@ import pytest
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphInput
 from backend.nodes import runtime_support as images
-from backend.nodes.core_nodes.io.image import image_preview
+from backend.service.application.workflows.host_operations.io.image import image_preview
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.execution.contracts import (
     WorkflowNodeExecutionRequest,

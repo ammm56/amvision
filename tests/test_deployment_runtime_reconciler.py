@@ -873,7 +873,7 @@ def test_recovery_without_gpu_stops_only_cuda_channels(tmp_path, monkeypatch, ba
     for kind, identity, blocked in (
         ("core.model.detection", "gpu", True),
         ("core.model.detection", "cpu", False),
-        ("core.service.model-deployment.health", "gpu", False),
+        ("custom.amvar.system.model-deployment.health", "gpu", False),
     ):
         storage.write_json(runtime.template_snapshot_object_key, {"nodes": [
             {"node_type_id": kind, "parameters": {"deployment_instance_id": identity}}

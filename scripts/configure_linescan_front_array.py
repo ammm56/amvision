@@ -69,7 +69,7 @@ def build(application, template):
         """每阶段的图片预览。"""
         node(
             name,
-            "core.io.image-preview",
+            "custom.amvar.ui.image-preview",
             title=title,
             response_transport_mode="inline-base64",
         )

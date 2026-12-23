@@ -18,7 +18,7 @@
       },
       {
         "node_id": "start",
-        "node_type_id": "core.service.model-deployment.start",
+        "node_type_id": "custom.amvar.system.model-deployment.start",
         "parameters": {
           "runtime_mode": "sync",
           "task_type": "detection"
@@ -29,7 +29,7 @@
       },
       {
         "node_id": "warmup",
-        "node_type_id": "core.service.model-deployment.warmup",
+        "node_type_id": "custom.amvar.system.model-deployment.warmup",
         "parameters": {
           "runtime_mode": "sync",
           "task_type": "detection"
@@ -53,7 +53,7 @@
       },
       {
         "node_id": "health",
-        "node_type_id": "core.service.model-deployment.health",
+        "node_type_id": "custom.amvar.system.model-deployment.health",
         "parameters": {
           "runtime_mode": "sync",
           "task_type": "detection"

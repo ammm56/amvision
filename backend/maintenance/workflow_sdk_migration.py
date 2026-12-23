@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator, ValidationError
 # 已核对各执行器都按 parameters.get 读取这些字段，显式 null 与缺省语义相同。
 _OPTIONAL_CORE_FIELDS = {
     "core.io.image-load-local": ("local_path",),
-    "core.io.value-preview": ("path",),
+    "custom.amvar.ui.value-preview": ("path",),
     "core.logic.value-to-image-refs": ("path",),
     "core.logic.value-to-image-ref": ("path",),
     "core.logic.value-to-circles": ("path",),
@@ -119,10 +119,10 @@ def validate_static_parameters(template, definitions) -> None:
                 "required": [name for name in schema["required"] if name not in bound],
             }
         if node.node_id in requests and node.node_type_id.startswith(
-            ("core.service.", "core.model.")
+            ("custom.amvar.system.", "core.model.")
         ):
             schema = {**schema, "required": []}
-            if node.node_type_id == "core.service.model-deployment.create":
+            if node.node_type_id == "custom.amvar.system.model-deployment.create":
                 # model_version_id 与 model_build_id 可以在请求中二选一。
                 schema.pop("anyOf", None)
         try:

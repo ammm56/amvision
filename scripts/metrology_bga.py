@@ -198,7 +198,7 @@ def build_documents(*, settings=None, volume=False, full=False):
         )
         if key == "offset":
             options["path"] = "rows"
-        node(out, "core.io.value-preview", title, 2070, y, options)
+        node(out, "custom.amvar.ui.value-preview", title, 2070, y, options)
         group(key + "-group", title, [key, out], 1660, y, 760)
         edge(key, "summary", out, "value")
         outputs.append(
@@ -254,7 +254,7 @@ def build_documents(*, settings=None, volume=False, full=False):
             node(key, "custom.metrology3d." + kind, title, x, y, {"settings": p[key]})
             edge(source, port, key, "sites")
             out = key + "-result"
-            node(out, "core.io.value-preview", title, x + 410, y, dict(title=title))
+            node(out, "custom.amvar.ui.value-preview", title, x + 410, y, dict(title=title))
             edge(key, "summary", out, "value")
             group(key + "-group", title, [key, out], x, y, 760)
             outputs.append(
@@ -328,7 +328,7 @@ def build_documents(*, settings=None, volume=False, full=False):
         metadata=dict(
             project_id="project-1",
             app_mode=dict(
-                format_id="amvision.workflow-app-mode.v1",
+                format_id="amvision.workflow-app-mode.v2",
                 title=graph.display_name,
                 displays=displays,
             ),

@@ -1,4 +1,4 @@
-"""固定宿主操作签名。新节点从安装包发现，历史发布按原始标识解析。"""
+"""固定宿主操作签名。仅由受管节点包显式绑定。"""
 
 from functools import lru_cache
 from importlib import import_module

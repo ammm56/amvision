@@ -501,7 +501,7 @@ A13 按实际候选维护源码/依赖/配置/配方/发行物和验证对应关
 
 已只读核对 `20260922/full-windows-x64-cpu` 发布目录及仓库现存的 8 份发布模板。没有发现 Check Limits、Result Record、Process Decision、OK/NG Decision、Batch Result Summary 或 PLC result signals；因此不能笼统声称这些测量判定节点已经用于摆盘机。发布目录不是现场当前运行状态的证明，20261013 导出目录只有模型部署包，不能从模型更新推断 Workflow 更新。
 
-这些模板实际使用 `core.io.value-preview`、`core.logic.payload-to-value`、`core.output.json-save-local` 等共享节点。本轮 Value Preview 增加三态表格识别，节点实现版本明确为 `2.0.0`；普通值/布尔/分类显示行为不变，不因这一增量能力强制无关生产图停用。后两节点和 JSONL 实现未改。原图、原数据、发布目录和业务服务均不修改。
+这些模板实际使用 `custom.amvar.ui.value-preview`、`core.logic.payload-to-value`、`core.output.json-save-local` 等共享节点。本轮 Value Preview 增加三态表格识别，节点实现版本明确为 `2.0.0`；普通值/布尔/分类显示行为不变，不因这一增量能力强制无关生产图停用。后两节点和 JSONL 实现未改。原图、原数据、发布目录和业务服务均不修改。
 
 `amvision.limit-check.v1` 与未投产 `amvision.result-record.v1` 按最新三态设计收口；历史设计中的 v2 文字不是执行授权。旧开发结果不猜测迁移、不保留 ok_ng/ok 双别名。具体类型若经后续现场依赖核对证明已投产，则按生产例外显式升版，不能静默改义。
 

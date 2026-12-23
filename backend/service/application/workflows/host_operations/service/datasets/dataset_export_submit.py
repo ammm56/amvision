@@ -50,7 +50,7 @@ def _dataset_export_submit_handler(request: WorkflowNodeExecutionRequest) -> dic
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.dataset-export.submit",
+        node_type_id="custom.amvar.system.dataset-export.submit",
         display_name="Submit Dataset Export",
         category="core.dataset.export",
         description="按现有 DatasetExport API 的公开参数直接提交一个导出任务。",

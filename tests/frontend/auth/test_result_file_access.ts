@@ -10,8 +10,8 @@ describe('结果文件授权失败', () => {
     vi.mocked(readProjectObjectContentBlob).mockRejectedValue(new ApiError(403, { message: 'forbidden' }))
     const displays = useWorkflowPreviewDisplays()
     await displays.refreshDisplayOutputs({ project_id: 'project-1', readonly: true }, [
-      { nodeId: 'image', nodeTypeId: 'core.io.image-preview', outputName: 'body', payload: { type: 'image-preview', image: { transport_kind: 'storage-ref', object_key: 'projects/project-1/results/result.png' } } },
-      { nodeId: 'value', nodeTypeId: 'core.io.value-preview', outputName: 'body', payload: { type: 'value-preview', value: { count: 24 } } },
+      { nodeId: 'image', nodeTypeId: 'custom.amvar.ui.image-preview', outputName: 'body', payload: { type: 'image-preview', image: { transport_kind: 'storage-ref', object_key: 'projects/project-1/results/result.png' } } },
+      { nodeId: 'value', nodeTypeId: 'custom.amvar.ui.value-preview', outputName: 'body', payload: { type: 'value-preview', value: { count: 24 } } },
     ])
     expect(displays.previewNodeDisplays.value.image?.image?.statusText).toBe('缺少查看项目文件权限')
     expect(displays.previewNodeDisplays.value.value?.formattedValue).toContain('24')

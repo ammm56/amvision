@@ -136,7 +136,7 @@ def _build_platform_validation_request(
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-validation-session.create",
+        node_type_id="custom.amvar.system.model-validation-session.create",
         display_name="Create Validation Session",
         category="core.model.lifecycle",
         description="按统一 task_type 和 model_type 创建人工验证会话。",

@@ -46,7 +46,7 @@ def _capture(
         node_id="preview",
         definition=SimpleNamespace(
             capability_tags=("ui.preview",),
-            node_type_id="core.io.value-preview",
+            node_type_id="custom.amvar.ui.value-preview",
             output_ports=(SimpleNamespace(name="body"),),
         ),
         outputs={"body": {"type": "value-preview", "value": value}},

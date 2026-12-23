@@ -8,13 +8,13 @@ import { i18n } from '@/platform/i18n'
 import type { RuntimePreviewSnapshot } from '../preview/useRuntimePreview'
 import WorkflowRuntimeAppModePage from './WorkflowRuntimeAppModePage.vue'
 
-const mocks = vi.hoisted(() => ({ preview: vi.fn(), send: vi.fn(), invoke: vi.fn(), load: vi.fn(), route: { params: { workflowRuntimeId: 'runtime' } }, build: vi.fn() }))
+const mocks = vi.hoisted(() => ({ admission: vi.fn(), preview: vi.fn(), send: vi.fn(), invoke: vi.fn(), load: vi.fn(), route: { params: { workflowRuntimeId: 'runtime' } }, build: vi.fn() }))
 vi.mock('vue-router', () => ({
   useRoute: () => mocks.route,
   useRouter: () => ({ push: vi.fn() }),
 }))
 vi.mock('../preview/useRuntimePreview', () => ({ useRuntimePreview: mocks.preview }))
-vi.mock('../services/workflow-runtime.service', () => ({ invokeWorkflowAppRuntime: mocks.invoke, sendWorkflowWidgetEvent: mocks.send }))
+vi.mock('../services/workflow-runtime.service', () => ({ getWorkflowRuntimeStatus: mocks.admission, invokeWorkflowAppRuntime: mocks.invoke, sendWorkflowWidgetEvent: mocks.send }))
 vi.mock('../app-mode/useWorkflowAppModeInputs', async (importOriginal) => {
   const original = await importOriginal<typeof import('../app-mode/useWorkflowAppModeInputs')>()
   return { useWorkflowAppModeInputs: () => {
@@ -34,9 +34,9 @@ function setupPage(canInvoke: boolean, withInput = false) {
     allowed_pages: ['workflow-app-mode'],
   } })
   const snapshot = shallowRef({
-    workflow_runtime_id: 'runtime', workflow_runtime_revision_id: 'revision', runtime_generation: 1, worker_instance_id: 'worker',
+    project_id: 'p', workflow_runtime_id: 'runtime', workflow_runtime_revision_id: 'revision', runtime_generation: 1, worker_instance_id: 'worker',
     workflow_app_version_id: 'version', observed_state: 'running', active: true,
-    app_mode: { format_id: 'amvision.workflow-app-mode.v1', title: '现场显示', displays: [] },
+    app_mode: { format_id: 'amvision.workflow-app-mode.v2', title: '现场显示', displays: [] },
     application: { bindings: [] },
     contract: { inputs: withInput ? [{
       binding_id: 'text', template_port_id: 'text', payload_type_id: 'text.v1',
@@ -61,9 +61,39 @@ function setupPage(canInvoke: boolean, withInput = false) {
 describe('Runtime 应用模式输入和权限布局', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.admission.mockReset().mockResolvedValue({
+      workflow_runtime_revision_id: 'revision', runtime_generation: 1, entries: [
+        { entry_id: 'invoke', kind: 'invoke', ready: true, can_accept: true },
+        { entry_id: 'start', kind: 'sdk', ready: true, can_accept: true },
+      ],
+    })
     mocks.build.mockReset()
     mocks.invoke.mockReset().mockResolvedValue({ state: 'succeeded', error: null })
     mocks.route = reactive({ params: { workflowRuntimeId: 'runtime' } })
+  })
+
+  it('入口暂停、旧代次和状态请求失败都禁止提交，降级入口以自身准入为准', async () => {
+    vi.useFakeTimers()
+    const entry = { entry_id: 'invoke', kind: 'invoke', ready: true, can_accept: true }
+    const current = { workflow_runtime_revision_id: 'revision', runtime_generation: 1, ready: false, entries: [entry] }
+    mocks.admission.mockResolvedValueOnce({ ...current, entries: [{ ...entry, busy: true, can_accept: false, reason: 'device_busy' }] })
+      .mockResolvedValueOnce({ ...current, runtime_generation: 0 }).mockRejectedValueOnce(Error()).mockResolvedValueOnce(current)
+    const { wrapper } = setupPage(true)
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('设备忙')
+      for (let i = 0; i < 3; i++) {
+        await wrapper.get('form').trigger('submit')
+        expect(mocks.invoke).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1500)
+      }
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(mocks.invoke).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
   })
 
   it('发布图绑定第三方操作入口，保留零值，断线、撤权和等待回执期间禁止提交', async () => {
@@ -106,8 +136,11 @@ describe('Runtime 应用模式输入和权限布局', () => {
     let finish!: (value: unknown) => void
     mocks.invoke.mockReturnValue(new Promise((resolve) => { finish = resolve }))
     const { wrapper, snapshot } = setupPage(true)
+    await flushPromises()
     await wrapper.find('form').trigger('submit')
     await flushPromises()
+    mocks.admission.mockResolvedValue({ workflow_runtime_revision_id: 'revision', runtime_generation: 2,
+      entries: [{ entry_id: 'invoke', kind: 'invoke', ready: true, can_accept: true }] })
     snapshot.value = { ...snapshot.value, runtime_generation: 2, worker_instance_id: 'new-worker' }
     finish({ state: 'failed', error: { message: '等待工作进程回复超时' } })
     await flushPromises()
@@ -120,6 +153,7 @@ describe('Runtime 应用模式输入和权限布局', () => {
     let finish!: (value: unknown) => void
     mocks.build.mockReturnValue(new Promise((resolve) => { finish = resolve }))
     const { wrapper, snapshot, session } = setupPage(true)
+    await flushPromises()
     await wrapper.find('form').trigger('submit')
     if (change === 'route') mocks.route.params.workflowRuntimeId = 'other'
     if (change === 'version') snapshot.value = { ...snapshot.value, workflow_app_version_id: 'next-version' }
@@ -138,6 +172,7 @@ describe('Runtime 应用模式输入和权限布局', () => {
     mocks.invoke.mockReturnValueOnce(new Promise((resolve, fail) => { finish = resolve; reject = fail }))
     const { wrapper, snapshot } = setupPage(true, true)
     await wrapper.find('textarea').setValue('old input')
+    await flushPromises()
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     mocks.route.params.workflowRuntimeId = 'other'
@@ -160,6 +195,7 @@ describe('Runtime 应用模式输入和权限布局', () => {
     mocks.invoke.mockReturnValueOnce(new Promise((_resolve, fail) => { reject = fail }))
     const { wrapper, session } = setupPage(true)
     const refresh = vi.spyOn(session, 'refreshPermissions').mockResolvedValue()
+    await flushPromises()
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     wrapper.unmount()
@@ -177,7 +213,8 @@ describe('Runtime 应用模式输入和权限布局', () => {
     expect(wrapper.find('.runtime-app-mode__body').classes().includes('runtime-app-mode__body--without-inputs'))
       .toBe(!withInput)
     if (!withInput) {
-      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+    await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mocks.invoke).toHaveBeenCalledWith('runtime', expect.objectContaining({
         executionMetadata: { workflow_run_record_mode: 'none' },
@@ -211,7 +248,8 @@ describe('Runtime 应用模式输入和权限布局', () => {
       snapshot.value = { ...snapshot.value, ...state } as RuntimePreviewSnapshot
       await flushPromises()
       expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
-      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+    await wrapper.find('form').trigger('submit')
       await flushPromises()
       expect(mocks.invoke).not.toHaveBeenCalled()
     }

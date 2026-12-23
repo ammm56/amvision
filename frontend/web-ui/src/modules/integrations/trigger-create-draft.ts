@@ -2,7 +2,7 @@ import type { WorkflowAppVersionDetail, WorkflowJsonObject } from '@/workflows/w
 import type { InputBindingMappingItem, WorkflowTriggerCapabilities, WorkflowTriggerSource } from './services/trigger-source.service'
 import { supportsTriggerInputPayloadType } from './trigger-input-capabilities'
 
-export const wizardProtocols = ['zeromq-topic', 'local-shared-memory', 'directory-watch', 'directory-poll'] as const
+export const wizardProtocols = ['zeromq-topic', 'local-shared-memory', 'directory-watch', 'directory-poll', 'plc-register'] as const
 export type WizardProtocol = typeof wizardProtocols[number]
 export type MappingMode = 'source' | 'static' | 'skip'
 
@@ -38,6 +38,7 @@ export interface PendingTriggerSave {
     versionLabel?: string
     mappedCount?: number
     outputNames?: string[]
+    matchRule?: WorkflowJsonObject
     transport: WorkflowJsonObject
     timeout: number
     recordMode: 'none' | 'minimal' | 'full'
@@ -87,7 +88,10 @@ export function isDirectoryProtocol(kind: WizardProtocol): boolean {
 
 export function inferInput(kind: WizardProtocol, binding: PublishedBinding): MappingDraft {
   let source = ''
-  if (kind === 'directory-watch' && binding.type === 'value.v1' && binding.id === 'request_json') {
+  if (kind === 'plc-register') {
+    if (binding.id === 'request_trigger_event') source = 'event'
+    else if (binding.type === 'value.v1' && binding.required) source = 'payload'
+  } else if (kind === 'directory-watch' && binding.type === 'value.v1' && binding.id === 'request_json') {
     source = 'payload.directory_event_value'
   } else if (isDirectoryProtocol(kind) && binding.id === 'request_trigger_event') {
     source = 'event'

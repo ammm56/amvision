@@ -165,6 +165,44 @@ def test_no_dispatch_after_attempt_changes_during_admission(source):
     assert c.list_steps("r")[0]["state"] == "attempt_changed"
 
 
+def test_slow_completion_does_not_block_independent_runtime(source):
+    """两个应用同时成功，慢回调解除屏障之前另一个必须先完成，轮询不重复派发。"""
+    from threading import Event, Thread
+
+    c, _, runtime, _, _, calls, service = source
+    c.manager._stopping = Event()
+    c.register(Row(**{**vars(runtime), "workflow_runtime_id": "other"}), "second", "done", "task")
+    slow, fast = tuple(c._watching)
+    started, release, finished = Event(), Event(), Event()
+
+    def invoke(admission):
+        rid = admission.workflow_run.workflow_run_id
+        calls.append(rid)
+        if rid == slow:
+            started.set()
+            assert release.wait(10)
+        else:
+            finished.set()
+        return admission
+
+    c.service = service
+    service.admit_sync_workflow_run = lambda rid, *a, **kw: Row(workflow_run=Row(workflow_run_id=rid, state="succeeded"))
+    service.invoke_admitted_sync_workflow_run = invoke
+    loop = Thread(target=c._loop, daemon=True)
+    loop.start()
+    try:
+        assert started.wait(4)
+        assert finished.wait(2)
+        assert not release.is_set()
+    finally:
+        release.set()
+        c.manager._stopping.set()
+        loop.join(5)
+    assert not loop.is_alive()
+    assert sorted(calls) == sorted([slow, fast])
+    assert not c.list_steps(slow) and not c.list_steps(fast)
+
+
 def test_task_entry_in_worker(tmp_path):
     """实际子进程必须能将完成通知与普通调用分开执行。"""
     from backend.contracts.workflows.workflow_graph import WorkflowGraphNode as Node
@@ -180,7 +218,7 @@ def test_task_entry_in_worker(tmp_path):
         event,
         Node(node_id="var", node_type_id="core.logic.project.get", parameters={"name": "check"}),
         Node(node_id="load", node_type_id="core.event.sdk", parameters={"target_node_id": "job"}),
-        Node(node_id="job", node_type_id="core.service.task.get", parameters={"task_id": "task-a"}),
+        Node(node_id="job", node_type_id="custom.amvar.system.task.get", parameters={"task_id": "task-a"}),
         Node(node_id="done", node_type_id="core.event.task",
              parameters={"task_node_id": "job", "target_node_id": "add"}),
         Node(node_id="add", node_type_id="core.logic.project.increment", parameters={"name": "check"}),

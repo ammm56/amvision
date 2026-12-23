@@ -33,6 +33,7 @@
         :current-run="currentRuns?.get(slot.node_id)"
         :title="title(slot)"
         :display="display(slot)"
+        :disabled-reason="disabledReasons?.get(widgets[slot.node_id]!.entryId ?? '')"
         :disabled="!enabledEntries?.has(widgets[slot.node_id]!.entryId ?? '')"
         :busy="Boolean(pending)"
         :sent="sent === slot.node_id"
@@ -74,6 +75,7 @@ const props = defineProps<{
   widgets?: Record<string, RuntimeWidget>
   currentRuns?: Map<string, string>
   enabledEntries?: Set<string>
+  disabledReasons?: Map<string, string>
   pending?: string
   sent?: string
 }>()

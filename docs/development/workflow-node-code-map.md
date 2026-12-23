@@ -137,7 +137,7 @@ SDK 迁移后的 UVC 路径可按[入口](../../custom_nodes/camera_nodes/backen
 
 [`register_image_matrix`](../../backend/nodes/runtime_support.py)规范化矩阵后交给 `ExecutionImageRegistry`，记录图像属性和内容摘要，返回 `transport_kind=memory` 的 `image-ref.v1`。本次以连续的 `uint8` 灰度和彩色数组验证，登记后原数组与注册表矩阵共享内存。清零源数组后读回内容也变成零。**必须在归还 SDK 缓冲之前完成独立复制，或让转换器直接写入自有数组。** 登记后保持矩阵只读，禁止复用其存储拍下一张。
 
-[预览生命周期](../../backend/service/application/workflows/preview/lifetime.py)根据消费者释放引用，对自定义节点的已知输入还会保守持有到相应作用域结束。预览应将图像连接到 [`core.io.image-preview`](../../backend/nodes/core_nodes/io/image/image_preview.py)生成显示 body。普通图像引用、可显示的响应和长期存储对象各有单独用途。[Trigger 结果交接](../../backend/service/application/workflows/trigger_sources/output_delivery.py)在执行资源清理前准备被选中的图片，支持范围取决于调用方式。跨 Run 需要原图时使用明确的保存节点。
+[预览生命周期](../../backend/service/application/workflows/preview/lifetime.py)根据消费者释放引用，对自定义节点的已知输入还会保守持有到相应作用域结束。预览应将图像连接到 [`custom.amvar.ui.image-preview`](../../backend/nodes/core_nodes/io/image/image_preview.py)生成显示 body。普通图像引用、可显示的响应和长期存储对象各有单独用途。[Trigger 结果交接](../../backend/service/application/workflows/trigger_sources/output_delivery.py)在执行资源清理前准备被选中的图片，支持范围取决于调用方式。跨 Run 需要原图时使用明确的保存节点。
 
 ### 超时和取消
 

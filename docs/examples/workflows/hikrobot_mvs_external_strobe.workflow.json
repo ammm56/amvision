@@ -115,7 +115,7 @@
       },
       {
         "node_id": "view_front",
-        "node_type_id": "core.io.image-preview",
+        "node_type_id": "custom.amvar.ui.image-preview",
         "parameters": {
           "title": "外部触发 · 预览",
           "response_transport_mode": "inline-base64"

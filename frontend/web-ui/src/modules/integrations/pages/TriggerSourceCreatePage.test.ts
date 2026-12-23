@@ -41,7 +41,54 @@ afterEach(() => {
 })
 
 describe('创建触发入口向导', () => {
-  it.each([false, true])('带入实例的目标发布版本，保留映射，保存后停用并回查同一请求，图入口 %s', async graphEntry => {
+  it('图内 PLC 入口只引用当前发布版本的读取节点，按异步事件保存', async () => {
+    i18n.global.locale.value = 'zh-CN'
+    vi.mocked(getWorkflowTriggerCapabilities).mockResolvedValue({ trigger_kinds: ['plc-register'], zeromq_image_ref: false })
+    vi.mocked(listWorkflowApplications).mockResolvedValue({ items: [{ application_id: 'app-linked', display_name: '应用 B' } as never], pagination })
+    vi.mocked(listWorkflowAppRuntimes).mockResolvedValue({ items: [{ ...runtime, workflow_runtime_id: 'runtime-other' } as never, runtime as never], pagination })
+    vi.mocked(getWorkflowAppRuntime).mockResolvedValue(runtime as never)
+    vi.mocked(getWorkflowRuntimeRevision).mockResolvedValue({ state: 'staged', generation: 2, workflow_app_version_id: 'published-2' } as never)
+    vi.mocked(getWorkflowAppVersion).mockResolvedValue({
+      state: 'published', display_version: 'v2', template: { nodes: [{ node_id: 'read' }] },
+      contract: { entry_routes_v2: [{ kind: 'trigger', entry_id: 'sensor', display_name: '测点', protocol: 'plc-register', inputs: [], outputs: [] }], inputs: [], outputs: [] },
+    } as never)
+    vi.mocked(listWorkflowTriggerSources).mockResolvedValue({ items: [], pagination })
+    vi.mocked(createWorkflowTriggerSource).mockRejectedValue(new TypeError('connection interrupted'))
+    const pinia = createPinia()
+    useProjectStore(pinia).selectedProjectId = 'project-1'
+    useSessionStore(pinia).currentUser = { principal_id: 'test-user', principal_type: 'user', project_ids: ['project-1'], scopes: ['workflows:write'] }
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
+    await router.push('/')
+    const wrapper = mount(TriggerSourceCreatePage, {
+      props: { runtimeId: 'runtime-linked', applicationId: 'app-linked',
+        boundEntry: { id: 'sensor', protocol: 'plc-register', readers: ['read', 'unpublished'] } },
+      global: { plugins: [pinia, router, i18n] },
+    })
+    const click = async (label: string) => {
+      await wrapper.findAll('button').find(button => button.text().trim() === label)!.trigger('click')
+      await flushPromises()
+    }
+    try {
+      await flushPromises()
+      await click('下一步')
+      expect(wrapper.text()).toContain('read')
+      expect(wrapper.text()).not.toContain('unpublished')
+      await click('下一步')
+      await click('下一步')
+      await click('下一步')
+      await click('保存配置')
+      const payload = vi.mocked(createWorkflowTriggerSource).mock.calls[0]?.[0]
+      expect(payload).toMatchObject({
+        entryId: 'sensor', submitMode: 'async', resultMode: 'event-only', enabled: false,
+        matchRule: { operator: 'eq', expected_value: 1 },
+      })
+      expect(payload.transportConfig).toEqual({ read_node_id: 'read', data_type: 'uint16', poll_interval_ms: 200 })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([false, true, 'bound'] as const)('带入实例的目标发布版本，保留映射，保存后停用并回查同一请求，图入口 %s', async graphEntry => {
     vi.clearAllMocks()
     i18n.global.locale.value = 'zh-CN'
     vi.mocked(getWorkflowTriggerCapabilities).mockRejectedValueOnce(new TypeError('connection interrupted'))
@@ -55,6 +102,7 @@ describe('创建触发入口向导', () => {
       contract: {
         ...(graphEntry ? { entry_routes_v2: [
           { kind: 'trigger', entry_id: 'line-a', display_name: '图像输入', inputs: ['request_json', 'station_label', 'camera_frame'], outputs: ['report'] },
+          ...(graphEntry === 'bound' ? [{ kind: 'trigger', entry_id: 'line-b', display_name: '另一条产线', inputs: [], outputs: [] }] : []),
           { kind: 'invoke', entry_id: 'call', inputs: ['manual_only'], outputs: [] },
         ] } : {}),
         inputs: [
@@ -77,7 +125,8 @@ describe('创建触发入口向导', () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div />' } }] })
     await router.push('/')
     const wrapper = mount(TriggerSourceCreatePage, {
-      props: { runtimeId: 'runtime-linked', applicationId: 'app-linked' },
+      props: { runtimeId: 'runtime-linked', applicationId: 'app-linked',
+        ...(graphEntry === 'bound' ? { boundEntry: { id: 'line-a', protocol: 'zeromq-topic' } } : {}) },
       global: { plugins: [pinia, router, i18n] },
     })
     const click = async (label: string) => {
@@ -93,8 +142,8 @@ describe('创建触发入口向导', () => {
       await click('刷新')
       expect(getWorkflowRuntimeRevision).toHaveBeenCalledWith('runtime-linked', 'desired-revision')
       expect(getWorkflowAppVersion).toHaveBeenCalledWith('project-1', 'app-linked', 'published-2')
-      expect(wrapper.findAll('input[type="radio"]:not(:disabled)').map(input => (input.element as HTMLInputElement).value)).toEqual(['zeromq-topic', 'directory-watch', 'directory-poll'])
-      expect(wrapper.get('input[value="local-shared-memory"]').attributes('disabled')).toBeDefined()
+      expect(wrapper.findAll('input[type="radio"]:not(:disabled)').map(input => (input.element as HTMLInputElement).value)).toEqual(graphEntry === 'bound' ? ['zeromq-topic'] : ['zeromq-topic', 'directory-watch', 'directory-poll'])
+      if (graphEntry !== 'bound') expect(wrapper.get('input[value="local-shared-memory"]').attributes('disabled')).toBeDefined()
       if (graphEntry) {
         expect(wrapper.get('[aria-label="目标入口"]').text()).toContain('图像输入')
         await wrapper.get('input[placeholder="输入触发入口名称"]').setValue('短屏测试')

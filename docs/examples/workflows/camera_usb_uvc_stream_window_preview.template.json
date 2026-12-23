@@ -59,7 +59,7 @@
     },
     {
       "node_id": "frame_window_preview",
-      "node_type_id": "core.io.frame-window-preview",
+      "node_type_id": "custom.amvar.ui.frame-window-preview",
       "parameters": {
         "title": "USB/UVC Stream Window Preview",
         "sample_mode": "uniform",

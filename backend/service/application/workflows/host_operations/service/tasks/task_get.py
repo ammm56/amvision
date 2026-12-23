@@ -37,7 +37,7 @@ def _task_get_handler(request: WorkflowNodeExecutionRequest) -> dict[str, object
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.task.get",
+        node_type_id="custom.amvar.system.task.get",
         display_name="Get Task Detail",
         category="core.task.observation",
         description="读取指定任务的当前详情与可选事件列表。",

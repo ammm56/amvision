@@ -9,7 +9,7 @@ describe('NodeCatalogDetail', () => {
   it('shows actual child rules even when the editor field only declares a widget', async () => {
     const node: NodeDefinition = {
       format_id: 'amvision.node-definition.v1',
-      node_type_id: 'core.io.value-display',
+      node_type_id: 'custom.amvar.ui.value-display',
       display_name: 'Value Display',
       category: 'core.ui.preview',
       description: '显示字段',

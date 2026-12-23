@@ -7,44 +7,127 @@ from .app_package_archive import digest
 from .documents.measurement_resources import MeasurementResourceService
 from .runtime.policies import serialize_execution_policy_snapshot
 
-FIELDS = (
-    "deployment_instance_id",
-    "model_version_id",
-    "model_build_id",
-    "dataset_version_id",
-    "execution_policy_id",
-    "rule_id",
-)
+# 仅遍历图契约允许的位置。普通 JSON 即使包含资源同名键也保持原值。
+FIELDS = ("deployment_instance_id", "model_version_id", "model_build_id",
+          "dataset_version_id", "execution_policy_id", "rule_id")
+SYSTEM_FIELDS = {key: key for key in (*FIELDS, "job_id", "dataset_id", "dataset_export_id", "runtime_id")}
+SYSTEM_FIELDS.update(version_id="annotation_version_id", source_model_version_id="model_version_id",
+                     warm_start_model_version_id="model_version_id")
 FIXED = {"planar-calibration", "localization-template", "point-cloud"}
 
 
-def _walk(value, replace):
-    """仅遍历契约定义的引用，固定计量资源作为整体迁移。"""
-    if isinstance(value, list):
-        for item in value:
-            _walk(item, replace)
-    if not isinstance(value, dict):
+def _schemas(service):
+    """从本次安装的目录读取第三方节点参数声明，忽略应用文档自带的任意声明。"""
+    registry = getattr(service.versions, "node_catalog_registry", None)
+    if not registry:
+        return {}
+    return {n.node_type_id: n.parameter_schema for n in registry.get_catalog_snapshot().node_definitions}
+
+
+def _walk(value, replace, schemas, *, scope, project=None, parents=None):
+    """导出和导入共用同一遍历，按节点核对组合引用的从属关系。"""
+    from backend.contracts.workflows.node_roles import system_action
+
+    def resource(kind, raw, path):
+        """不允许声明的资源以整个对象或数字形式绕过重绑。"""
+        if kind not in SYSTEM_FIELDS.values() and kind != "project_device":
+            raise InvalidRequestError(f"{path} 未知资源类型 {kind}")
+        if raw is None or raw == "":
+            return raw
+        if not isinstance(raw, str):
+            raise InvalidRequestError(f"{path} 应为资源标识")
+        return replace(kind, raw, None)
+
+    def field(obj, key, kind):
+        if not isinstance(obj, dict):
+            return
+        raw = obj.get(key)
+        if isinstance(raw, str) and raw:
+            obj[key] = replace(kind, raw, None)
+
+    def parameters(obj, schema, fields, location):
+        """允许 SDK 在 properties 和数组 items 声明 x-amvar-resource。"""
+        if not isinstance(obj, dict):
+            return
+        properties = schema.get("properties", {})
+        linked = {}
+        for key, raw in obj.items():
+            spec = properties.get(key, {})
+            if not isinstance(spec, dict):
+                spec = {}
+            kind = fields.get(key) or spec.get("x-amvar-resource")
+            if kind:
+                obj[key] = resource(kind, raw, f"{location}.{key}")
+                if obj[key]:
+                    linked[kind] = obj[key]
+            elif isinstance(raw, dict):
+                if ({"project_id", "resource_id", "kind", "version", "sha256"} <= raw.keys()
+                        and raw["kind"] in FIXED and key in ("calibration_resource", "template_resource")):
+                    raw.update(replace(raw["kind"], raw["resource_id"], raw))
+                elif "properties" in spec:
+                    parameters(raw, spec, {}, f"{location}.{key}")
+            elif isinstance(raw, list) and "items" in spec:
+                item_schema = spec["items"]
+                if not isinstance(item_schema, dict):
+                    continue
+                for i, item in enumerate(raw):
+                    path = f"{location}.{key}[{i}]"
+                    if "x-amvar-resource" in item_schema:
+                        raw[i] = resource(item_schema["x-amvar-resource"], item, path)
+                    else:
+                        parameters(item, item_schema, {}, path)
+        if parents is not None and linked:
+            parents.append((location, linked))
+
+    if scope.startswith("runtime-"):
+        field(value, "execution_policy_id", "execution_policy_id")
         return
-    if str(value.get("node_type_id", "")).startswith(DEVICE_PREFIX):
-        parameters = value.get("parameters", {})
-        if parameters.get("device_id"):
-            parameters["device_id"] = replace("project_device", parameters["device_id"], None)
+    if scope.startswith("trigger-"):
         return
-    if {
-        "project_id",
-        "resource_id",
-        "kind",
-        "version",
-        "sha256",
-    } <= value.keys() and value["kind"] in FIXED:
-        value.update(replace(value["kind"], value["resource_id"], value))
-        return
-    for field, item in value.items():
-        kind = next((k for k in FIELDS if field.endswith(k)), None)
-        if kind and isinstance(item, str) and item:
-            value[field] = replace(kind, item, None)
-        else:
-            _walk(item, replace)
+    doc = value.get("document", value)
+    template = doc.get("template", doc)
+    for item in (doc.get("application", {}), template):
+        for key in FIELDS:
+            field(item.get("metadata", {}), key, key)
+    for binding in doc.get("application", {}).get("bindings", []):
+        for item in (binding.get("config", {}), binding.get("metadata", {})):
+            for key in FIELDS:
+                field(item, key, key)
+                field(item.get("dependency"), key, key)
+    for node in template.get("nodes", []):
+        name = node["node_type_id"]
+        location = f"{scope} / {node.get('node_id', name)}"
+        params = node.get("parameters", {})
+        schema = schemas.get(name, {})
+        fields = {}
+        if system_action(name):
+            fields = SYSTEM_FIELDS
+            for key in ("task_id", "input_file_id"):
+                if params.get(key):
+                    raise InvalidRequestError(f"{location}.{key} 引用本机历史记录，请移除固定值或改用运行输入")
+            if params.get("project_id"):
+                if params["project_id"] != project:
+                    raise InvalidRequestError(f"{location}.project_id 与所属项目不符，请清空后重新导出")
+                params.pop("project_id")
+        elif name.startswith(DEVICE_PREFIX):
+            fields = {"device_id": "project_device"}
+        elif name.startswith("core."):
+            fields = {k: k for k in FIELDS if k in schema.get("properties", {})}
+        if name in ("custom.metrology3d.read-cloud", "custom.metrology3d.save-cloud", "custom.metrology3d.export-cloud"):
+            asset = params.get("target" if name.endswith("save-cloud") else "source")
+            if isinstance(asset, dict) and asset.get("kind") in ("asset", "new-version"):
+                ref = asset.get("reference")
+                if isinstance(ref, dict) and ref.get("kind") == "point-cloud":
+                    ref.update(replace("point-cloud", ref["resource_id"], ref))
+        parameters(params, schema, fields, location)
+    contract = value.get("contract", {})
+    if not isinstance(contract, dict):
+        raise InvalidRequestError(f"{scope} 的发布契约无效")
+    for route in contract.get("entry_routes_v2", []):
+        if not isinstance(route, dict):
+            raise InvalidRequestError(f"{scope} 的入口契约无效")
+        for model in route.get("models", []):
+            field(model, "deployment_instance_id", "deployment_instance_id")
 
 
 def groups(data):
@@ -85,9 +168,10 @@ def candidates(service, kinds):
     project = service.project
     results = {kind: {} for kind in kinds}
 
-    def add(kind, key, name, shape, value=None):
+    def add(kind, key, name, shape, value=None, *, parents=None):
         results[kind][key] = {
             "name": name,
+            "parents": parents or {},
             "identity": digest([kind, key, shape]),
             "contract": digest(shape),
             "value": value or key,
@@ -125,6 +209,51 @@ def candidates(service, kinds):
                         row.display_name or model.model_name,
                         _model_shape(model, version),
                     )
+        if "runtime_id" in kinds:
+            repo = unit.workflow_runtime
+            for runtime in repo.list_workflow_app_runtimes(project):
+                revision_id = runtime.desired_revision_id
+                if not revision_id or runtime.observed_state in ("starting", "stopping") or (
+                    runtime.observed_state == "running" and revision_id != runtime.active_revision_id
+                ):
+                    continue
+                revision = repo.get_workflow_runtime_revision(revision_id)
+                version = revision and repo.get_workflow_app_version(revision.workflow_app_version_id)
+                if not version or version.project_id != project or version.application_id != runtime.application_id:
+                    continue
+                contract = service.versions.dataset_storage.read_json(version.contract_snapshot_object_key)
+                routes = contract.get("entry_routes_v2", [])
+                if routes and not any(r["kind"] == "invoke" for r in routes):
+                    continue
+                shape = {k: contract.get(k, []) for k in ("inputs", "outputs")}
+                shape["invoke"] = [(r["inputs"], r["outputs"]) for r in routes if r["kind"] == "invoke"]
+                add("runtime_id", runtime.workflow_runtime_id,
+                    f"{runtime.display_name} · {version.display_version}", shape)
+                results["runtime_id"][runtime.workflow_runtime_id]["selection"] = digest(
+                    [project, runtime.workflow_runtime_id, revision_id, version.content_fingerprint])
+        if {"job_id", "annotation_version_id"} & kinds:
+            from backend.service.infrastructure.persistence.annotation_repository import (
+                AnnotationRepository,
+            )
+
+            annotations = AnnotationRepository(unit.session)
+            for job in annotations.list_jobs(project, limit=None)["items"]:
+                if "job_id" in kinds:
+                    add("job_id", job["id"], job["name"], job["task_type"])
+                if "annotation_version_id" in kinds:
+                    for version in annotations.versions(job["id"]):
+                        add("annotation_version_id", version["id"], f"{job['name']} v{version['number']}",
+                            job["task_type"], parents={"job_id": job["id"]})
+        if "dataset_id" in kinds:
+            for item in unit.dataset_catalog.list(project, limit=None)["items"]:
+                add("dataset_id", item["dataset_id"], item["display_name"], item["task_type"])
+        if "dataset_export_id" in kinds:
+            for export in unit.dataset_exports.list_dataset_exports_by_project(project):
+                if export.status == "completed":
+                    add("dataset_export_id", export.dataset_export_id,
+                        f"{export.dataset_id} · {export.format_id} · {export.created_at}",
+                        [export.task_type, export.format_id, export.category_names],
+                        parents={"dataset_id": export.dataset_id, "dataset_version_id": export.dataset_version_id})
         if "dataset_version_id" in kinds:
             for row in unit.datasets.list_project_dataset_version_summaries(project):
                 add(
@@ -132,6 +261,7 @@ def candidates(service, kinds):
                     row.dataset_version_id,
                     f"{row.dataset_id} v{row.version_number}",
                     row.task_type,
+                    parents={"dataset_id": row.dataset_id},
                 )
         if {"model_version_id", "model_build_id"} & kinds:
             for model in unit.models.list_models():
@@ -151,7 +281,8 @@ def candidates(service, kinds):
                             "model_build_id",
                             row.model_build_id,
                             f"{model.model_name} · {row.build_format}",
-                            [model.task_type, row.build_format],
+                            [model.task_type, row.build_format, row.runtime_backend, row.runtime_precision],
+                            parents={"model_version_id": row.source_model_version_id},
                         )
     if "execution_policy_id" in kinds:
         for policy in service.runtime.list_execution_policies(project_id=project):
@@ -195,6 +326,7 @@ def portable_resources(service, data):
     """对每个作用域声明依赖，避免按选择裁剪时携带无关项。"""
     refs = {}
     originals = {}
+    schemas = _schemas(service)
     for group, value in groups(data):
         records = {}
 
@@ -205,7 +337,7 @@ def portable_resources(service, data):
             records[key] = {"key": key, "kind": kind}
             return {"resource_id": key, "project_id": "package"} if ref else key
 
-        _walk(value, substitute)
+        _walk(value, substitute, schemas, scope=group, project=service.project)
         refs["refs-" + group] = list(records.values())
     flat = [row for rows in refs.values() for row in rows]
     if flat:
@@ -232,30 +364,38 @@ def resolve_resources(service, data, dependencies, mappings):
     """返回可选项和待处理问题，后端再次确认所选资源仍具备相同契约。"""
     issues, rows, matches = [], {}, {}
     required = {}
+    chosen = {}
+    related = []
+    schemas = _schemas(service)
     for group, value in groups(data):
         specs = {item["key"]: item for item in dependencies["refs-" + group]}
 
-        def collect(kind, key, ref, specs=specs):
+        seen = set()
+
+        def collect(kind, key, ref, specs=specs, seen=seen, group=group):
+            seen.add(key)
             if (
                 key not in specs
                 or specs[key]["kind"] != kind
                 or required.setdefault(key, specs[key]) != specs[key]
             ):
-                raise InvalidRequestError("应用包资源引用不一致")
+                raise InvalidRequestError(f"{group} 的 {kind} 资源引用不一致，请核对节点包并重新导出")
             return ref or key
 
-        _walk(value, collect)
+        _walk(value, collect, schemas, scope=group, parents=related)
+        if seen != set(specs) or len(specs) != len(dependencies["refs-" + group]):
+            raise InvalidRequestError(f"{group} 中存在无法识别的资源，请核对节点包并重新导出")
     if not required:
         return [], issues
     options = candidates(service, {row["kind"] for row in required.values()})
     for key, spec in required.items():
         valid = {
-            k: v
+            v.get("selection", k): v
             for k, v in options[spec["kind"]].items()
             if v["contract"] == spec["contract"]
         }
         exact = [k for k, v in valid.items() if v["identity"] == spec["identity"]]
-        selected = mappings.get(key, exact[0] if len(exact) == 1 else "")
+        selected = mappings.get(key, exact[0] if len(exact) == 1 and spec["kind"] != "runtime_id" else "")
         rows[key] = {
             **spec,
             "selected": selected,
@@ -269,8 +409,16 @@ def resolve_resources(service, data, dependencies, mappings):
             )
             issues.append({"key": key, "message": message})
         else:
+            chosen[key] = valid[selected]
             matches[key] = valid[selected]["value"]
     if not issues:
-        for _, value in groups(data):
-            _walk(value, lambda kind, key, ref: matches[key])
+        for location, linked in related:
+            for kind, key in linked.items():
+                candidate = chosen[key]
+                for parent, expected in candidate.get("parents", {}).items():
+                    if parent in linked and matches[linked[parent]] != expected:
+                        issues.append({"key": key, "message": f"{location} 的 {kind} 与所选 {parent} 不匹配"})
+    if not issues:
+        for group, value in groups(data):
+            _walk(value, lambda kind, key, ref: matches[key], schemas, scope=group)
     return list(rows.values()), issues

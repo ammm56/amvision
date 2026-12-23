@@ -96,7 +96,7 @@
       },
       {
         "node_id": "view_a",
-        "node_type_id": "core.io.image-preview",
+        "node_type_id": "custom.amvar.ui.image-preview",
         "parameters": {
           "title": "相机 A · 1200 μs",
           "response_transport_mode": "inline-base64"
@@ -137,7 +137,7 @@
       },
       {
         "node_id": "view_b",
-        "node_type_id": "core.io.image-preview",
+        "node_type_id": "custom.amvar.ui.image-preview",
         "parameters": {
           "title": "相机 B · 1200 μs",
           "response_transport_mode": "inline-base64"

@@ -8,8 +8,9 @@ const api = vi.hoisted(() => vi.fn())
 vi.mock('@/shared/api/http-client', async importOriginal => ({
   ...await importOriginal<typeof import('@/shared/api/http-client')>(), apiRequest: api,
 }))
+const run = vi.hoisted(() => vi.fn())
 const query = vi.hoisted(() => vi.fn())
-vi.mock('../services/workflow-runtime.service', () => ({ getWorkflowRuntimeStatus: query }))
+vi.mock('../services/workflow-runtime.service', () => ({ getWorkflowRuntimeStatus: query, getWorkflowRun: run }))
 
 const runtime = {
   project_id: 'p', workflow_runtime_id: 'r', active_revision_id: 'rev', revision_generation: 1,
@@ -57,6 +58,23 @@ it('只对待确认任务续接一次，回执不明时不提供重放', async (
   expect(api).toHaveBeenLastCalledWith('/workflows/app-runtimes/r/continuations/one/confirm', {method:'POST'})
   expect(wrapper.text()).not.toContain('job1')
   expect(wrapper.text()).toContain('job2')
+  wrapper.unmount()
+})
+
+it('切版移除入口后仍能检查原执行，不能重发', async () => {
+  query.mockResolvedValue(status)
+  const record = { workflow_run_id: 'old-run', workflow_runtime_id: 'r' }
+  run.mockResolvedValue(record)
+  api.mockResolvedValue({ steps: [
+    { id: 'orphan', entry_id: 'old-entry', task_id: 'job3', state: 'dispatching', run_id: 'old-run' },
+  ] })
+  const wrapper = mount(RuntimeAdmission, { props: {runtime}, global:{plugins:[i18n]} })
+  await flushPromises()
+  expect(wrapper.text()).toContain('old-entry')
+  expect(wrapper.text()).not.toContain('确认继续')
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('inspect-run')).toEqual([[record]])
   wrapper.unmount()
 })
 

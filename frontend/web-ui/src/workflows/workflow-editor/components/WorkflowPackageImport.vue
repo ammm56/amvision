@@ -21,8 +21,13 @@
         <label v-if="editing.trigger_kind === 'zeromq-topic'">监听地址<input v-model.trim="editing.transport_config.bind_endpoint" /></label>
         <label v-if="editing.trigger_kind.startsWith('directory-')">目标目录<input v-model.trim="editing.transport_config.directory_path" /></label>
         <template v-if="editing.trigger_kind === 'plc-register'">
-          <label>主机地址<input v-model.trim="editing.transport_config.host" /></label>
-          <label>端口<input v-model.number="editing.transport_config.port" type="number" min="1" max="65535" placeholder="502" /></label>
+          <div v-if="editing.transport_config.read_node_id" class="row">
+            PLC 读取节点<span>{{ editing.transport_config.read_node_id }}</span>
+          </div>
+          <template v-else>
+            <label>主机地址<input v-model.trim="editing.transport_config.host" /></label>
+            <label>端口<input v-model.number="editing.transport_config.port" type="number" min="1" max="65535" placeholder="502" /></label>
+          </template>
         </template>
         <div class="row">提交方式<span>{{ editing.submit_mode === 'sync' ? '同步' : '异步' }}</span></div>
         <div class="row">回执方式<span>{{ resultModes[editing.result_mode] || editing.result_mode }}</span></div>
@@ -43,7 +48,7 @@
             <button type="button" :disabled="!enabled.has(t.key)" @click="edit(t)">
               <strong :title="t.display_name">{{ t.display_name }}</strong>
               <small>{{ protocolName(t.trigger_kind) }} · {{ t.submit_mode === 'sync' ? '同步' : '异步' }}</small>
-              <small>{{ t.transport_config.bind_endpoint || t.transport_config.directory_path || t.transport_config.host }}</small>
+              <small>{{ t.transport_config.bind_endpoint || t.transport_config.directory_path || t.transport_config.read_node_id || t.transport_config.host }}</small>
               <span v-if="enabled.has(t.key) && issue(t.key)" class="problem">{{ issue(t.key) }}</span>
               <span v-else-if="enabled.has(t.key) && t.trigger_kind === 'directory-poll'">首次启用可能重新扫描已有文件</span>
             </button>
@@ -82,6 +87,7 @@
         <label v-for="item in report.resources" :key="item.key">{{ resourceLabel(item.kind) }} · {{ item.name }}
           <SelectField :model-value="mappings[item.key] || null" :options="item.options" placeholder="选择目标资源" :aria-label="item.name"
             @update:model-value="mappings[item.key] = String($event || '')" />
+          <small v-if="item.kind === 'runtime_id' && item.options.length">请确认副本要调用的实例，选择原实例会继续调用原应用。</small>
           <small v-if="!item.options.length" class="problem">目标项目缺少兼容资源，请配置后重新检查。</small>
           <RouterLink v-if="item.kind === 'deployment_instance_id'" to="/deployments" target="_blank" rel="noopener">查看模型部署</RouterLink>
         </label>
@@ -192,7 +198,9 @@ const triggerIssues = computed(() => report.value?.issues.filter(i => enabled.va
 const versionName = (key: string) => report.value?.versions.find(v => v.key === key)?.display_version
   || report.value?.resources.find(r => r.key === key)?.name || report.value?.runtimes.find(r => r.key === key)?.display_name || key
 const issue = (key: string) => report.value?.issues.find(i => i.key === key)?.message
-const resourceLabel = (kind: string) => ({deployment_instance_id: '模型部署', execution_policy_id: '执行策略', model_version_id: '模型版本', dataset_version_id: '数据集版本', model_build_id: '模型构建'} as Record<string,string>)[kind] || '固定资源'
+const resourceLabel = (kind: string) => ({deployment_instance_id: '模型部署', execution_policy_id: '执行策略', model_version_id: '模型版本', dataset_version_id: '数据集版本', model_build_id: '模型构建',
+  job_id: '标注作业', annotation_version_id: '标注版本', dataset_id: '数据集', dataset_export_id: '数据集导出',
+  runtime_id: '被调用实例', project_device: '项目设备', rule_id: '外部规则'} as Record<string,string>)[kind] || '固定资源'
 function close() {
   if (result.value) emit('done')
   else emit('close')

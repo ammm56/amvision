@@ -73,7 +73,7 @@ def _publish(request):
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.annotation-publish.submit",
+        node_type_id="custom.amvar.system.annotation-publish.submit",
         display_name="从标注生成数据集",
         category="core.annotation",
         description="使用已标注样本生成数据集版本。可选固定标注版本，已有数据集 ID 和新名称二选一。",

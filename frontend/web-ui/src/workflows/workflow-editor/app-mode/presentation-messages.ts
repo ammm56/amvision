@@ -3,7 +3,7 @@ export const presentationMessages = {
   'zh-CN': {
     layout: '布局预览', width: '宽度', height: '高度', rowCount: '{n} 行', layoutHint: '拖动调整顺序，拖动右下角调整大小',
     emptyLayout: '选择面板后预览布局', restore: '还原布局', resize: '调整大小', columns: '最多 {n} 列',
-    controlPanel: '显示操作控件', source: '操作入口', unbound: '请将独立的 SDK 事件入口直接连接到控件输入', run: '执行', submit: '提交', on: '开启', off: '关闭', latest: '最近读数', disabledAction: '等待连接或无调用权限', sent: '已执行', badRange: '输入范围无效',
+    controlPanel: '显示操作控件', source: '操作入口', unbound: '请将独立的 SDK 事件入口直接连接到控件输入', run: '执行', submit: '提交', on: '开启', off: '关闭', latest: '接收时间', disabledAction: '等待连接或无调用权限', sent: '已执行', badRange: '输入范围无效',
     standalone: '独立面板',
     imagePanel: '显示图片面板', dataPanel: '显示数据面板', separatePanel: '显示独立面板', extraPanel: '另加独立面板',
     presentation: '图片内数据', imageOnly: '无 · 仅图片', disabled: '已禁用',
@@ -13,7 +13,7 @@ export const presentationMessages = {
   'en-US': {
     layout: 'Layout preview', width: 'Width', height: 'Height', rowCount: '{n} row(s)', layoutHint: 'Drag to reorder. Resize from the lower right corner.',
     emptyLayout: 'Select panels to preview the layout', restore: 'Restore layout', resize: 'Resize', columns: 'Up to {n} columns',
-    controlPanel: 'Show control', source: 'Event entry', unbound: 'Connect a dedicated SDK event directly to the control', run: 'Run', submit: 'Submit', on: 'On', off: 'Off', latest: 'Last reading', disabledAction: 'Offline or no invoke permission', sent: 'Executed', badRange: 'Invalid range',
+    controlPanel: 'Show control', source: 'Event entry', unbound: 'Connect a dedicated SDK event directly to the control', run: 'Run', submit: 'Submit', on: 'On', off: 'Off', latest: 'Received', disabledAction: 'Offline or no invoke permission', sent: 'Executed', badRange: 'Invalid range',
     standalone: 'Separate panels',
     imagePanel: 'Show image panel', dataPanel: 'Show data panel', separatePanel: 'Show separate panel', extraPanel: 'Add separate panel',
     presentation: 'Image data', imageOnly: 'None · Image only', disabled: 'Disabled',
@@ -23,7 +23,7 @@ export const presentationMessages = {
   'ja-JP': {
     layout: 'レイアウトプレビュー', width: '幅', height: '高さ', rowCount: '{n} 行', layoutHint: 'ドラッグで並べ替え、右下でサイズ変更',
     emptyLayout: 'パネルを選択してください', restore: 'レイアウトを戻す', resize: 'サイズ変更', columns: '最大 {n} 列',
-    controlPanel: '操作を表示', source: 'イベント入口', unbound: '専用の SDK イベントを直接接続してください', run: '実行', submit: '送信', on: 'オン', off: 'オフ', latest: '最新値', disabledAction: '未接続または実行権限なし', sent: '実行済み', badRange: '範囲が無効です',
+    controlPanel: '操作を表示', source: 'イベント入口', unbound: '専用の SDK イベントを直接接続してください', run: '実行', submit: '送信', on: 'オン', off: 'オフ', latest: '受信時刻', disabledAction: '未接続または実行権限なし', sent: '実行済み', badRange: '範囲が無効です',
     standalone: '独立パネル',
     imagePanel: '画像パネルを表示', dataPanel: 'データパネルを表示', separatePanel: '独立パネルを表示', extraPanel: '独立パネルを追加',
     presentation: '画像内のデータ', imageOnly: 'なし・画像のみ', disabled: '無効',
@@ -33,7 +33,7 @@ export const presentationMessages = {
   'ko-KR': {
     layout: '배치 미리보기', width: '너비', height: '높이', rowCount: '{n}행', layoutHint: '드래그로 순서를 바꾸고 오른쪽 아래에서 크기를 조절합니다',
     emptyLayout: '패널을 선택하세요', restore: '레이아웃 복원', resize: '크기 조절', columns: '최대 {n}열',
-    controlPanel: '조작 표시', source: '이벤트 진입점', unbound: '전용 SDK 이벤트를 직접 연결하세요', run: '실행', submit: '제출', on: '켜짐', off: '꺼짐', latest: '최근 값', disabledAction: '연결 대기 중 또는 실행 권한 없음', sent: '실행됨', badRange: '잘못된 범위',
+    controlPanel: '조작 표시', source: '이벤트 진입점', unbound: '전용 SDK 이벤트를 직접 연결하세요', run: '실행', submit: '제출', on: '켜짐', off: '꺼짐', latest: '수신 시각', disabledAction: '연결 대기 중 또는 실행 권한 없음', sent: '실행됨', badRange: '잘못된 범위',
     standalone: '독립 패널',
     imagePanel: '이미지 패널 표시', dataPanel: '데이터 패널 표시', separatePanel: '독립 패널 표시', extraPanel: '독립 패널 추가',
     presentation: '이미지 내 데이터', imageOnly: '없음 · 이미지만', disabled: '비활성',

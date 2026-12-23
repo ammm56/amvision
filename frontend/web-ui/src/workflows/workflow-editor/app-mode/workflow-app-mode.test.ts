@@ -8,7 +8,6 @@ import {
   writeWorkflowAppModeConfig,
 } from './workflow-app-mode'
 
-import { isLegacyOperation } from '../node-roles'
 
 describe('workflow app mode metadata', () => {
   it('第三方节点通过显示声明选择输出，不要求官方类型标识', () => {
@@ -30,17 +29,13 @@ describe('workflow app mode metadata', () => {
     const items = buildWorkflowAppModeDisplayCandidates([node], new Map([[id, definition]]))
     expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({ title: '温度', output_port: 'reading', renderer: 'value-preview' })
-    expect(isLegacyOperation(id)).toBe(false)
-    expect(isLegacyOperation('custom.amvar.system.task.result')).toBe(false)
-    expect(isLegacyOperation('core.service.task.result')).toBe(true)
-    expect(isLegacyOperation('core.io.image-preview')).toBe(true)
   })
 
   it('使用配置标题区分同类节点，并完整派生一对多和已禁用图片关联', () => {
     const nodes: WorkflowGraphNode[] = [
-      { node_id: 'values', node_type_id: 'core.io.value-display', parameters: { title: '治具检测' }, ui_state: {}, metadata: {}, enabled: true },
-      { node_id: 'image-1', node_type_id: 'core.io.image-preview', parameters: {}, ui_state: { title: '左边选位' }, metadata: {}, enabled: true },
-      { node_id: 'image-2', node_type_id: 'core.io.image-preview', parameters: {}, ui_state: {}, metadata: {}, enabled: false },
+      { node_id: 'values', node_type_id: 'custom.amvar.ui.value-display', parameters: { title: '治具检测' }, ui_state: {}, metadata: {}, enabled: true },
+      { node_id: 'image-1', node_type_id: 'custom.amvar.ui.image-preview', parameters: {}, ui_state: { title: '左边选位' }, metadata: {}, enabled: true },
+      { node_id: 'image-2', node_type_id: 'custom.amvar.ui.image-preview', parameters: {}, ui_state: {}, metadata: {}, enabled: false },
     ]
     const definitions = new Map(nodes.map(node => [node.node_type_id, { node_type_id: node.node_type_id, display_name: node.node_type_id,
       capability_tags: ['ui.preview'], output_ports: [{ name: 'body', display_name: 'Body' }] } as NodeDefinition]))
@@ -58,11 +53,11 @@ describe('workflow app mode metadata', () => {
     expect(disconnected[0]!.connectedImages).toEqual([])
     expect(JSON.stringify({ nodes, edges })).toBe(before)
   })
-  it('round trips a normalized v1 config without changing sibling metadata', () => {
+  it('round trips a normalized v2 config without changing sibling metadata', () => {
     const metadata = writeWorkflowAppModeConfig(
       { retained: true },
       {
-        format_id: 'amvision.workflow-app-mode.v1',
+        format_id: 'amvision.workflow-app-mode.v2',
         title: '  Station 1  ',
         displays: [{ node_id: 'preview-1', output_port: 'preview', title: ' Main ', size: 'large' }],
       },
@@ -70,20 +65,20 @@ describe('workflow app mode metadata', () => {
 
     expect(metadata.retained).toBe(true)
     expect(readWorkflowAppModeConfig(metadata)).toEqual({
-      format_id: 'amvision.workflow-app-mode.v1',
+      format_id: 'amvision.workflow-app-mode.v2',
       title: 'Station 1',
       displays: [{ node_id: 'preview-1', output_port: 'preview', title: 'Main', size: 'large' }],
     })
     expect(writeWorkflowAppModeConfig(metadata, null)).toEqual({ retained: true })
   })
 
-  it('扩展布局写入 v2，拒绝旧格式夹带新尺寸及非法行高', () => {
+  it('扩展布局写入 v2，拒绝错误格式及非法行高', () => {
     const display = { node_id: 'a', output_port: 'body', title: 'A', size: 'three-quarters' as const, rows: 3 }
-    const config = { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [display] }
+    const config = { format_id: 'amvision.workflow-app-mode.v2' as const, title: '', displays: [display] }
     const metadata = writeWorkflowAppModeConfig({ other: true }, config)
     expect(metadata.other).toBe(true)
     expect(readWorkflowAppModeConfig(metadata)).toEqual({ ...config, format_id: 'amvision.workflow-app-mode.v2' })
-    expect(readWorkflowAppModeConfig({ app_mode: config })).toBeNull()
+    expect(readWorkflowAppModeConfig({ app_mode: { ...config, format_id: 'unknown' } })).toBeNull()
     for (const rows of [0, -1, 1.5, 4, '2', null, true]) {
       expect(readWorkflowAppModeConfig({ app_mode: {
         ...config, format_id: 'amvision.workflow-app-mode.v2', displays: [{ ...display, rows }],
@@ -94,7 +89,7 @@ describe('workflow app mode metadata', () => {
   it('rejects duplicate, empty, or invalid display configuration', () => {
     expect(readWorkflowAppModeConfig({
       app_mode: {
-        format_id: 'amvision.workflow-app-mode.v1',
+        format_id: 'amvision.workflow-app-mode.v2',
         displays: [
           { node_id: 'preview-1', output_port: 'preview' },
           { node_id: 'preview-1', output_port: 'preview' },
@@ -102,17 +97,17 @@ describe('workflow app mode metadata', () => {
       },
     })).toBeNull()
     expect(readWorkflowAppModeConfig({
-      app_mode: { format_id: 'amvision.workflow-app-mode.v1', displays: [] },
+      app_mode: { format_id: 'amvision.workflow-app-mode.v2', displays: [] },
     })).toBeNull()
     expect(readWorkflowAppModeConfig({
       app_mode: {
-        format_id: 'amvision.workflow-app-mode.v1',
+        format_id: 'amvision.workflow-app-mode.v2',
         displays: [{ node_id: 'preview-1', output_port: 'preview', size: 'huge' }],
       },
     })).toBeNull()
     expect(readWorkflowAppModeConfig({
       app_mode: {
-        format_id: 'amvision.workflow-app-mode.v1',
+        format_id: 'amvision.workflow-app-mode.v2',
         title: 'x'.repeat(129),
         displays: [{ node_id: 'preview-1', output_port: 'preview', size: 'medium' }],
       },

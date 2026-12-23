@@ -13,8 +13,7 @@ from backend.contracts.workflows.workflow_graph import (
 )
 
 WORKFLOW_APP_MODE_METADATA_KEY = "app_mode"
-WORKFLOW_APP_MODE_FORMAT = "amvision.workflow-app-mode.v1"
-WORKFLOW_APP_MODE_GRID_FORMAT = "amvision.workflow-app-mode.v2"
+WORKFLOW_APP_MODE_FORMAT = "amvision.workflow-app-mode.v2"
 
 
 class WorkflowAppModeDisplay(BaseModel):
@@ -26,7 +25,7 @@ class WorkflowAppModeDisplay(BaseModel):
     output_port: str
     title: str = Field(default="", max_length=128)
     size: Literal["quarter", "small", "medium", "wide", "three-quarters", "large"] = "medium"
-    # v2 按行跨度布局，v1 快照不增加字段。
+    # 默认一行，保持布局序列化稳定。
     rows: int = Field(default=1, strict=True, ge=1, le=3, exclude_if=lambda value: value == 1)
 
     @model_validator(mode="before")
@@ -61,7 +60,7 @@ class WorkflowAppModeConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    format_id: Literal[WORKFLOW_APP_MODE_FORMAT, WORKFLOW_APP_MODE_GRID_FORMAT] = WORKFLOW_APP_MODE_FORMAT
+    format_id: Literal[WORKFLOW_APP_MODE_FORMAT] = WORKFLOW_APP_MODE_FORMAT
     title: str = Field(default="", max_length=128)
     displays: tuple[WorkflowAppModeDisplay, ...] = Field(min_length=1)
 
@@ -76,11 +75,6 @@ class WorkflowAppModeConfig(BaseModel):
     def validate_unique_displays(self) -> WorkflowAppModeConfig:
         """拒绝重复显示 identity，数组顺序只用于布局。"""
 
-        if self.format_id == WORKFLOW_APP_MODE_FORMAT and any(
-            item.size not in ("small", "medium", "large") or "rows" in item.model_fields_set
-            for item in self.displays
-        ):
-            raise ValueError("自定义宽度或行跨度需要 App Mode v2")
         identities = [(item.node_id, item.output_port) for item in self.displays]
         if len(set(identities)) != len(identities):
             raise ValueError("displays 中的 node_id + output_port 不能重复")

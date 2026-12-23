@@ -120,16 +120,16 @@ def test_detection_deployment_sync_infer_health_app_runtime_smoke_executes_in_ex
         }
 
     _override_python_handler(
-        runtime_registry, "core.service.model-deployment.start", _start_handler
+        runtime_registry, "custom.amvar.system.model-deployment.start", _start_handler
     )
     _override_python_handler(
-        runtime_registry, "core.service.model-deployment.warmup", _warmup_handler
+        runtime_registry, "custom.amvar.system.model-deployment.warmup", _warmup_handler
     )
     _override_worker_task_handler(
         runtime_registry, "core.model.detection", _detect_handler
     )
     _override_python_handler(
-        runtime_registry, "core.service.model-deployment.health", _health_handler
+        runtime_registry, "custom.amvar.system.model-deployment.health", _health_handler
     )
 
     execution_result = executor.execute(
@@ -301,7 +301,7 @@ def test_detection_deployment_infer_opencv_health_app_runtime_smoke_returns_heal
         }
 
     _override_python_handler(
-        runtime_registry, "core.service.model-deployment.health", _health_handler
+        runtime_registry, "custom.amvar.system.model-deployment.health", _health_handler
     )
     _override_worker_task_handler(
         runtime_registry, "core.model.detection", _detect_handler
@@ -383,7 +383,7 @@ def test_detection_deployment_infer_opencv_health_zeromq_app_runtime_smoke_retur
         }
 
     _override_python_handler(
-        runtime_registry, "core.service.model-deployment.health", _health_handler
+        runtime_registry, "custom.amvar.system.model-deployment.health", _health_handler
     )
     _override_worker_task_handler(
         runtime_registry, "core.model.detection", _detect_handler
@@ -631,26 +631,26 @@ def test_detection_end_to_end_qr_crop_remap_app_runtime_smoke_returns_slim_stage
         }
 
     _override_python_handler(
-        runtime_registry, "core.service.dataset-import.submit", _submit_import_handler
+        runtime_registry, "custom.amvar.system.dataset-import.submit", _submit_import_handler
     )
     _override_python_handler(
-        runtime_registry, "core.service.dataset-export.submit", _submit_export_handler
+        runtime_registry, "custom.amvar.system.dataset-export.submit", _submit_export_handler
     )
     _override_python_handler(
-        runtime_registry, "core.service.model-training.submit", _submit_training_handler
+        runtime_registry, "custom.amvar.system.model-training.submit", _submit_training_handler
     )
     _override_python_handler(
         runtime_registry,
-        "core.service.model-evaluation.submit",
+        "custom.amvar.system.model-evaluation.submit",
         _submit_evaluation_handler,
     )
     _override_python_handler(
         runtime_registry,
-        "core.service.model-conversion.submit",
+        "custom.amvar.system.model-conversion.submit",
         _submit_conversion_handler,
     )
     _override_python_handler(
-        runtime_registry, "core.service.task.wait", _task_wait_handler
+        runtime_registry, "custom.amvar.system.task.wait", _task_wait_handler
     )
     _override_worker_task_handler(
         runtime_registry, "core.model.detection", _detect_handler
@@ -1298,26 +1298,26 @@ def _install_end_to_end_submit_chain_runtime_overrides(
         return {"body": task_payloads[task_id]}
 
     _override_python_handler(
-        runtime_registry, "core.service.dataset-import.submit", _submit_import_handler
+        runtime_registry, "custom.amvar.system.dataset-import.submit", _submit_import_handler
     )
     _override_python_handler(
-        runtime_registry, "core.service.dataset-export.submit", _submit_export_handler
+        runtime_registry, "custom.amvar.system.dataset-export.submit", _submit_export_handler
     )
     _override_python_handler(
-        runtime_registry, "core.service.model-training.submit", _submit_training_handler
+        runtime_registry, "custom.amvar.system.model-training.submit", _submit_training_handler
     )
     _override_python_handler(
         runtime_registry,
-        "core.service.model-evaluation.submit",
+        "custom.amvar.system.model-evaluation.submit",
         _submit_evaluation_handler,
     )
     _override_python_handler(
         runtime_registry,
-        "core.service.model-conversion.submit",
+        "custom.amvar.system.model-conversion.submit",
         _submit_conversion_handler,
     )
     _override_python_handler(
-        runtime_registry, "core.service.task.wait", _task_wait_handler
+        runtime_registry, "custom.amvar.system.task.wait", _task_wait_handler
     )
     return waited_task_ids
 

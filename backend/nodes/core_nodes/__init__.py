@@ -28,10 +28,7 @@ def get_core_node_specs() -> tuple[CoreNodeSpec, ...]:
                 details={"module_name": module_name},
             )
         loaded_specs.append(core_node_spec)
-    # 保留原签名供已保存图和不可变发布快照解析，编辑器只展示受管包。
-    from backend.service.application.workflows.host_operations import operation_specs
-
-    return (*loaded_specs, *operation_specs())
+    return tuple(loaded_specs)
 
 
 def _iter_core_node_module_names() -> tuple[str, ...]:

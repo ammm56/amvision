@@ -137,7 +137,7 @@ def _read_optional_path_parameter(raw_value: object) -> str | None:
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.io.value-preview",
+        node_type_id="custom.amvar.ui.value-preview",
         version="2.0.0",
         display_name="Value Preview",
         category="core.ui.preview",

@@ -77,7 +77,7 @@ it('renders image and false value after async completion through the editor feed
     focusGraphNode: vi.fn(), setActionError: actions.setActionError, setActionStatus: actions.setActionStatus,
   })
   actions.setPreviewFeedback(feedback.applyPreviewRunFeedback)
-  const template = { nodes: [{ node_id: 'image', node_type_id: 'core.io.image-preview', parameters: {} }], template_inputs: [], edges: [] }
+  const template = { nodes: [{ node_id: 'image', node_type_id: 'custom.amvar.ui.image-preview', parameters: {} }], template_inputs: [], edges: [] }
   const orchestration = useWorkflowSaveRunOrchestration({
     workflowApp: ref({}), isNewApp: computed(() => false), selectedProjectId: computed(() => 'p'),
     readNewWorkflowAppSaveBlocker: () => null, buildCurrentTemplate: () => template, buildCurrentApplication: () => ({ application_id: 'app', bindings: [] }),
@@ -90,8 +90,8 @@ it('renders image and false value after async completion through the editor feed
   await orchestration.runPreview()
   expect(displays.hasPreviewNodeDisplays.value).toBe(false)
   const terminal = { ...running, state: 'succeeded', node_records: [
-    { node_id: 'image', node_type_id: 'core.io.image-preview', outputs: { body: { type: 'image-preview', image: { transport_kind: 'inline-base64', media_type: 'image/png', image_base64: 'aW1hZ2U=', width: 2, height: 2 } } } },
-    { node_id: 'value', node_type_id: 'core.io.value-preview', outputs: { body: { type: 'value-preview', value: false } } },
+    { node_id: 'image', node_type_id: 'custom.amvar.ui.image-preview', outputs: { body: { type: 'image-preview', image: { transport_kind: 'inline-base64', media_type: 'image/png', image_base64: 'aW1hZ2U=', width: 2, height: 2 } } } },
+    { node_id: 'value', node_type_id: 'custom.amvar.ui.value-preview', outputs: { body: { type: 'value-preview', value: false } } },
   ] } as unknown as WorkflowPreviewRun
   for (const node of terminal.node_records as any[]) {
     send('display.updated',{node_id:node.node_id,node_type_id:node.node_type_id,output_port:'body',payload:node.outputs.body})

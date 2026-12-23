@@ -28,7 +28,7 @@ def _version(request: WorkflowNodeExecutionRequest) -> dict:
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.dataset-version.get",
+        node_type_id="custom.amvar.system.dataset-version.get",
         display_name="获取数据集版本",
         category="core.dataset.version",
         description="读取当前项目的数据集版本。版本留空时选最新版本，结果可连接到数据集导出的请求输入。",

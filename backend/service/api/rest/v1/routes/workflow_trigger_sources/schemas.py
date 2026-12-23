@@ -133,6 +133,7 @@ class WorkflowTriggerConfigurationUpdateBody(BaseModel):
     default_execution_metadata: dict[str, object] = Field(description="默认执行设置")
     result_mode: str = Field(description="结果回执模式")
     reply_timeout_seconds: int | None = Field(description="同步回执超时秒数")
+    match_rule: dict[str, object] | None = Field(default=None, description="PLC 匹配条件，省略时沿用原配置")
     rescan_confirmed: bool = Field(default=False, description="已确认按新规则重新扫描")
 
 

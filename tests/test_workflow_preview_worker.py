@@ -134,9 +134,9 @@ def test_memory_worker_streams_before_long_node_finishes(tmp_path, monkeypatch, 
         template, application = _build_file_metadata_application(multiple=True)
         template = template.model_copy(update={"nodes": (
             WorkflowGraphNode(node_id="text", node_type_id="core.logic.string-value", parameters={"value": "实时值"}),
-            WorkflowGraphNode(node_id="display", node_type_id="core.io.value-preview"),
+            WorkflowGraphNode(node_id="display", node_type_id="custom.amvar.ui.value-preview"),
             WorkflowGraphNode(node_id="delay", node_type_id="core.logic.delay", parameters={"seconds": 30}),
-            WorkflowGraphNode(node_id="image", node_type_id="core.io.image-preview", parameters={"response_transport_mode": "storage-ref"}),
+            WorkflowGraphNode(node_id="image", node_type_id="custom.amvar.ui.image-preview", parameters={"response_transport_mode": "storage-ref"}),
         ), "edges": (
             WorkflowGraphEdge(edge_id="show", source_node_id="text", source_port="value", target_node_id="display", target_port="value"),
             WorkflowGraphEdge(edge_id="wait", source_node_id="text", source_port="value", target_node_id="delay", target_port="value"),

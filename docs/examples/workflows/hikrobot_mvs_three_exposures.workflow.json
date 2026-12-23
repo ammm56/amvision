@@ -154,7 +154,7 @@
       },
       {
         "node_id": "view_front",
-        "node_type_id": "core.io.image-preview",
+        "node_type_id": "custom.amvar.ui.image-preview",
         "parameters": {
           "title": "曝光 1 · 800 μs",
           "response_transport_mode": "inline-base64"
@@ -191,7 +191,7 @@
       },
       {
         "node_id": "view_side",
-        "node_type_id": "core.io.image-preview",
+        "node_type_id": "custom.amvar.ui.image-preview",
         "parameters": {
           "title": "曝光 2 · 2500 μs",
           "response_transport_mode": "inline-base64"
@@ -228,7 +228,7 @@
       },
       {
         "node_id": "view_back",
-        "node_type_id": "core.io.image-preview",
+        "node_type_id": "custom.amvar.ui.image-preview",
         "parameters": {
           "title": "曝光 3 · 500 μs",
           "response_transport_mode": "inline-base64"

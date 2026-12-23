@@ -20,8 +20,8 @@ def migrate_presentation_connections(bundle: dict) -> dict:
             del display["overlay"]
             continue
         target, source = nodes.get(display["node_id"]), nodes.get(overlay.get("node_id"))
-        if (not target or target["node_type_id"] != "core.io.image-preview"
-                or not source or source["node_type_id"] != "core.io.value-display"
+        if (not target or target["node_type_id"] != "custom.amvar.ui.image-preview"
+                or not source or source["node_type_id"] != "custom.amvar.ui.value-display"
                 or overlay.get("output_port") != "body" or overlay.get("position", "top-left") != "top-left"):
             raise ValueError(f"旧 overlay 引用无效：{display['node_id']}")
         bindings = [edge for edge in edges if edge["target_node_id"] == target["node_id"] and edge["target_port"] == "presentation"]

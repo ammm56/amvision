@@ -24,6 +24,7 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
 )
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
+from tests.workflow_official_packages import official_packages
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.errors import (
     OperationCancelledError,
@@ -1239,7 +1240,7 @@ def _build_runtime_service(
         tmp_path,
         database_name="workflow-runtime-sanitization.db",
     )
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -1295,7 +1296,7 @@ def _build_image_decode_preview_template() -> WorkflowGraphTemplate:
             WorkflowGraphNode(
                 node_id="decode", node_type_id="core.io.image-base64-decode"
             ),
-            WorkflowGraphNode(node_id="preview", node_type_id="core.io.image-preview"),
+            WorkflowGraphNode(node_id="preview", node_type_id="custom.amvar.ui.image-preview"),
             WorkflowGraphNode(
                 node_id="response", node_type_id="core.output.http-response"
             ),
@@ -1359,7 +1360,7 @@ def _build_image_decode_save_preview_template() -> WorkflowGraphTemplate:
             ),
             WorkflowGraphNode(
                 node_id="preview",
-                node_type_id="core.io.image-preview",
+                node_type_id="custom.amvar.ui.image-preview",
                 parameters={"response_transport_mode": "storage-ref"},
             ),
             WorkflowGraphNode(
@@ -1492,6 +1493,8 @@ class _FakeWorkerManager:
         - worker_result：预置的同步执行结果。
         """
 
+        self.paused: list[str] = []
+        self.continuations = SimpleNamespace(pause=self.paused.append)
         self.worker_result = worker_result
         self.invoke_error = invoke_error
         self.last_invoke_kwargs: dict[str, object] = {}

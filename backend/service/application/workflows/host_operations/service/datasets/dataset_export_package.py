@@ -67,7 +67,7 @@ def _resolve_package_object_key(
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.dataset-export.package",
+        node_type_id="custom.amvar.system.dataset-export.package",
         display_name="Package Dataset Export",
         category="core.dataset.export",
         description=(

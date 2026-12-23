@@ -61,7 +61,7 @@ def test_invalid_preview_scope_and_device_side_effects():
             checked_entry_template(template, target, lambda _: None)
     from types import SimpleNamespace
 
-    for kind in ("core.service.dataset-export.submit", "external.plc.write"):
+    for kind in ("custom.amvar.system.dataset-export.submit", "external.plc.write"):
         external = SimpleNamespace(node_type_id=kind, capability_tags=(),
                                    implementation_kind="custom-node", metadata={})
         with pytest.raises(InvalidRequestError, match="副作用"):

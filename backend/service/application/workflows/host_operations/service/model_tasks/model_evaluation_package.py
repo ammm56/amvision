@@ -93,7 +93,7 @@ def _resolve_package_object_key(
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-evaluation.package",
+        node_type_id="custom.amvar.system.model-evaluation.package",
         display_name="Package Evaluation Result",
         category="core.model.lifecycle",
         description=(

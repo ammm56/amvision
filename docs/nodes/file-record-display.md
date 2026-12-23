@@ -10,7 +10,7 @@
 | Append JSONL | `core.output.jsonl-append-local` | `value` 对象；`save_location` 参数或同名输入 | `receipt` value.v1 |
 | Read JSONL | `core.io.jsonl-load-local` | `file` 或 `path` 输入/`local_path` 参数；`cursor`；`snapshot_end`；读取预算 | `records`、`next_cursor`、`snapshot_end`、`has_more`、`status`，均为 value.v1 |
 | File Summary | `core.io.file-summary` | 同一文件来源；`state_path` 输入或参数；`reducers`；可选 `condition`；读取预算 | `snapshot` value.v1 |
-| Value Display | `core.io.value-display` | `value`；可选 `context`；`fields`、`title` | `body` response-body.v1，`type=value-display` |
+| Value Display | `custom.amvar.ui.value-display` | `value`；可选 `context`；`fields`、`title` | `body` response-body.v1，`type=value-display` |
 
 Append JSONL 沿用当前统一的 Save Location 机制：绝对路径保存到本机磁盘，相对位置由 ObjectStore 解析。没有新增第二套目录/文件名解析器。Read JSONL 和 File Summary 的 `file` 输入采用既有文件记录格式；Append 回执中的 `file.local_path` 可通过 Value Field Extract 接到 `path`。
 

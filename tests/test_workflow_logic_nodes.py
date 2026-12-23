@@ -81,7 +81,7 @@ def _build_logic_template(*, task_id: str) -> WorkflowGraphTemplate:
         nodes=(
             WorkflowGraphNode(
                 node_id="task_get",
-                node_type_id="core.service.task.get",
+                node_type_id="custom.amvar.system.task.get",
                 parameters={"task_id": task_id, "include_events": False},
             ),
             WorkflowGraphNode(

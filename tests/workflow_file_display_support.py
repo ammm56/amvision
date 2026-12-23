@@ -98,7 +98,7 @@ def build_file_display_graph(
     field("yield_field", "yield", "value", "yield", "presentation")
     node(
         "values",
-        "core.io.value-display",
+        "custom.amvar.ui.value-display",
         fields=[
             {"path": "summary.totals." + key, "label": label, "format": "integer"}
             for key, label in (
@@ -116,7 +116,7 @@ def build_file_display_graph(
     ]
     if image_path:
         node("image", "core.io.image-load-local", local_path=str(image_path))
-        node("preview", "core.io.image-preview")
+        node("preview", "custom.amvar.ui.image-preview")
         edge("image", "image", "preview", "image")
         edge("context", "value", "preview", "presentation_context")
         edge("values", "body", "preview", "presentation")
@@ -183,7 +183,7 @@ def build_file_display_graph(
             ],
             metadata={
                 "app_mode": {
-                    "format_id": "amvision.workflow-app-mode.v1",
+                    "format_id": "amvision.workflow-app-mode.v2",
                     "title": "",
                     "displays": displays,
                 }

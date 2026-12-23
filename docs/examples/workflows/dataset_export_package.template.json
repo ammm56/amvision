@@ -12,7 +12,7 @@
     },
     {
       "node_id": "package_export",
-      "node_type_id": "core.service.dataset-export.package",
+      "node_type_id": "custom.amvar.system.dataset-export.package",
       "parameters": {
         "cleanup_on_completion": false
       }

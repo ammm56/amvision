@@ -303,7 +303,7 @@ def build(application, template):
         )
         put(
             "values_" + name,
-            "core.io.value-preview",
+            "custom.amvar.ui.value-preview",
             {
                 "title": title + " / 数值与阈值",
                 "path": "items",

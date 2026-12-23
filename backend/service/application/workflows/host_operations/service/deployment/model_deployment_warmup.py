@@ -20,7 +20,7 @@ def _model_deployment_warmup_handler(request) -> dict[str, object]:
 
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
-        node_type_id="core.service.model-deployment.warmup",
+        node_type_id="custom.amvar.system.model-deployment.warmup",
         display_name="Warmup Deployment",
         category="core.deployment.runtime",
         description="按 task_type 预热指定 sync 或 async 通道上的 deployment 进程。",

@@ -2,10 +2,9 @@ import { displayRole } from '../node-roles'
 import type { FlowApplication, NodeDefinition, WorkflowGraphNode, WorkflowGraphEdge, WorkflowJsonObject } from '../types'
 
 
-export const WORKFLOW_APP_MODE_FORMAT = 'amvision.workflow-app-mode.v1' as const
+export const WORKFLOW_APP_MODE_FORMAT = 'amvision.workflow-app-mode.v2' as const
 export const WORKFLOW_APP_MODE_METADATA_KEY = 'app_mode'
 
-export const GRID_FORMAT = 'amvision.workflow-app-mode.v2'
 export const panelColumns = { quarter: 3, small: 4, medium: 6, wide: 8, 'three-quarters': 9, large: 12 } as const
 export type WorkflowAppModeDisplaySize = keyof typeof panelColumns
 export const panelSizes = Object.keys(panelColumns) as WorkflowAppModeDisplaySize[]
@@ -23,10 +22,6 @@ export function panelStyle(display: WorkflowAppModeDisplay) {
 
 export const panelWidths = { quarter: '1/4', small: '1/3', medium: '1/2', wide: '2/3', 'three-quarters': '3/4', large: '100%' } as const
 
-export function needsGrid(display: Pick<WorkflowAppModeDisplay, 'size' | 'rows'>) {
-  return !['small', 'medium', 'large'].includes(display.size) || (display.rows ?? 1) !== 1
-}
-
 export interface WorkflowAppModeDisplay {
   node_id: string
   output_port: string
@@ -36,7 +31,7 @@ export interface WorkflowAppModeDisplay {
 }
 
 export interface WorkflowAppModeConfig {
-  format_id: typeof WORKFLOW_APP_MODE_FORMAT | typeof GRID_FORMAT
+  format_id: typeof WORKFLOW_APP_MODE_FORMAT
   title: string
   displays: WorkflowAppModeDisplay[]
 }
@@ -130,7 +125,7 @@ function readSize(value: unknown): WorkflowAppModeDisplaySize | null {
 /** 读取编辑器 metadata 中的App Mode 配置，旧版不接受扩展尺寸。 */
 export function readWorkflowAppModeConfig(metadata: WorkflowJsonObject): WorkflowAppModeConfig | null {
   const rawConfig = metadata[WORKFLOW_APP_MODE_METADATA_KEY]
-  if (!isObject(rawConfig) || (rawConfig.format_id !== WORKFLOW_APP_MODE_FORMAT && rawConfig.format_id !== GRID_FORMAT) || !Array.isArray(rawConfig.displays)) return null
+  if (!isObject(rawConfig) || rawConfig.format_id !== WORKFLOW_APP_MODE_FORMAT || !Array.isArray(rawConfig.displays)) return null
   const displays: WorkflowAppModeDisplay[] = []
   const identities = new Set<string>()
   for (const rawDisplay of rawConfig.displays) {
@@ -142,7 +137,6 @@ export function readWorkflowAppModeConfig(metadata: WorkflowJsonObject): Workflo
     const identity = `${nodeId}\u0000${outputPort}`
     if (!nodeId || !outputPort || displayTitle.length > 128 || !size || identities.has(identity)) return null
     if ('rows' in rawDisplay && ![1, 2, 3].some(n => rawDisplay.rows === n)) return null
-    if (rawConfig.format_id === WORKFLOW_APP_MODE_FORMAT && ('rows' in rawDisplay || needsGrid({ size }))) return null
     identities.add(identity)
     if ('overlay' in rawDisplay) return null // 旧配置必须显式迁移，不能静默丢失绑定。
     displays.push({
@@ -173,7 +167,7 @@ export function writeWorkflowAppModeConfig(
     return nextMetadata
   }
   nextMetadata[WORKFLOW_APP_MODE_METADATA_KEY] = {
-    format_id: config.displays.some(needsGrid) ? GRID_FORMAT : config.format_id,
+    format_id: WORKFLOW_APP_MODE_FORMAT,
     title: config.title.trim(),
     displays: config.displays.map((display) => ({
       node_id: display.node_id,

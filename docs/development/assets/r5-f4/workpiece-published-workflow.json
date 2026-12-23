@@ -67,7 +67,7 @@
     "metadata": {
       "project_id": "project-1",
       "app_mode": {
-        "format_id": "amvision.workflow-app-mode.v1",
+        "format_id": "amvision.workflow-app-mode.v2",
         "title": "R5 F4 工件测量",
         "displays": [
           {
@@ -11479,7 +11479,7 @@
       },
       {
         "node_id": "table",
-        "node_type_id": "core.io.value-preview",
+        "node_type_id": "custom.amvar.ui.value-preview",
         "parameters": {
           "title": "Measurements",
           "display_mode": "table",
@@ -13717,7 +13717,7 @@
     "application_id": "cloud-transport-app",
     "nodes": [
       {
-        "node_type_id": "core.io.value-preview",
+        "node_type_id": "custom.amvar.ui.value-preview",
         "version": "0.1.8",
         "implementation_kind": "core-node",
         "runtime_kind": "python-callable",

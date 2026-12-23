@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from functools import cache
 
 import pytest
 
@@ -17,6 +18,7 @@ from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 
 
+@cache
 def _build_repository_node_catalog_registry() -> NodeCatalogRegistry:
     """构建同时包含核心节点与仓库 custom node pack 的目录。"""
 
@@ -41,7 +43,7 @@ def test_detection_deployment_lifecycle_example_documents_are_valid() -> None:
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -111,7 +113,7 @@ def test_detection_deployment_sync_infer_health_example_documents_are_valid() ->
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -233,7 +235,7 @@ def test_task_native_direct_model_example_documents_are_valid(
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -1427,7 +1429,7 @@ def test_industrial_single_frame_detection_position_gate_documents_are_valid() -
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -2426,7 +2428,7 @@ def test_industrial_single_frame_segments_continuity_gate_documents_are_valid() 
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -3055,7 +3057,7 @@ def test_industrial_local_directory_batch_input_documents_are_valid() -> None:
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -3129,7 +3131,7 @@ def test_industrial_local_directory_polling_cursor_guard_documents_are_valid() -
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -3205,7 +3207,7 @@ def test_industrial_local_directory_batch_detection_position_gate_documents_are_
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -3567,7 +3569,7 @@ def test_industrial_local_directory_batch_segments_continuity_gate_documents_are
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -3680,7 +3682,7 @@ def test_industrial_local_directory_batch_regions_continuity_gate_documents_are_
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -4161,7 +4163,7 @@ def test_dataset_export_package_example_documents_are_valid() -> None:
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -4170,7 +4172,7 @@ def test_dataset_export_package_example_documents_are_valid() -> None:
 
     assert [node.node_type_id for node in template.nodes] == [
         "core.io.template-input.object",
-        "core.service.dataset-export.package",
+        "custom.amvar.system.dataset-export.package",
     ]
     assert template.nodes[1].parameters["cleanup_on_completion"] is False
     assert template.metadata["example_kind"] == "dataset-export-package"
@@ -4201,7 +4203,7 @@ def test_detection_evaluation_package_example_documents_are_valid() -> None:
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),
@@ -4250,35 +4252,35 @@ def test_detection_evaluation_package_example_documents_are_valid() -> None:
         pytest.param(
             "dataset_import_upload",
             "dataset-import-upload",
-            "core.service.dataset-import.submit",
+            "custom.amvar.system.dataset-import.submit",
             ["request_payload", "request_package", "submission_body"],
             id="dataset-import-upload",
         ),
         pytest.param(
             "dataset_export_submit",
             "dataset-export-submit",
-            "core.service.dataset-export.submit",
+            "custom.amvar.system.dataset-export.submit",
             ["request_payload", "submission_body"],
             id="dataset-export-submit",
         ),
         pytest.param(
             "detection_training_submit",
             "detection-training-submit",
-            "core.service.model-training.submit",
+            "custom.amvar.system.model-training.submit",
             ["request_payload", "submission_body"],
             id="detection-training-submit",
         ),
         pytest.param(
             "detection_evaluation_submit",
             "detection-evaluation-submit",
-            "core.service.model-evaluation.submit",
+            "custom.amvar.system.model-evaluation.submit",
             ["request_payload", "submission_body"],
             id="detection-evaluation-submit",
         ),
         pytest.param(
             "detection_conversion_submit",
             "detection-conversion-submit",
-            "core.service.model-conversion.submit",
+            "custom.amvar.system.model-conversion.submit",
             ["request_payload", "submission_body"],
             id="detection-conversion-submit",
         ),
@@ -4304,7 +4306,7 @@ def test_submit_and_import_example_documents_are_valid(
         json.loads(application_path.read_text(encoding="utf-8"))
     )
 
-    registry = NodeCatalogRegistry()
+    registry = _build_repository_node_catalog_registry()
     validate_workflow_graph_template(
         template=template,
         node_definitions=registry.get_workflow_node_definitions(),

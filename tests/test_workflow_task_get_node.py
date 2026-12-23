@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from tests.workflow_editor_graph_support import execute_editor_graph
-
 from pathlib import Path
 
 from backend.contracts.workflows.workflow_graph import (
@@ -15,14 +13,35 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphOutput,
     WorkflowGraphTemplate,
 )
-from backend.service.application.tasks.task_service import CreateTaskRequest, SqlAlchemyTaskService
-from backend.service.application.workflows.runtime_service import (WorkflowRuntimeService)
-from backend.service.application.workflows.workflow_service import LocalWorkflowJsonService
-from tests.test_workflow_runtime_sanitization import _build_runtime_service as _build_base_runtime_service
+from backend.service.application.tasks.task_service import (
+    CreateTaskRequest,
+    SqlAlchemyTaskService,
+)
+from backend.service.application.workflows.runtime_service import WorkflowRuntimeService
+from backend.service.application.workflows.workflow_service import (
+    LocalWorkflowJsonService,
+)
+from tests.test_workflow_runtime_sanitization import (
+    _build_runtime_service as _build_base_runtime_service,
+)
+from tests.workflow_official_packages import execute_snapshot
 
 
-def test_preview_run_task_get_node_reads_existing_task_detail(tmp_path: Path) -> None:
-    """验证 task.get 节点可以在 preview run 中返回任务详情。"""
+def test_task_get_preview_has_no_system_access(tmp_path: Path) -> None:
+    """图预览不能借用正式快照的系统服务权限。"""
+    from tests.workflow_editor_graph_support import execute_editor_graph
+
+    service, _, _ = _build_task_runtime_service(tmp_path)
+    result = execute_editor_graph(
+        service, project_id="project-1", application=_build_task_get_application(),
+        template=_build_task_get_template(task_id="not-submitted"), input_bindings={},
+    )
+    assert result.state == "failed" and not result.outputs
+    assert result.error_message == "请使用正式运行实例调用系统能力"
+
+
+def test_snapshot_run_task_get_node_reads_existing_task_detail(tmp_path: Path) -> None:
+    """验证 task.get 节点可以在正式快照中返回任务详情。"""
 
     service, _, session_factory = _build_task_runtime_service(tmp_path)
     task_record = SqlAlchemyTaskService(session_factory).create_task(
@@ -36,17 +55,16 @@ def test_preview_run_task_get_node_reads_existing_task_detail(tmp_path: Path) ->
         )
     )
 
-    preview_run = execute_editor_graph(service, project_id="project-1", application=_build_task_get_application(), template=_build_task_get_template(task_id=task_record.task_id, include_events=True), input_bindings={})
+    snapshot_run = execute_snapshot(service, project_id="project-1", application=_build_task_get_application(), template=_build_task_get_template(task_id=task_record.task_id, include_events=True), input_bindings={})
 
-    assert preview_run.state == "succeeded"
-    body = preview_run.outputs["task_body"]
+    body = snapshot_run.outputs["task_body"]
     assert body["task_id"] == task_record.task_id
     assert body["task_kind"] == "demo-task"
     assert body["task_spec"]["dataset_id"] == "dataset-1"
     assert body["events"][0]["event_type"] == "status"
 
 
-def test_preview_run_task_get_node_defaults_to_lightweight_detail(tmp_path: Path) -> None:
+def test_snapshot_run_task_get_node_defaults_to_lightweight_detail(tmp_path: Path) -> None:
     """验证 task.get 节点默认不返回事件列表。"""
 
     service, _, session_factory = _build_task_runtime_service(tmp_path)
@@ -60,16 +78,15 @@ def test_preview_run_task_get_node_defaults_to_lightweight_detail(tmp_path: Path
         )
     )
 
-    preview_run = execute_editor_graph(service, project_id="project-1", application=_build_task_get_application(), template=_build_task_get_template(task_id=task_record.task_id), input_bindings={})
+    snapshot_run = execute_snapshot(service, project_id="project-1", application=_build_task_get_application(), template=_build_task_get_template(task_id=task_record.task_id), input_bindings={})
 
-    assert preview_run.state == "succeeded"
-    body = preview_run.outputs["task_body"]
+    body = snapshot_run.outputs["task_body"]
     assert body["task_id"] == task_record.task_id
     assert body["task_kind"] == "demo-task-default-lightweight"
     assert body["events"] == []
 
 
-def test_preview_run_task_get_node_accepts_dynamic_request_payload(tmp_path: Path) -> None:
+def test_snapshot_run_task_get_node_accepts_dynamic_request_payload(tmp_path: Path) -> None:
     """验证 task.get 节点可以从 request 输入读取动态 task_id。"""
 
     service, _, session_factory = _build_task_runtime_service(tmp_path)
@@ -84,7 +101,7 @@ def test_preview_run_task_get_node_accepts_dynamic_request_payload(tmp_path: Pat
         )
     )
 
-    preview_run = execute_editor_graph(service, project_id="project-1", application=_build_dynamic_task_get_application(), template=_build_dynamic_task_get_template(), input_bindings={
+    snapshot_run = execute_snapshot(service, project_id="project-1", application=_build_dynamic_task_get_application(), template=_build_dynamic_task_get_template(), input_bindings={
                 "request_payload": {
                     "value": {
                         "task_id": task_record.task_id,
@@ -93,8 +110,7 @@ def test_preview_run_task_get_node_accepts_dynamic_request_payload(tmp_path: Pat
                 }
             })
 
-    assert preview_run.state == "succeeded"
-    body = preview_run.outputs["task_body"]
+    body = snapshot_run.outputs["task_body"]
     assert body["task_id"] == task_record.task_id
     assert body["task_kind"] == "demo-task-dynamic"
     assert body["task_spec"]["dataset_id"] == "dataset-dynamic-1"
@@ -106,7 +122,7 @@ def _build_task_runtime_service(
 ) -> tuple[WorkflowRuntimeService, LocalWorkflowJsonService, object]:
     """构造支持 task.get 节点测试的 runtime service。"""
 
-    service, workflow_service, node_catalog_registry = _build_base_runtime_service(tmp_path)
+    service, workflow_service, _node_catalog_registry = _build_base_runtime_service(tmp_path)
     return service, workflow_service, service.session_factory
 
 
@@ -124,7 +140,7 @@ def _build_task_get_template(*, task_id: str, include_events: bool | None = None
         nodes=(
             WorkflowGraphNode(
                 node_id="task_get",
-                node_type_id="core.service.task.get",
+                node_type_id="custom.amvar.system.task.get",
                 parameters=parameters,
             ),
         ),
@@ -179,7 +195,7 @@ def _build_dynamic_task_get_template() -> WorkflowGraphTemplate:
         nodes=(
             WorkflowGraphNode(
                 node_id="task_get",
-                node_type_id="core.service.task.get",
+                node_type_id="custom.amvar.system.task.get",
                 parameters={},
             ),
         ),

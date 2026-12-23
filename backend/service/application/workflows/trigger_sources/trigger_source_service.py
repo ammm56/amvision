@@ -177,6 +177,7 @@ class WorkflowTriggerSourceService:
         session_factory: SessionFactory,
         trigger_source_supervisor: "TriggerSourceSupervisor | None" = None,
         dataset_storage: "LocalDatasetStorage | None" = None,
+        node_catalog_registry=None,
         workflow_runtime_worker_manager: "WorkflowRuntimeWorkerManager | None" = None,
         local_shared_default_reply_timeout_seconds: int = 30,
         local_shared_response_ack_timeout_seconds: float = 30.0,
@@ -193,6 +194,7 @@ class WorkflowTriggerSourceService:
         self.session_factory = session_factory
         self.trigger_source_supervisor = trigger_source_supervisor
         self.dataset_storage = dataset_storage
+        self.node_catalog_registry = node_catalog_registry
         self.workflow_runtime_worker_manager = workflow_runtime_worker_manager
         if local_shared_default_reply_timeout_seconds <= 0:
             raise ValueError("local_shared_default_reply_timeout_seconds 必须大于 0")
@@ -334,6 +336,7 @@ class WorkflowTriggerSourceService:
         reply_timeout_seconds: int | None,
         rescan_confirmed: bool,
         updated_by: str,
+        match_rule: dict[str, object] | None = None,
         workflow_runtime_id: str | None = None,
         entry_id: str | None = None,
     ) -> WorkflowTriggerSource:
@@ -353,6 +356,8 @@ class WorkflowTriggerSourceService:
             )
             if source.metadata.get(_CONFIGURATION_OPERATION_KEY) == operation_id:
                 return source
+            if match_rule is not None and source.trigger_kind != "plc-register":
+                raise InvalidRequestError("仅 PLC 触发入口支持编辑匹配条件")
             if target_runtime_id != source.workflow_runtime_id and (
                 workflow_runtime_id is None
                 or unit_of_work.workflow_runtime.get_workflow_app_runtime(
@@ -387,7 +392,7 @@ class WorkflowTriggerSourceService:
                     display_name=display_name,
                     submit_mode=source.submit_mode,
                     transport_config=transport_config,
-                    match_rule=source.match_rule,
+                    match_rule=source.match_rule if match_rule is None else match_rule,
                     input_binding_mapping=input_binding_mapping,
                     result_mapping=result_mapping,
                     default_execution_metadata=default_execution_metadata,
@@ -412,6 +417,7 @@ class WorkflowTriggerSourceService:
             )
             self._validate_trigger_source_resource_binding(
                 unit_of_work=unit_of_work,
+                version_id=validated.workflow_app_version_id,
                 request=configuration,
                 existing_trigger_source_id=source.trigger_source_id,
             )
@@ -421,6 +427,7 @@ class WorkflowTriggerSourceService:
                 display_name=configuration.display_name,
                 entry_id=configuration.entry_id,
                 transport_config=dict(configuration.transport_config or {}),
+                match_rule=dict(configuration.match_rule or {}),
                 input_binding_mapping=mappings,
                 result_mapping=results,
                 default_execution_metadata=dict(
@@ -706,6 +713,7 @@ class WorkflowTriggerSourceService:
             )
             self._validate_trigger_source_resource_binding(
                 unit_of_work=unit_of_work,
+                version_id=validated_contract.workflow_app_version_id,
                 request=request,
                 existing_trigger_source_id=None,
             )
@@ -910,6 +918,7 @@ class WorkflowTriggerSourceService:
             )
             self._validate_trigger_source_resource_binding(
                 unit_of_work=unit_of_work,
+                version_id=validated_contract.workflow_app_version_id,
                 request=WorkflowTriggerSourceCreateRequest(
                     trigger_source_id=trigger_source.trigger_source_id,
                     project_id=trigger_source.project_id,
@@ -1908,12 +1917,43 @@ class WorkflowTriggerSourceService:
         *,
         unit_of_work: SqlAlchemyUnitOfWork,
         request: WorkflowTriggerSourceCreateRequest,
+        version_id: str,
         existing_trigger_source_id: str | None,
     ) -> None:
         """校验 TriggerSource 协议监听资源是否可安全占用。"""
 
-        if request.trigger_kind != _ZEROMQ_TRIGGER_KIND:
+        if request.trigger_kind == "plc-register":
+            from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
+            from backend.service.application.workflows.project_runtime.catalog import validate_bindings
+            from backend.service.infrastructure.integrations.modbus.plc_register_trigger_adapter import (
+                validate_plc_trigger,
+            )
+
+            routes = {}
+            if "read_node_id" in request.transport_config:
+                version = unit_of_work.workflow_runtime.get_workflow_app_version(version_id)
+                if not version or not self.node_catalog_registry or not self.dataset_storage:
+                    raise ResourceConflictError("无法核对发布版本的设备绑定")
+                template = WorkflowGraphTemplate.model_validate(
+                    self.dataset_storage.read_json(version.template_snapshot_object_key)
+                )
+                routes = validate_bindings(self, request.project_id, version.application_id, template)
+            validate_plc_trigger(request, routes)
             return
+
+        if request.trigger_kind == _ZEROMQ_TRIGGER_KIND:
+            self.validate_zeromq_binding(
+                unit_of_work=unit_of_work, request=request, existing_trigger_source_id=existing_trigger_source_id,
+            )
+
+    @staticmethod
+    def validate_zeromq_binding(
+        *,
+        unit_of_work: SqlAlchemyUnitOfWork,
+        request: WorkflowTriggerSourceCreateRequest,
+        existing_trigger_source_id: str | None,
+    ) -> None:
+        """导入预检时尚未创建目标版本，地址冲突仅按已登记入口检查。"""
         bind_endpoint = _read_zeromq_bind_endpoint(request.transport_config)
         for (
             trigger_source

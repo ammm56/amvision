@@ -21,6 +21,7 @@ from backend.contracts.workflows.workflow_graph import (
 )
 from backend.nodes import ExecutionImageRegistry, build_memory_image_payload
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
+from tests.workflow_official_packages import official_packages
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.datasets.exports.delivery import DatasetExportPackage
 from backend.service.application.deployments import PublishedInferenceResult
@@ -346,7 +347,7 @@ def test_runtime_registry_loader_registers_core_basic_nodes(
 ) -> None:
     """验证 runtime registry loader 会为基础 core 节点注册可执行 handler。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -380,7 +381,7 @@ def test_runtime_registry_loader_registers_core_basic_nodes(
             ),
             WorkflowGraphNode(
                 node_id="preview",
-                node_type_id="core.io.image-preview",
+                node_type_id="custom.amvar.ui.image-preview",
                 parameters={"title": "Saved Preview"},
             ),
             WorkflowGraphNode(
@@ -458,12 +459,12 @@ def test_runtime_registry_loader_registers_core_basic_nodes(
     assert dataset_storage.resolve("workflow/previews/saved-source.png").is_file()
 
 
-def test_runtime_registry_loader_registers_core_service_nodes(
+def test_runtime_registry_loader_registers_official_service_nodes(
     tmp_path: Path,
 ) -> None:
-    """验证 runtime registry loader 会为内建 service nodes 注册 handler。"""
+    """验证 runtime registry loader 会为官方系统节点包 注册 handler。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -476,22 +477,22 @@ def test_runtime_registry_loader_registers_core_service_nodes(
     runtime_registry = runtime_registry_loader.get_runtime_registry()
 
     expected_node_type_ids = {
-        "core.service.dataset-version.get",
-        "core.service.dataset-export.package",
-        "core.service.dataset-export.submit",
-        "core.service.model-training.submit",
-        "core.service.model-conversion.submit",
-        "core.service.model-deployment.health",
-        "core.service.model-deployment.reset",
-        "core.service.model-deployment.start",
-        "core.service.model-deployment.status",
-        "core.service.model-deployment.stop",
-        "core.service.model-deployment.warmup",
-        "core.service.model-validation-session.create",
-        "core.service.model-evaluation.package",
-        "core.service.model-evaluation.submit",
-        "core.service.model-deployment.create",
-        "core.service.model-inference.submit",
+        "custom.amvar.system.dataset-version.get",
+        "custom.amvar.system.dataset-export.package",
+        "custom.amvar.system.dataset-export.submit",
+        "custom.amvar.system.model-training.submit",
+        "custom.amvar.system.model-conversion.submit",
+        "custom.amvar.system.model-deployment.health",
+        "custom.amvar.system.model-deployment.reset",
+        "custom.amvar.system.model-deployment.start",
+        "custom.amvar.system.model-deployment.status",
+        "custom.amvar.system.model-deployment.stop",
+        "custom.amvar.system.model-deployment.warmup",
+        "custom.amvar.system.model-validation-session.create",
+        "custom.amvar.system.model-evaluation.package",
+        "custom.amvar.system.model-evaluation.submit",
+        "custom.amvar.system.model-deployment.create",
+        "custom.amvar.system.model-inference.submit",
         "core.model.detection",
         "core.model.segmentation",
         "core.model.classification",
@@ -503,7 +504,7 @@ def test_runtime_registry_loader_registers_core_service_nodes(
         assert runtime_registry.has_registered_handler(node_definition=node_definition)
 
     stop_node_definition = runtime_registry.get_node_definition(
-        "core.service.model-deployment.stop"
+        "custom.amvar.system.model-deployment.stop"
     )
     assert [port.name for port in stop_node_definition.input_ports] == [
         "request",
@@ -560,7 +561,7 @@ def test_core_training_service_node_uses_runtime_context(
 ) -> None:
     """验证 core 训练 service node 会通过 runtime context 调用现有 service。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -612,7 +613,7 @@ def test_core_training_service_node_uses_runtime_context(
         nodes=(
             WorkflowGraphNode(
                 node_id="train",
-                node_type_id="core.service.model-training.submit",
+                node_type_id="custom.amvar.system.model-training.submit",
                 parameters={
                     "task_type": "detection",
                     "model_type": "yolox",
@@ -660,7 +661,7 @@ def test_core_dataset_export_package_service_node_uses_runtime_context_and_regis
 ) -> None:
     """验证 core 数据集导出打包节点会调用 delivery service，并登记临时 zip cleanup。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -721,7 +722,7 @@ def test_core_dataset_export_package_service_node_uses_runtime_context_and_regis
         nodes=(
             WorkflowGraphNode(
                 node_id="package",
-                node_type_id="core.service.dataset-export.package",
+                node_type_id="custom.amvar.system.dataset-export.package",
                 parameters={
                     "dataset_export_id": "dataset-export-1",
                     "cleanup_on_completion": True,
@@ -770,7 +771,7 @@ def test_core_model_evaluation_package_service_node_uses_runtime_context_and_reg
 ) -> None:
     """验证 core model evaluation package 节点会调用 task service，并登记临时 zip cleanup。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -826,7 +827,7 @@ def test_core_model_evaluation_package_service_node_uses_runtime_context_and_reg
         nodes=(
             WorkflowGraphNode(
                 node_id="package",
-                node_type_id="core.service.model-evaluation.package",
+                node_type_id="custom.amvar.system.model-evaluation.package",
                 parameters={
                     "task_type": "detection",
                     "task_id": "task-evaluation-1",
@@ -1743,10 +1744,10 @@ def test_core_model_inference_submit_node_auto_starts_async_process(
 
     assert (
         model_inference_submit_node.CORE_NODE_SPEC.node_definition.node_type_id
-        == "core.service.model-inference.submit"
+        == "custom.amvar.system.model-inference.submit"
     )
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -1845,7 +1846,7 @@ def test_core_model_inference_submit_node_auto_starts_async_process(
             ),
             WorkflowGraphNode(
                 node_id="infer",
-                node_type_id="core.service.model-inference.submit",
+                node_type_id="custom.amvar.system.model-inference.submit",
                 parameters={
                     "task_type": "detection",
                     "model_type": "yolox",
@@ -1918,7 +1919,7 @@ def test_core_detection_deployment_create_node_accepts_dynamic_request_payload(
 ) -> None:
     """验证 deployment.create 节点可以从 request 输入读取动态参数并显式写入 keep_warm。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -1965,7 +1966,7 @@ def test_core_detection_deployment_create_node_accepts_dynamic_request_payload(
         nodes=(
             WorkflowGraphNode(
                 node_id="create",
-                node_type_id="core.service.model-deployment.create",
+                node_type_id="custom.amvar.system.model-deployment.create",
                 parameters={},
             ),
         ),
@@ -2048,7 +2049,7 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
 ) -> None:
     """验证 deployment lifecycle 节点可以驱动 sync supervisor 的完整控制链。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -2107,7 +2108,7 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
         nodes=(
             WorkflowGraphNode(
                 node_id="start",
-                node_type_id="core.service.model-deployment.start",
+                node_type_id="custom.amvar.system.model-deployment.start",
                 parameters={
                     "task_type": "detection",
                     "deployment_instance_id": deployment_view.deployment_instance_id,
@@ -2116,7 +2117,7 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
             ),
             WorkflowGraphNode(
                 node_id="status",
-                node_type_id="core.service.model-deployment.status",
+                node_type_id="custom.amvar.system.model-deployment.status",
                 parameters={
                     "task_type": "detection",
                     "deployment_instance_id": deployment_view.deployment_instance_id,
@@ -2125,7 +2126,7 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
             ),
             WorkflowGraphNode(
                 node_id="warmup",
-                node_type_id="core.service.model-deployment.warmup",
+                node_type_id="custom.amvar.system.model-deployment.warmup",
                 parameters={
                     "task_type": "detection",
                     "deployment_instance_id": deployment_view.deployment_instance_id,
@@ -2134,7 +2135,7 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
             ),
             WorkflowGraphNode(
                 node_id="health",
-                node_type_id="core.service.model-deployment.health",
+                node_type_id="custom.amvar.system.model-deployment.health",
                 parameters={
                     "task_type": "detection",
                     "deployment_instance_id": deployment_view.deployment_instance_id,
@@ -2143,7 +2144,7 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
             ),
             WorkflowGraphNode(
                 node_id="reset",
-                node_type_id="core.service.model-deployment.reset",
+                node_type_id="custom.amvar.system.model-deployment.reset",
                 parameters={
                     "task_type": "detection",
                     "deployment_instance_id": deployment_view.deployment_instance_id,
@@ -2152,7 +2153,7 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
             ),
             WorkflowGraphNode(
                 node_id="stop",
-                node_type_id="core.service.model-deployment.stop",
+                node_type_id="custom.amvar.system.model-deployment.stop",
                 parameters={
                     "task_type": "detection",
                     "deployment_instance_id": deployment_view.deployment_instance_id,
@@ -2239,7 +2240,7 @@ def test_core_detection_deployment_health_node_uses_async_supervisor(
 ) -> None:
     """验证 deployment health 节点会按 runtime_mode 选择 async supervisor。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -2302,7 +2303,7 @@ def test_core_detection_deployment_health_node_uses_async_supervisor(
         nodes=(
             WorkflowGraphNode(
                 node_id="health",
-                node_type_id="core.service.model-deployment.health",
+                node_type_id="custom.amvar.system.model-deployment.health",
                 parameters={
                     "task_type": "detection",
                     "deployment_instance_id": deployment_view.deployment_instance_id,
@@ -2389,7 +2390,7 @@ def test_repository_opencv_node_pack_executes_filter_nodes(
                 node_type_id="custom.opencv.binary-threshold",
                 parameters={"threshold": 120, "max_value": 255},
             ),
-            WorkflowGraphNode(node_id="preview", node_type_id="core.io.image-preview"),
+            WorkflowGraphNode(node_id="preview", node_type_id="custom.amvar.ui.image-preview"),
             WorkflowGraphNode(
                 node_id="response", node_type_id="core.output.http-response"
             ),
@@ -2468,7 +2469,7 @@ def test_repository_opencv_node_pack_executes_filter_nodes(
         "core.io.template-input.image",
         "custom.opencv.gaussian-blur",
         "custom.opencv.binary-threshold",
-        "core.io.image-preview",
+        "custom.amvar.ui.image-preview",
         "core.output.http-response",
     ]
 
@@ -2606,7 +2607,7 @@ def test_repository_opencv_node_pack_executes_draw_detections_node(
                     "save_location": str(saved_image_path),
                 },
             ),
-            WorkflowGraphNode(node_id="preview", node_type_id="core.io.image-preview"),
+            WorkflowGraphNode(node_id="preview", node_type_id="custom.amvar.ui.image-preview"),
             WorkflowGraphNode(
                 node_id="response", node_type_id="core.output.http-response"
             ),
@@ -2839,7 +2840,7 @@ def test_repository_opencv_draw_detections_node_distinguishes_defaults_from_null
                 node_id="draw",
                 node_type_id="custom.opencv.draw-detections",
             ),
-            WorkflowGraphNode(node_id="preview", node_type_id="core.io.image-preview"),
+            WorkflowGraphNode(node_id="preview", node_type_id="custom.amvar.ui.image-preview"),
             WorkflowGraphNode(
                 node_id="response", node_type_id="core.output.http-response"
             ),
@@ -2987,7 +2988,7 @@ def test_repository_opencv_node_pack_executes_morphology_and_canny_nodes(
                     "l2_gradient": False,
                 },
             ),
-            WorkflowGraphNode(node_id="preview", node_type_id="core.io.image-preview"),
+            WorkflowGraphNode(node_id="preview", node_type_id="custom.amvar.ui.image-preview"),
             WorkflowGraphNode(
                 node_id="response", node_type_id="core.output.http-response"
             ),
@@ -3066,7 +3067,7 @@ def test_repository_opencv_node_pack_executes_morphology_and_canny_nodes(
         "core.io.template-input.image",
         "custom.opencv.morphology",
         "custom.opencv.canny",
-        "core.io.image-preview",
+        "custom.amvar.ui.image-preview",
         "core.output.http-response",
     ]
 

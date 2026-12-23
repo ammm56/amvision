@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.nodes.core_catalog import get_core_workflow_node_definitions
+from custom_nodes.amvar_system_nodes.backend.entry import OPERATIONS
 from backend.service.application.workflows.host_operations.service.datasets.dataset_version_get import CORE_NODE_SPEC
 from backend.nodes.core_nodes.support.service.parameters import (
     overlay_parameters_from_object_input,
@@ -19,9 +20,11 @@ from tests.test_workflow_project_scope import submission
 
 def test_every_service_has_explicit_scopes():
     """防止新增服务漏配检查。"""
-    assert {"core.service." + k for k in SERVICE_SCOPES} == {
-        d.node_type_id for d in get_core_workflow_node_definitions() if d.node_type_id.startswith("core.service.")
-    }
+    assert {"custom.amvar.system." + k for k in SERVICE_SCOPES} == set(OPERATIONS)
+    assert not any(
+        d.node_type_id.startswith(("custom.amvar.system.", "custom.amvar.ui."))
+        for d in get_core_workflow_node_definitions()
+    )
 
 
 def test_check_actor_after_input(monkeypatch):
@@ -57,11 +60,11 @@ def test_static_service_scope_matches_task_route():
     settings = SimpleNamespace(auth=auth)
     request = submission({"task_type": "classification"}, {"task_type": "detection"})
     request.execution_metadata["created_by"] = "operator"
-    request = replace(request, node_definition=SimpleNamespace(node_type_id="core.service.model-training.submit"))
+    request = replace(request, node_definition=SimpleNamespace(node_type_id="custom.amvar.system.model-training.submit"))
     authorize_service(settings, None, overlay_parameters_from_object_input(request))
     with pytest.raises(PermissionDeniedError):
         authorize_service(settings, None, request)
-    request = replace(request, node_definition=SimpleNamespace(node_type_id="core.service.model-deployment.start"))
+    request = replace(request, node_definition=SimpleNamespace(node_type_id="custom.amvar.system.model-deployment.start"))
     user.scopes = ("models:write",)
     with pytest.raises(PermissionDeniedError):
         authorize_service(settings, None, request)
