@@ -9,6 +9,7 @@
   "implementationLayout": "providers",
   "capabilities": [
     "pipeline.node",
+    "session.pool",
     "integration.database",
     "integration.database.sql",
     "integration.database.upsert"
@@ -83,13 +84,13 @@
     },
     {
       "file": "providers/sql/backend/runtime/database.py",
-      "sha256": "4b3c94fb769a99ceaad32a6830d2ebb7fa8a0d4182c1425ce45cfce5fa87e5e2",
-      "size": 10844
+      "sha256": "7e8fb02330e00d3c853250aaa359e30ff6990a26bcd203e26177615a6fe25c62",
+      "size": 10941
     },
     {
       "file": "providers/sql/backend/runtime/execution.py",
-      "sha256": "84d586e9055276921b416e1913de740feae5f54bde30fe1c9b8c40333fb61ecb",
-      "size": 7528
+      "sha256": "6857ef91b46bf700688ea00ee80c5a9c153eda96eceb340cdddc39a0fbbb800f",
+      "size": 8027
     },
     {
       "file": "providers/sql/backend/runtime/parameters.py",

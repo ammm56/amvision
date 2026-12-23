@@ -6,7 +6,7 @@ from math import ceil
 from pathlib import Path
 
 from sqlalchemy import MetaData, Table, create_engine, inspect, text
-from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy.engine import URL, Connection, Engine, make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -23,7 +23,6 @@ def _read_database_kind(*, database_url: str, node_name: str) -> DatabaseKind:
     except Exception as exc:
         raise NodeError(
             f"{node_name} 的 database_url 不是有效的 SQLAlchemy URL",
-            details={"database_url": database_url},
         ) from exc
 
     normalized_driver_name = parsed_url.drivername.split("+", 1)[0].lower()
@@ -50,7 +49,7 @@ def _create_engine_for_database_url(
     parsed_url: URL = make_url(database_url)
     _prepare_sqlite_parent_directory(parsed_url=parsed_url)
 
-    engine_options: dict[str, object] = {"future": True}
+    engine_options: dict[str, object] = {"future": True, "pool_pre_ping": True}
     connect_args: dict[str, object] = {}
     if database_kind == "sqlite":
         connect_args["check_same_thread"] = False
@@ -95,8 +94,8 @@ def _apply_statement_timeout(
         )
     timeout_milliseconds = max(1, int(ceil(statement_timeout_seconds * 1000)))
     session.execute(
-        text("SET LOCAL statement_timeout = :timeout_ms"),
-        {"timeout_ms": timeout_milliseconds},
+        text("SELECT set_config('statement_timeout', :timeout_ms, true)"),
+        {"timeout_ms": str(timeout_milliseconds)},
     )
 
 
@@ -111,7 +110,8 @@ def _reflect_target_table(
 ) -> Table:
     """校验并反射目标表。"""
 
-    bind = session.get_bind()
+    # 反射、约束检查和写入必须共用当前事务和语句超时。
+    bind = session.connection()
     inspector = inspect(bind)
     if not inspector.has_table(table_name, schema=schema_name):
         raise NodeError(
@@ -143,7 +143,7 @@ def _reflect_target_table(
 
 def _validate_conflict_target_columns(
     *,
-    engine: Engine,
+    connection: Connection,
     table_name: str,
     schema_name: str | None,
     key_columns: tuple[str, ...],
@@ -151,7 +151,7 @@ def _validate_conflict_target_columns(
 ) -> None:
     """校验 key_columns 对应真实唯一键或主键。"""
 
-    inspector = inspect(engine)
+    inspector = inspect(connection)
     if _columns_match(
         candidate_columns=tuple(
             inspector.get_pk_constraint(table_name, schema=schema_name).get(

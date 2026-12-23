@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
+
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -133,11 +135,18 @@ def execute_sql_upsert_node(
         node_name=node_name,
     )
 
-    engine = _create_engine_for_database_url(
-        database_url=database_url,
-        database_kind=database_kind,
-        connect_timeout_seconds=connect_timeout_seconds,
-    )
+    def create():
+        """仅在当前实例和执行组的连接池内复用，不缓存事务。"""
+        return _create_engine_for_database_url(
+            database_url=database_url,
+            database_kind=database_kind,
+            connect_timeout_seconds=connect_timeout_seconds,
+        )
+
+    # 清理错误也可能包含会话键，禁止把 URL 和口令写入键中。
+    pool = request.acquire_session
+    key = ("sql", sha256(database_url.encode()).hexdigest(), str(connect_timeout_seconds))
+    engine = create() if pool is None else pool(key, create, lambda item: item.dispose())
     try:
         with Session(bind=engine, autoflush=False, expire_on_commit=False) as session:
             _apply_statement_timeout(
@@ -155,7 +164,7 @@ def execute_sql_upsert_node(
                 node_name=node_name,
             )
             _validate_conflict_target_columns(
-                engine=engine,
+                connection=session.connection(),
                 table_name=table_name,
                 schema_name=schema_name,
                 key_columns=key_columns,
@@ -197,7 +206,8 @@ def execute_sql_upsert_node(
     except SQLAlchemyError as exc:
         raise NodeError("SQL upsert 失败") from exc
     finally:
-        engine.dispose()
+        if pool is None:
+            engine.dispose()
 
     return {
         "result": build_value_payload(
