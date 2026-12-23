@@ -22,6 +22,41 @@ function open(definitions: NodeDefinition[]) {
 }
 
 describe('按节点包声明显示节点选择器', () => {
+  it('未切换来源也能查找第三方控件，切换包后保留关键词并按匹配数显示', async () => {
+    const core = { ...item('Original', 'a'), implementation_kind: 'core-node' as const, node_pack_id: undefined }
+    const first = item('Vue meter', 'a')
+    const second = { ...item('Vue chart', 'b'), node_pack_id: 'other.nodes' }
+    const wrapper = open([core, first, item('Basic', 'a'), second])
+    const search = wrapper.get('.workflow-node-picker__search input')
+    await search.setValue(' Vue ')
+    const sources = wrapper.findAll('.workflow-node-picker__sources button')
+    expect(sources).toHaveLength(2)
+    expect(sources.map(row => row.get('em').text())).toEqual(['1', '1'])
+    expect(wrapper.get('.workflow-node-picker__node').text()).toContain('Vue meter')
+    await sources[1].trigger('click')
+    await search.trigger('keydown.enter')
+    expect(wrapper.emitted('select')![0]).toEqual([second])
+    await search.setValue('missing-id')
+    expect(wrapper.find('.workflow-node-picker__node').exists()).toBe(false)
+    await search.setValue(' ')
+    expect(wrapper.findAll('.workflow-node-picker__sources button')).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('按连线类型搜索，不显示端口不符和已隐藏的控件', async () => {
+    const reading = item('Vue reading', 'example')
+    reading.input_ports = [{ name: 'reading', display_name: '读数', payload_type_id: 'value.v1',
+      description: '', required: true, multiple: false, metadata: {} }]
+    const hidden = { ...reading, node_type_id: 'custom.hidden', metadata: { catalogHidden: true } }
+    const wrapper = open([reading, hidden, item('Vue other', 'example')])
+    await wrapper.setProps({ mode: 'link-drop', requiredPortDirection: 'input', requiredPayloadTypeId: 'value.v1' })
+    await wrapper.get('.workflow-node-picker__search input').setValue('Vue')
+    expect(wrapper.findAll('.workflow-node-picker__node')).toHaveLength(1)
+    await wrapper.setProps({ requiredPayloadTypeId: 'response-body.v1' })
+    expect(wrapper.find('.workflow-node-picker__node').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('同名分类不会启用其他节点包的预设控件', () => {
     const wrapper = open([item('Standard', 'barcode.decode')])
     expect(wrapper.find('.workflow-node-picker__preset').exists()).toBe(false)

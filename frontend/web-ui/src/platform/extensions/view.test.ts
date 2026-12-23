@@ -88,7 +88,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function mountOutlet(create: ViewFactory, page = false) {
+async function mountOutlet(create: ViewFactory, page = false, sendValue?: (value: string | number | boolean) => Promise<void>) {
   factory = create
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: {} }] })
   await router.push('/')
@@ -103,7 +103,8 @@ async function mountOutlet(create: ViewFactory, page = false) {
   const snapshot = { projectId: 'project', parameters: { limit: 1 }, revision: 1 }
   const wrapper = mount(ExtensionOutlet, {
     attachTo: document.body,
-    props: { binding: page ? resolvePage(pack, 'diagnostics')! : binding(), snapshot, commit, action },
+    props: { binding: page ? resolvePage(pack, 'diagnostics')! : sendValue ? resolveContribution('appWidget', nodeType)! : binding(),
+      snapshot, commit, action, sendValue },
     slots: { fallback: '<div class="fallback">通用控件</div>' },
     global: { plugins: [pinia, i18n, router] },
   })
@@ -119,6 +120,32 @@ async function start(create: ViewFactory, page = false) {
   await flushPromises()
   return { wrapper, commit, action, snapshot, context: contexts[0], root: roots[0] }
 }
+
+it('limits widget sends to one live authorized app view and revokes its callback on disposal', async () => {
+  current = catalog(2)
+  const ui = current.extensions[pack].extension
+  ui.contributions.push({ kind: 'appWidget', nodeType, exportId: 'display' })
+  ui.hostCapabilities.push('widget.send')
+  await refreshExtensions()
+  const create = () => ({ update() {}, dispose() {} })
+  const pending = deferred<void>()
+  const send = vi.fn(() => pending.promise)
+  const { wrapper } = await mountOutlet(create, false, send)
+  await vi.waitFor(() => expect(wrapper.emitted('ready')).toHaveLength(1))
+  const submit = contexts[0].host.sendValue!
+  const running = submit(0)
+  await expect(submit(1)).rejects.toThrow()
+  await vi.waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith(0))
+  wrapper.unmount()
+  pending.resolve()
+  await expect(running).rejects.toThrow()
+  await expect(submit(2)).rejects.toThrow()
+  const page = await mountOutlet(create, true, send)
+  await vi.waitFor(() => expect(page.wrapper.emitted('ready')).toHaveLength(1))
+  expect(contexts.at(-1)!.host.sendValue).toBeUndefined()
+  expect(contexts.at(-1)!.capabilities).not.toContain('widget.send')
+  expect(send).toHaveBeenCalledTimes(1)
+})
 
 it('cancels the asset request on close without emitting an error or poisoning a later mount', async () => {
   const slow = deferred<Response>()

@@ -18,6 +18,7 @@ interface ViewOptions {
   projectId: string
   cloudViewer?: Host['mountCloudPreview']
   commit?: (expected: string, patch: ViewPatch) => CommitResult | Promise<CommitResult>
+  sendValue?: Host['sendValue']
   action?: (name: string, payload: unknown) => PreviewResult | Promise<PreviewResult>
   ready: () => void
   error: (message: string) => void
@@ -139,7 +140,9 @@ export function mountExtension(options: ViewOptions, initial: object) {
       const manifest = activation.pack.extension
       const preview = (binding.kind === 'parameterEditor' || binding.kind === 'inspector')
         && manifest.contributions.some(c => c.kind === 'previewReview' && c.nodeType === binding.nodeType)
-      const capabilities = Object.freeze(manifest.hostCapabilities.filter(name => !name.startsWith('preview.') || preview))
+      const send = binding.kind === 'appWidget' ? options.sendValue : undefined
+      const capabilities = Object.freeze(manifest.hostCapabilities.filter(name =>
+        name === 'widget.send' ? Boolean(send) : !name.startsWith('preview.') || preview))
       createStyle(shadow, loaded?.style)
       const workbench = createWorkbenchHost({
         root, signal, projectId, appContext: options.appContext, pinia: options.pinia, router: options.router,
@@ -169,6 +172,20 @@ export function mountExtension(options: ViewOptions, initial: object) {
         setDirty(value) {
           if (binding.kind === 'page' && active()) options.dirty(value === true)
         },
+      }
+      if (send && capabilities.includes('widget.send')) {
+        let sending = false
+        host.sendValue = async value => {
+          if (!ready || !active() || sending) throw new Error('现场控件未就绪或正在执行')
+          sending = true
+          try {
+            if (!await guard()) throw new Error('界面已撤销')
+            await send(value)
+            if (!active()) throw new Error('界面已撤销')
+          } finally {
+            sending = false
+          }
+        }
       }
       if (options.cloudViewer && (binding.kind === 'parameterEditor' || binding.kind === 'inspector')) {
         const mount = options.cloudViewer

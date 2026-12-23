@@ -18,6 +18,12 @@ amvar_node_sdk = ["py.typed", "workbench.d.ts"]
 "amvar_node_sdk.examples" = [
     "workbench_assets/station.mjs",
     "workbench_assets/station.css",
+    "vue_node/__main__.py",
+    "vue_node/README.md",
+    "vue_node/package.json",
+    "vue_node/package_ui.py",
+    "vue_node/index.ts",
+    "vue_node/Meter.vue",
     "vue_workbench/README.md",
     "vue_workbench/package.json",
     "vue_workbench/build.mjs",

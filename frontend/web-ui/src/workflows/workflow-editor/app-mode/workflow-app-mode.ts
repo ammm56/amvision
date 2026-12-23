@@ -27,6 +27,16 @@ export interface AppWidget {
   entryId?: string
 }
 
+/** 只在运行页生成，发布配置不携带代码或调用目标。 */
+export interface RuntimeWidget extends AppWidget {
+  extension?: {
+    binding: import('@/platform/extensions/types').ExtensionBinding
+    nodeId: string
+    projectId: string
+    send: (value: string | number | boolean) => Promise<boolean>
+  }
+}
+
 export interface WorkflowAppModeDisplayCandidate extends WorkflowAppModeDisplay {
   renderer?: string
   widget?: AppWidget

@@ -55,7 +55,7 @@ import { useI18n } from 'vue-i18n'
 
 import Button from '@/shared/ui/components/Button.vue'
 import WorkflowAppModeWidget from './WorkflowAppModeWidget.vue'
-import type { AppWidget, WorkflowAppModeConfig, WorkflowAppModeDisplay } from '../app-mode/workflow-app-mode'
+import type { RuntimeWidget, WorkflowAppModeConfig, WorkflowAppModeDisplay } from '../app-mode/workflow-app-mode'
 import type { PreviewNodeDisplay, PreviewViewerImage } from '../preview/useWorkflowPreviewDisplays'
 import WorkflowNodePreviewDisplay from './WorkflowNodePreviewDisplay.vue'
 
@@ -64,7 +64,7 @@ const props = defineProps<{
   displays: Record<string, PreviewNodeDisplay>
   nodeTitles: Record<string, string>
   hasRun: boolean
-  widgets?: Record<string, AppWidget>
+  widgets?: Record<string, RuntimeWidget>
   currentRuns?: Map<string, string>
   enabledEntries?: Set<string>
   pending?: string

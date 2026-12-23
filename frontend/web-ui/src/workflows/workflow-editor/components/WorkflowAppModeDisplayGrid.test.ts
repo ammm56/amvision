@@ -1,9 +1,10 @@
 import { mount } from '@vue/test-utils'
 import { toRaw } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { i18n } from '@/platform/i18n'
 import type { PreviewNodeDisplay } from '../preview/useWorkflowPreviewDisplays'
+import ExtensionOutlet from '@/platform/extensions/ExtensionOutlet.vue'
 import WorkflowAppModeDisplayGrid from './WorkflowAppModeDisplayGrid.vue'
 
 function display(kind: 'image' | 'value'): PreviewNodeDisplay {
@@ -50,6 +51,38 @@ function display(kind: 'image' | 'value'): PreviewNodeDisplay {
 }
 
 describe('WorkflowAppModeDisplayGrid', () => {
+  it('界面恢复只同步最后有效读数，拒绝旧帧、非法值和停用后的提交', async () => {
+    const props = {
+      config: { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [{ node_id: 'value', output_port: 'body', title: '读数', size: 'small' as const }] },
+      displays: {}, nodeTitles: {}, hasRun: true, enabledEntries: new Set(['input']),
+      widgets: { value: { kind: 'number', interactive: true, entryId: 'input', parameters: { minimum: 0 } } },
+    }
+    const wrapper = mount(WorkflowAppModeDisplayGrid, {
+      props, global: { plugins: [i18n], stubs: { ExtensionOutlet: true } },
+    })
+    await wrapper.setProps({
+      currentRuns: new Map([['value', 'first']]),
+      displays: { '["value","body"]': { ...display('value'), payload: { value: 152 }, workflowRunId: 'first' } },
+    })
+    const send = vi.fn().mockResolvedValue(true)
+    const binding = { key: 'view', kind: 'appWidget' as const, packId: 'third', nodeType: 'third.input',
+      uiDigest: 'ui', backendDigest: 'backend', exportId: 'meter' }
+    const extension = { nodeId: 'value', projectId: 'project', send, binding }
+    await wrapper.setProps({ widgets: { value: { ...props.widgets.value, extension } } })
+    const outlet = wrapper.getComponent(ExtensionOutlet)
+    expect(outlet.props('snapshot')).toMatchObject({ value: 152, readonly: false })
+    expect(send).not.toHaveBeenCalled()
+    const submit = outlet.props('sendValue')!
+    for (const input of [-1, NaN, Infinity, '0', true]) await expect(submit(input)).rejects.toThrow()
+    await submit(0)
+    expect(send).toHaveBeenCalledExactlyOnceWith(0)
+    await wrapper.setProps({ currentRuns: new Map([['value', 'failed']]), enabledEntries: new Set() })
+    expect(outlet.props('snapshot')).toMatchObject({ value: null, readonly: true })
+    await expect(submit(1)).rejects.toThrow()
+    expect(send).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it('曲线仅记录同一面板的读数，独立入口互不清空，同入口无结果时清空', async () => {
     const props = {
       config: { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [{ node_id: 'value', output_port: 'body', title: '读数', size: 'small' as const }] },

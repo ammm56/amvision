@@ -258,6 +258,11 @@ _TARGET_PAGES = {
 
 def _capable(principal: AuthenticatedPrincipal, capability: str) -> bool:
     """面板和打开内建页面不能扩大账号原有的页面范围或调用权限。"""
+    if capability == "widget.send":
+        return _allowed(principal, "workflow-app-mode") and (
+            scope_granted(principal.scopes, "workflows:write")
+            or all(scope_granted(principal.scopes, s) for s in ("workflows:read", "workflows:invoke"))
+        )
     if capability.startswith("preview."):
         return _allowed(principal, "workflow-graph") and scope_granted(principal.scopes, "workflows:write")
     target = _TARGET_PAGES.get(capability)
@@ -277,7 +282,8 @@ def _visible(document: Extension, principal: AuthenticatedPrincipal) -> Extensio
     ]
     contributions = [
         item for item in document.contributions
-        if graph or (results and item.kind in {"previewDisplay", "resultView"})
+        if (_allowed(principal, "workflow-app-mode") if item.kind == "appWidget"
+            else graph or (results and item.kind in {"previewDisplay", "resultView"}))
     ]
     maintenance = document.maintenance if _allowed(principal, "workflow-apps", "workflow-monitor") else None
     if not (pages or contributions or maintenance) and (

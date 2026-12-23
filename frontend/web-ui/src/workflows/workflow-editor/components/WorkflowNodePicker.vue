@@ -29,13 +29,13 @@
       />
     </label>
 
-    <div class="workflow-node-picker__body" :class="{ 'is-searching': Boolean(searchQuery) }">
+    <div class="workflow-node-picker__body" :class="{ 'is-searching': Boolean(query) }">
       <nav class="workflow-node-picker__sources" :aria-label="t('workflowEditor.nodePicker.sourceAria')">
         <button
           v-for="source in sourceGroups"
           :key="source.id"
           type="button"
-          :class="{ 'is-active': source.id === activeSourceId }"
+          :class="{ 'is-active': source.id === selectedSource?.id }"
           @click="selectSource(source.id)"
         >
           <span>
@@ -46,7 +46,7 @@
         </button>
       </nav>
 
-      <nav v-if="!searchQuery" class="workflow-node-picker__categories" :aria-label="t('workflowEditor.nodePicker.categoryAria')">
+      <nav v-if="!query" class="workflow-node-picker__categories" :aria-label="t('workflowEditor.nodePicker.categoryAria')">
         <template v-for="row in categoryRows" :key="row.id">
           <div v-if="row.kind === 'root'" class="workflow-node-picker__category-root">
             <span>{{ row.label }}</span>
@@ -184,7 +184,7 @@ const compatibleDefinitions = computed(() => props.definitions.filter(
   (definition) => definition.metadata.catalogHidden !== true && matchesConnectionFilter(definition),
 ))
 
-const sourceGroups = computed<SourceGroup[]>(() => {
+const allSources = computed<SourceGroup[]>(() => {
   const coreDefinitions = compatibleDefinitions.value.filter((definition) => definition.implementation_kind === 'core-node')
   const customDefinitions = compatibleDefinitions.value.filter((definition) => definition.implementation_kind === 'custom-node')
   const groups: SourceGroup[] = []
@@ -214,6 +214,16 @@ const sourceGroups = computed<SourceGroup[]>(() => {
     })
   }
   return groups
+})
+
+// 先按连线兼容性筛选，再跨来源搜索。清空搜索时保留原来的来源选择。
+const query = computed(() => searchQuery.value.trim().toLowerCase())
+const sourceGroups = computed(() => {
+  if (!query.value) return allSources.value
+  return allSources.value.flatMap(source => {
+    const definitions = source.definitions.filter(item => buildSearchText(item).includes(query.value))
+    return definitions.length ? [{ ...source, definitions, count: definitions.length }] : []
+  })
 })
 
 const selectedSource = computed(() => sourceGroups.value.find((source) => source.id === activeSourceId.value) ?? sourceGroups.value[0] ?? null)
@@ -279,7 +289,7 @@ const selectedCategory = computed(() => categoryGroups.value.find((category) => 
 // 只有同一分类的节点共同声明预设名称时才合并为选择器。搜索始终列出各节点。
 const presetLabel = computed(() => {
   const definitions = selectedCategory.value?.definitions
-  if (searchQuery.value.trim() || !definitions?.length || selectedSource.value?.id === 'core') return ''
+  if (query.value || !definitions?.length || selectedSource.value?.id === 'core') return ''
   const label = definitions[0].metadata.catalogPreset
   return typeof label === 'string' && label.trim() && label.length <= 128
     && definitions.every(node => node.metadata.catalogPreset === label) ? label.trim() : ''
@@ -289,14 +299,11 @@ const presetOptions = computed(() => !presetLabel.value ? [] : selectedCategory.
 })))
 
 const visibleNodes = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase()
-  const baseDefinitions = query ? (selectedSource.value?.definitions ?? []) : (selectedCategory.value?.definitions ?? [])
   if (presetLabel.value) return []
-  if (!query) return baseDefinitions
-  return baseDefinitions.filter((definition) => buildSearchText(definition).includes(query))
+  return query.value ? (selectedSource.value?.definitions ?? []) : (selectedCategory.value?.definitions ?? [])
 })
 
-watch(sourceGroups, (groups) => {
+watch(allSources, (groups) => {
   if (!groups.some((group) => group.id === activeSourceId.value)) {
     activeSourceId.value = groups[0]?.id ?? ''
   }
@@ -325,7 +332,6 @@ watch(() => props.open, (open) => {
 function selectSource(sourceId: string): void {
   activeSourceId.value = sourceId
   activeCategoryId.value = ''
-  searchQuery.value = ''
   nextTick(() => searchInputRef.value?.focus())
 }
 

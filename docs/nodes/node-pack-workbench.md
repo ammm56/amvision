@@ -87,7 +87,8 @@ python -m amvar_node_sdk.examples.workbench ./packages
 - 一个包可带一个独立 ESM 入口和一份可选 CSS，分别至多 8 MiB。作者侧可用 Vue 3、TypeScript、Vite 编译组件并内联私有依赖。禁止外部模块、额外分块、远程资源和源映射。Vue 生产代码内置的 XML 命名空间与固定错误说明模板可以保留。
 - `pages[]` 声明唯一的 `id`、`title`，可指定 `group`、`scopes` 和 `options`。`exportId`、`open`、`panel` 三选一。前者挂载脚本视图，后两者分别提供显式导航按钮或内嵌宿主面板。纯声明页面可省略全部 JS 和 CSS。页面地址为 `/extensions/:packId/:pageId`。
 - `contributions[]` 只引用本包节点和参数。`parameterEditor` 指定 `nodeType`、`parameter` 和 `exportId`。`inspector`、`previewReview`、`previewDisplay`、`resultView` 分别对应整节点检查器、预览复核、预览显示和结果显示，按 `nodeType` 与 `exportId` 注册。显示视图仅接收来源匹配的只读快照，大图和点云原始数据仍由宿主管理。
-- 节点选择器按节点包和分类分组。分类路径三层及以上时首段用作命名空间。自定义节点可在节点定义的 `metadata` 中提供整数 `catalogOrder`，同分类取最小值，未声明时按分类名称排列在已排序的分类之后。同分类节点全部声明相同的非空 `catalogPreset` 文本（最多 128 字符）时显示预设下拉框。搜索始终列出独立节点。两项均为可选展示信息，不改变执行。
+- `appWidget` 对应[现场操作控件](../architecture/workflows/runtime-display.md#现场操作控件)，工作台 API 1.2 起可用。界面必须按后端内容摘要配对。交互时需声明 `widget.send`，只读控件无需此能力。
+- 节点选择器按节点包和分类分组。分类路径三层及以上时首段用作命名空间。自定义节点可在节点定义的 `metadata` 中提供整数 `catalogOrder`，同分类取最小值，未声明时按分类名称排列在已排序的分类之后。同分类节点全部声明相同的非空 `catalogPreset` 文本（最多 128 字符）时显示预设下拉框。搜索覆盖所有符合当前连线要求的来源，按包显示命中数量和独立节点，切换来源保留关键词。两项均为可选展示信息，不改变执行。
 
 最小视图入口如下。`views` 的键须与声明中的 `exportId` 一致。模块顶层不启动定时器、连接或设备动作。
 

@@ -23,7 +23,7 @@ Capability = Literal[
     "models.deployments.open", "tasks.detail.open", "workflows.editor.open",
     "deployments.select", "resources.select", "resources.read", "images.view", "roi.edit",
     "tasks.progress",
-    "preview.start", "preview.control", "preview.cancel",
+    "preview.start", "preview.control", "preview.cancel", "widget.send",
 ]
 
 # 扩展声明只能要求平台已定义的精确权限，不接受通配符和任意新权限。
@@ -112,7 +112,7 @@ class Asset(_Document):
 class Contribution(_Document):
     """限定到本包单个节点或参数的界面贡献。"""
 
-    kind: Literal["parameterEditor", "inspector", "previewReview", "previewDisplay", "resultView"]
+    kind: Literal["parameterEditor", "inspector", "previewReview", "previewDisplay", "resultView", "appWidget"]
     nodeType: Identifier
     parameter: Identifier | None = None
     exportId: Identifier
@@ -163,10 +163,15 @@ class Extension(_Document):
 
     def validate_assets(self, directory: Path) -> None:
         """校验本地入口格式和重复挂载。脚本仍按管理员授权的受信代码处理。"""
-        if Version("1.1") not in SpecifierSet(_normalize_version_range(self.workbenchApi)):
+        if Version("1.2") not in SpecifierSet(_normalize_version_range(self.workbenchApi)):
             raise ValueError("工作台版本不兼容")
         slots = {(c.kind, c.nodeType, c.parameter) for c in self.contributions}
         keys = {a.key for a in self.assets}
+        widgets = any(item.kind == "appWidget" for item in self.contributions)
+        if widgets and self.backend.match != "content":
+            raise ValueError("现场控件必须精确匹配后端内容")
+        if "widget.send" in self.hostCapabilities and not widgets:
+            raise ValueError("发送现场值需要声明现场控件")
         needs_script = self.contributions or any(page.exportId for page in self.pages)
         if self.backend.match != "content" and (self.maintenance or any(
                 name.startswith("preview.") for name in self.hostCapabilities)):
@@ -210,10 +215,18 @@ class Extension(_Document):
             return False
         catalog = CustomNodeCatalogDocument.model_validate(read_document(directory / manifest.custom_node_catalog_path))
         nodes = {node.node_type_id: node for node in catalog.node_definitions}
+        interactive = False
         for item in self.contributions:
             node = nodes.get(item.nodeType)
             if not node or (item.parameter and item.parameter not in node.parameter_schema.get("properties", {})):
                 return False
+            if item.kind == "appWidget":
+                display = node.metadata.get("display_v1")
+                if not isinstance(display, dict) or not display.get("widget") or "ui.preview" not in node.capability_tags:
+                    return False
+                interactive |= bool(display.get("event_input"))
+        if "widget.send" in self.hostCapabilities and not interactive:
+            return False
         if any(name.startswith("preview.") for name in self.hostCapabilities):
             reviewed = {item.nodeType for item in self.contributions if item.kind == "previewReview"}
             targets = {item.nodeType for item in self.contributions if item.kind in {"parameterEditor", "inspector"}}

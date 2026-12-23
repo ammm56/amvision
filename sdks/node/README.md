@@ -39,6 +39,8 @@ python -m amvar_node_sdk.examples.control .tmp/control
 python -m pytest tests/test_node_pack_repository.py tests/test_author_node_sdk.py tests/test_node_pack_release.py
 ```
 
+需要自定义 Vue 组件时，运行 `python -m amvar_node_sdk.examples.vue_node my-meter` 生成独立工程。参考[离线构建与上机验证](python/src/amvar_node_sdk/examples/vue_node/README.md)。工作台 API 1.2 通过 `appWidget` 挂载控件，`widget.send` 只向已连线的 SDK 入口提交值，接入新控件无需修改宿主。
+
 安装 `example.adjust.zip` 后，把「SDK 事件」的值接到「读数修正」的读数输入，将修正值连接到「数值读数」或「数值趋势」。在节点属性中填写修正量，在应用模式选中两个面板。发布并启动测试实例。输入 10、修正量为 2 时，下游应显示 12。
 
 [读数修正源码](python/src/amvar_node_sdk/examples/control.py) 只导入公开 SDK 和 Python 标准库。声明 `Display("value-preview", widget="number", event_input="reading").metadata()`，将控件输入绑定到本节点的 `value.v1` 端口。图的连线决定事件来源。目录声明还需包含 `ui.preview` 和 `response-body.v1` 显示输出。处理函数负责校验值与业务约束，在输出端口返回结果。工作台不执行图中提供的脚本。控件种类、参数及运行限制见[现场操作](../../docs/architecture/workflows/runtime-display.md#现场操作控件)。

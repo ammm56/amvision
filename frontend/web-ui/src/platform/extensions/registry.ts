@@ -12,7 +12,7 @@ export const extensionError = ref('')
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 const SHA = /^[0-9a-f]{64}$/
-const KINDS = new Set(['parameterEditor', 'inspector', 'previewReview', 'previewDisplay', 'resultView'])
+const KINDS = new Set(['parameterEditor', 'inspector', 'previewReview', 'previewDisplay', 'resultView', 'appWidget'])
 const entries = new Map<string, Activation>()
 let serial = 0
 

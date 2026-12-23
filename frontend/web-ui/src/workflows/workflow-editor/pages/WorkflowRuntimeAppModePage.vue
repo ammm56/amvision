@@ -84,6 +84,7 @@ import { useI18n } from 'vue-i18n'
 
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
+import { resolveContribution } from '@/platform/extensions/runtime'
 import WorkflowAppModeDisplayGrid from '../components/WorkflowAppModeDisplayGrid.vue'
 import WorkflowAppModeInputPanel from '../components/WorkflowAppModeInputPanel.vue'
 import WorkflowPreviewViewers from '../components/WorkflowPreviewViewers.vue'
@@ -92,7 +93,7 @@ import PreviewGroupSelect from '../project/PreviewGroupSelect.vue'
 import { useRuntimePreview } from '../preview/useRuntimePreview'
 import { readWorkflowInputLabel } from '../preview/workflow-input-labels'
 import { invokeWorkflowAppRuntime, sendWorkflowWidgetEvent } from '../services/workflow-runtime.service'
-import { buildWorkflowAppModeDisplayCandidates, orderWorkflowAppContractInputs, type AppWidget } from '../app-mode/workflow-app-mode'
+import { buildWorkflowAppModeDisplayCandidates, orderWorkflowAppContractInputs, type RuntimeWidget } from '../app-mode/workflow-app-mode'
 import type { WorkflowGraphNode } from '../types'
 
 const sessionStore = useSessionStore()
@@ -146,11 +147,19 @@ let disposed = false
 
 const widgets = computed(() => {
   const target = snapshot.value
-  const result: Record<string, AppWidget> = Object.create(null)
+  const result: Record<string, RuntimeWidget> = Object.create(null)
   if (!target) return result
   const definitions = new Map(target.node_definitions?.map(d => [d.node_type_id, d]))
   for (const item of buildWorkflowAppModeDisplayCandidates(target.template.nodes, definitions, target.template.edges)) {
-    if (item.widget) result[item.node_id] = item.widget
+    if (!item.widget || !item.node_type_id) continue
+    const widget: RuntimeWidget = item.widget
+    const binding = resolveContribution('appWidget', item.node_type_id)
+    if (binding && binding.packId === definitions.get(item.node_type_id)?.node_pack_id
+      && target.package_digests?.[binding.packId] === binding.backendDigest) {
+      widget.extension = { binding, projectId: target.project_id, nodeId: item.node_id,
+        send: value => send(item.node_id, value) }
+    }
+    result[item.node_id] = widget
   }
   return result
 })
@@ -189,26 +198,30 @@ const enabledEntries = computed(() => {
   return enabled
 })
 
-async function send(nodeId: string, value: string | number | boolean) {
+async function send(nodeId: string, value: string | number | boolean): Promise<boolean> {
   const target = snapshot.value
   const entry = widgets.value[nodeId]?.entryId
   if (disposed || !target || pending.value || !entry || !enabledEntries.value.has(entry)
-    || !appMode.value?.displays.some(d => d.node_id === nodeId)) return
+    || !appMode.value?.displays.some(d => d.node_id === nodeId)) return false
   const current = ++actionGeneration
   pending.value = nodeId
   sent.value = invokeError.value = ''
   try {
     const run = await sendWorkflowWidgetEvent(runtimeId.value, target.workflow_app_version_id, target.runtime_generation, entry, value)
-    if (disposed || current !== actionGeneration || !canInvokeWorkflow(sessionStore.currentUser)) return
-    if (run.state === 'succeeded') sent.value = nodeId
-    else invokeError.value = run.error?.message || t(`tasks.status.${run.state}`)
+    if (disposed || current !== actionGeneration || !canInvokeWorkflow(sessionStore.currentUser)) return false
+    if (run.state === 'succeeded') {
+      sent.value = nodeId
+      return true
+    }
+    invokeError.value = run.error?.message || t(`tasks.status.${run.state}`)
   } catch (cause) {
-    if (disposed || current !== actionGeneration) return
+    if (disposed || current !== actionGeneration) return false
     invokeError.value = cause instanceof Error ? cause.message : String(cause)
     if (cause instanceof ApiError && cause.status === 403) await sessionStore.refreshPermissions()
   } finally {
     if (current === actionGeneration) pending.value = ''
   }
+  return false
 }
 
 function invalidateInvocation(): void {

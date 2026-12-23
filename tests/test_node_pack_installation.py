@@ -10,17 +10,20 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
+from amvar_node_sdk.examples.build import build
+from amvar_node_sdk.examples.vue_node.__main__ import scaffold
+from amvar_node_sdk.examples.vue_node.package_ui import build as build_vue_node
+from amvar_node_sdk.packaging import build_backend, json_bytes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from amvar_node_sdk.examples.build import build
-from amvar_node_sdk.packaging import build_backend, json_bytes
 from backend.nodes import node_pack_installation as installation
 from backend.nodes.node_pack_archive import parse_archive
 from backend.nodes.node_pack_installation import Change, NodePackInstallation
 from backend.nodes.node_pack_leases import pack_usage
+from backend.nodes.node_pack_ui import Extension
 from backend.service.api.deps.auth import AuthenticatedPrincipal, get_optional_principal
-from backend.service.api.rest.v2.node_packs import router
+from backend.service.api.rest.v2.node_packs import _visible, router
 from backend.service.application.errors import (
     InvalidRequestError,
     PermissionDeniedError,
@@ -44,9 +47,8 @@ def test_initialized_library_can_be_read_during_version_selection(store):
     """正常初始化与只读选版并行，存在写事务时仍拒绝进入。"""
     with pack_usage(store.root, ["@control"]):
         assert store.initialize() == store.read()
-    with pack_usage(store.root, ["@control"], exclusive=True):
-        with pytest.raises(ResourceConflictError):
-            store.initialize()
+    with pack_usage(store.root, ["@control"], exclusive=True), pytest.raises(ResourceConflictError):
+        store.initialize()
 
 
 def _change(action="install", part="backend", **kwargs):
@@ -99,12 +101,11 @@ def test_archive_moves_survive_transient_windows_locks(store, monkeypatch):
 
     def move(source, target):
         """只拦截原件、解包及归档移动，按不同目标各失败一次。"""
-        if source.name in {"backend", "example_gauge"} or target.suffix == ".zip":
-            if target not in blocked:
-                blocked.add(target)
-                error = PermissionError("busy")
-                error.winerror = 5
-                raise error
+        if (source.name in {"backend", "example_gauge"} or target.suffix == ".zip") and target not in blocked:
+            blocked.add(target)
+            error = PermissionError("busy")
+            error.winerror = 5
+            raise error
         return rename(source, target)
 
     monkeypatch.setattr(Path, "rename", move)
@@ -229,9 +230,8 @@ def test_development_rebuild_preserves_original_and_locks(store):
     dev = NodePackInstallation(store.root, development=True)
     with pytest.raises(ResourceConflictError, match="同一版本"):
         _commit(dev, _change(), rebuilt)
-    with pack_usage(store.root, [PACK]):
-        with pytest.raises(ResourceConflictError):
-            _commit(dev, change, rebuilt)
+    with pack_usage(store.root, [PACK]), pytest.raises(ResourceConflictError):
+        _commit(dev, change, rebuilt)
     assert store.read().packages[PACK] == before
     assert _commit(dev, change, rebuilt)["registration"] == "verified"
     current = store.read().packages[PACK]
@@ -280,6 +280,44 @@ def test_lifecycle_and_assets(store, monkeypatch):
         assert not store.initialize().packages[PACK].runtime
         with pytest.raises(ResourceNotFoundError):
             _commit(store, _change("enable"))
+
+
+def test_vue_widget_bundle_and_access(store, tmp_path):
+    """独立示例工程可生成联合包。界面显示、编辑和现场调用各自检查权限。"""
+    root = tmp_path / "author"
+    scaffold(root)
+    assert (root / "workbench.d.ts").is_file() and (root / "build.mjs").is_file()
+    assert "from './workbench'" in (root / "index.ts").read_text("utf-8")
+    with pytest.raises(FileExistsError):
+        scaffold(root)
+    # 这里只核对打包和宿主契约，真实 Vue 编译和交互由工作台联调覆盖。
+    (root / "index.mjs").write_bytes(b"export const apiMajor=1;")
+    (root / "style.css").write_bytes(b"output{color:inherit}")
+    bundle = build_vue_node(root, root)
+    with ZipFile(bundle) as archive:
+        document = Extension.model_validate_json(archive.read("ui/extension.json"))
+    change = Change(action="install", node_pack_id=document.id, parts=["backend", "ui"], enabled=True)
+    _commit(store, change, bundle.read_bytes())
+    assert store.read().packages[document.id].runtime.digest in document.backend.contentSha256
+
+    def visible(page, *scopes):
+        """检查目录裁剪后的贡献与能力。"""
+        principal = AuthenticatedPrincipal("operator", "user", scopes=scopes, allowed_pages=(page,))
+        return _visible(document, principal)
+
+    read = visible("workflow-app-mode", "workflows:read")
+    assert "appWidget" in {item.kind for item in read.contributions}
+    assert "widget.send" not in read.hostCapabilities
+    for scopes in (("workflows:read", "workflows:invoke"), ("workflows:write",)):
+        assert "widget.send" in visible("workflow-app-mode", *scopes).hostCapabilities
+        graph = visible("workflow-graph", *scopes)
+        assert "appWidget" not in {item.kind for item in graph.contributions}
+        assert "widget.send" not in graph.hostCapabilities
+    with pytest.raises(ValueError, match="发送现场值"):
+        document.model_copy(update={"contributions": document.contributions[1:]}).validate_assets(root)
+    pairing = document.backend.model_copy(update={"match": "contract"})
+    with pytest.raises(ValueError, match="精确匹配"):
+        document.model_copy(update={"backend": pairing}).validate_assets(root)
 
 
 def test_http_bundle_permissions_and_replay(store, monkeypatch, tmp_path):

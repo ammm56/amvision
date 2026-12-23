@@ -1,9 +1,9 @@
 /** amvar 工作台 API v1。作者项目只依赖这份声明，不从工作台导入代码。 */
-export type ContributionKind = 'parameterEditor' | 'inspector' | 'previewReview' | 'previewDisplay' | 'resultView'
+export type ContributionKind = 'parameterEditor' | 'inspector' | 'previewReview' | 'previewDisplay' | 'resultView' | 'appWidget'
 export type PageCapability = 'models.deployments.open' | 'workflows.editor.open' | 'tasks.detail.open'
 export type PanelCapability = 'deployments.select' | 'resources.select' | 'images.view' | 'roi.edit' | 'tasks.progress'
 export type PreviewAction = 'preview.start' | 'preview.cancel' | 'preview.control'
-export type HostCapability = PageCapability | PanelCapability | PreviewAction | 'resources.read'
+export type HostCapability = PageCapability | PanelCapability | PreviewAction | 'resources.read' | 'widget.send'
 export type Snapshot = Readonly<Record<string, unknown>>
 export type ViewPatch = { set?: Record<string, unknown>; unset?: string[] }
 
@@ -69,7 +69,7 @@ export interface PanelHandle {
   readonly result: Promise<Record<string, unknown>>
 }
 
-/** 工作台 API 1.1。计量资源由当前项目、版本、种类和摘要共同标识。 */
+/** 工作台 API 1.2。计量资源由当前项目、版本、种类和摘要共同标识。 */
 export interface MeasurementResourceReference {
   project_id: string
   resource_id: string
@@ -90,7 +90,22 @@ export interface MeasurementResourceDocument {
   created_at: string
 }
 
+/** 工作台 1.2。现场控件只接收本节点参数和最近一次有效输出。 */
+export type AppWidgetSnapshot = Snapshot & {
+  readonly projectId: string
+  readonly nodeId: string
+  readonly nodeType: string
+  readonly title: string
+  readonly parameters: Snapshot
+  readonly readonly: boolean
+  readonly busy: boolean
+  readonly sent: boolean
+  readonly value: string | number | boolean | null
+}
+
 export interface Host {
+  /** 仅在获授权的交互控件中提供。等待本次执行成功，不自动重试。 */
+  sendValue?(value: string | number | boolean): Promise<void>
   /** 需声明 resources.read，仅返回当前项目可用的资源版本。 */
   listMeasurementResources(signal?: AbortSignal): Promise<MeasurementResourceDocument[]>
   readMeasurementResource(reference: MeasurementResourceReference, signal?: AbortSignal): Promise<MeasurementResourceDocument>

@@ -26,6 +26,7 @@ const props = defineProps<{
   snapshot: object
   cloudViewer?: Host['mountCloudPreview']
   commit?: (expected: string, patch: ViewPatch) => CommitResult | Promise<CommitResult>
+  sendValue?: Host['sendValue']
   action?: (name: string, payload: unknown) => PreviewResult | Promise<PreviewResult>
 }>()
 const emit = defineEmits<{ ready: []; error: [message: string]; dirty: [value: boolean] }>()
@@ -59,7 +60,7 @@ function attach() {
   try {
     handle = mountExtension({
       container: container.value, binding: props.binding, projectId, router, pinia, appContext,
-      commit: props.commit, action: props.action, cloudViewer: props.cloudViewer, dirty: value => emit('dirty', value),
+      sendValue: props.sendValue, commit: props.commit, action: props.action, cloudViewer: props.cloudViewer, dirty: value => emit('dirty', value),
       ready() { ready.value = true; emit('ready') },
       error: fail,
     }, props.snapshot)

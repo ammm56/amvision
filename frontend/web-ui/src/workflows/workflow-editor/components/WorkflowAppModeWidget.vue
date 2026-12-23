@@ -1,5 +1,8 @@
 <template>
-  <div class="field-widget">
+  <ExtensionOutlet v-if="widget.extension" class="field-extension"
+    :binding="widget.extension.binding" :snapshot="extensionSnapshot"
+    :send-value="widget.interactive ? sendValue : undefined" />
+  <div v-else class="field-widget">
     <form v-if="widget.interactive" @submit.prevent="submit">
       <input v-if="widget.kind !== 'button'" v-model="input" :aria-label="title"
         :type="numeric ? 'number' : 'text'" :min="minimum" :max="maximum" step="any"
@@ -31,12 +34,14 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from '@/shared/ui/components/Button.vue'
-import type { AppWidget } from '../app-mode/workflow-app-mode'
+import ExtensionOutlet from '@/platform/extensions/ExtensionOutlet.vue'
+import type { AppWidgetSnapshot } from '@/platform/extensions/types'
+import type { RuntimeWidget } from '../app-mode/workflow-app-mode'
 import type { PreviewNodeDisplay } from '../preview/useWorkflowPreviewDisplays'
 import { presentationMessages } from '../app-mode/presentation-messages'
 
 const props = defineProps<{
-  widget: AppWidget; title: string; display: PreviewNodeDisplay | null
+  widget: RuntimeWidget; title: string; display: PreviewNodeDisplay | null
   currentRun?: string
   disabled: boolean; busy: boolean; sent: boolean
 }>()
@@ -63,19 +68,38 @@ function submit() {
 }
 
 // 其他入口刷新时只保留最近的标量，不缓存图像或完整响应。
-const latest = ref<number | boolean>()
+const latest = ref<string | number | boolean>()
+const extensionSnapshot = computed<AppWidgetSnapshot>(() => ({
+  projectId: props.widget.extension!.projectId, nodeId: props.widget.extension!.nodeId,
+  nodeType: props.widget.extension!.binding.nodeType!, title: props.title, parameters: params.value,
+  readonly: props.disabled || !props.widget.interactive, busy: props.busy, sent: props.sent,
+  value: latest.value ?? null,
+}))
+
+async function sendValue(value: string | number | boolean) {
+  const { kind, extension } = props.widget
+  const allowed = (kind === 'button' && value === true)
+    || (kind === 'number' && typeof value === 'number' && Number.isFinite(value)
+      && value >= minimum.value && value <= maximum.value)
+    || (kind === 'text' && typeof value === 'string' && value.trim() && value.length <= 256)
+  if (!allowed || props.disabled || props.busy || !extension || !await extension.send(value)) {
+    throw new Error(pt('disabledAction'))
+  }
+}
 const samples = ref<number[]>([])
 const updated = ref('')
 watch([() => props.display, () => props.currentRun], ([display, currentRun]) => {
-  if (props.widget.interactive || !currentRun) return
+  // 暂停界面包期间仍可能通过通用控件执行，重新挂载时沿用本入口最后的有效读数。
+  if (!currentRun) return
   const value = display?.payload.value
   if (display?.workflowRunId !== currentRun || display.stale
-    || (typeof value !== 'boolean' && typeof value !== 'number')) {
+    || (typeof value !== 'boolean' && typeof value !== 'number' && typeof value !== 'string')) {
     latest.value = undefined
     updated.value = ''
     return
   }
   latest.value = value
+  if (props.widget.interactive) return
   updated.value = new Date().toLocaleTimeString()
   if (props.widget.kind === 'trend' && typeof value === 'number') {
     samples.value = [...samples.value.slice(-59), value]
@@ -90,6 +114,7 @@ const points = computed(() => {
 </script>
 
 <style scoped>
+.field-extension { min-height: 0; overflow: auto; padding: var(--am-space-md); align-content: safe center; }
 .field-widget { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--am-space-md); min-width: 0; padding: var(--am-space-lg); overflow: auto; }
 .field-widget form { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--am-space-sm); max-width: 100%; }
 .field-widget input {

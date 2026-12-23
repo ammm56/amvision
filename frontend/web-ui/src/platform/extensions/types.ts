@@ -4,7 +4,7 @@ import type {
   ContributionKind, HostCapability, PageCapability, PanelCapability,
 } from '../../../../../sdks/node/python/src/amvar_node_sdk/workbench'
 export type {
-  CloudSelection, CommitResult, Context, PreviewResult, ContributionKind, ExtensionModule, Host, HostCapability, PageCapability, PanelCapability,
+  AppWidgetSnapshot, CloudSelection, CommitResult, Context, PreviewResult, ContributionKind, ExtensionModule, Host, HostCapability, PageCapability, PanelCapability,
   MeasurementResourceDocument, MeasurementResourceReference, PanelHandle, Snapshot, View, ViewFactory, ViewPatch,
 } from '../../../../../sdks/node/python/src/amvar_node_sdk/workbench'
 
