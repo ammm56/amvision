@@ -240,12 +240,11 @@ class MmapBufferArena:
         self._ensure_open()
         if deadline_ns <= monotonic_ns():
             raise ValueError("deadline_ns 必须位于未来")
-        if self._allocation_disabled:
-            raise LocalBufferArenaIntegrityError(
-                "LocalBuffer arena 完整性已降级，拒绝新的 allocation"
-            )
         with self._allocator_lock:
-            descriptor_index = self._find_free_descriptor_locked()
+            if self._allocation_disabled:
+                raise LocalBufferArenaIntegrityError(
+                    "LocalBuffer arena 完整性已降级，拒绝新的 allocation"
+                )
             try:
                 extent = self._allocator.allocate(
                     content_length,
@@ -256,6 +255,9 @@ class MmapBufferArena:
                     self._allocation_disabled = True
                 raise
             try:
+                # 全部最小块占用时描述符也正好耗尽。先由分配器判断容量，
+                # 只有成功取得空间却找不到描述符才属于完整性故障。
+                descriptor_index = self._find_free_descriptor_locked()
                 current = self._read_descriptor(descriptor_index)
                 generation = current.descriptor_generation or 1
                 lease_token = token_bytes(16)
@@ -271,7 +273,9 @@ class MmapBufferArena:
                     deadline_ns=deadline_ns,
                     revocation_deadline_ns=0,
                 )
-            except Exception:
+            except Exception as error:
+                if isinstance(error, BuddyAllocationError) and error.kind == "integrity":
+                    self._allocation_disabled = True
                 self._allocator.free(extent)
                 raise
         return ArenaLeaseReceipt(
@@ -701,6 +705,17 @@ class MmapBufferArena:
             lifecycle_state = self._lifecycle_state
             active_borrow_count = self._active_borrows
             close_blocked_count = self._close_blocked_count
+        with self._allocator_lock:
+            status = self._capacity_status_locked()
+        status.update(
+            lifecycle_state=lifecycle_state,
+            active_borrow_count=active_borrow_count,
+            close_blocked_count=close_blocked_count,
+        )
+        return status
+
+    def _capacity_status_locked(self) -> dict[str, object]:
+        """分配器和描述符在同一把锁下读取，避免把尚未发布的分配误判为容量损坏。"""
         allocator_status = self._allocator.snapshot()
         buckets = {
             domain: {
@@ -739,7 +754,8 @@ class MmapBufferArena:
         general_sum = sum(general.values())
         huge_sum = sum(huge.values())
         healthy = (
-            general_sum == self.geometry.general_size_bytes
+            not self._allocation_disabled
+            and general_sum == self.geometry.general_size_bytes
             and huge_sum == self.geometry.huge_reserve_bytes
             and general_sum + huge_sum == self.geometry.arena_size_bytes
         )
@@ -749,9 +765,6 @@ class MmapBufferArena:
             "state": "healthy" if healthy else "degraded",
             "arena_id": self.config.arena_id,
             "broker_epoch": self.broker_epoch,
-            "lifecycle_state": lifecycle_state,
-            "active_borrow_count": active_borrow_count,
-            "close_blocked_count": close_blocked_count,
             "layout_version": _LAYOUT_VERSION,
             "layout_fingerprint": self.layout_fingerprint.hex(),
             "arena_total_bytes": self.geometry.arena_size_bytes,

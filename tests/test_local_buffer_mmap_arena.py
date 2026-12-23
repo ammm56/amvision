@@ -36,6 +36,77 @@ from backend.service.infrastructure.local_buffers.buddy_allocator import (
 _MIB = 1024 * 1024
 
 
+def test_minimum_blocks_exhaust_capacity_without_corrupting_arena(tmp_path):
+    """批量小图同时占满描述符和空间时可在归还后继续分配。"""
+    with MmapBufferArena(_config(tmp_path)) as arena:
+        active = [
+            arena.allocate(content_length=1, deadline_ns=_deadline(20))
+            for _ in range(arena.descriptor_count)
+        ]
+        with pytest.raises(BuddyAllocationError) as caught:
+            arena.allocate(content_length=1, deadline_ns=_deadline(20))
+        assert caught.value.kind == "total_capacity"
+        assert arena.request_reclaim(active.pop()) == "released"
+        active.append(arena.allocate(content_length=1, deadline_ns=_deadline(20)))
+        for receipt in active:
+            assert arena.request_reclaim(receipt) == "released"
+
+
+def test_missing_descriptor_after_allocation_quarantines_arena(tmp_path, monkeypatch):
+    """已分到空间却没有描述符时，归还空间并阻止后续分配。"""
+    with MmapBufferArena(_config(tmp_path)) as arena:
+        before = arena.build_status()
+
+        def unavailable():
+            raise BuddyAllocationError("descriptor missing", kind="integrity")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(arena, "_find_free_descriptor_locked", unavailable)
+            with pytest.raises(BuddyAllocationError) as error:
+                arena.allocate(content_length=1, deadline_ns=_deadline())
+            assert error.value.kind == "integrity"
+        after = arena.build_status()
+        assert after["general"] == before["general"]
+        assert after["state"] == "degraded"
+        with pytest.raises(LocalBufferArenaIntegrityError):
+            arena.allocate(content_length=1, deadline_ns=_deadline())
+
+
+def test_status_waits_for_descriptor_publication(tmp_path, monkeypatch):
+    """并发状态查询只能看到完整的分配，不能将尚未发布的空间计作丢失。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    reserved, publish, querying = Event(), Event(), Event()
+    with MmapBufferArena(_config(tmp_path)) as arena, ThreadPoolExecutor(2) as threads:
+        original = arena._find_free_descriptor_locked
+
+        def hold_publication():
+            reserved.set()
+            assert publish.wait(5)
+            return original()
+
+        def query():
+            querying.set()
+            return arena.build_status()
+
+        monkeypatch.setattr(arena, "_find_free_descriptor_locked", hold_publication)
+        allocating = threads.submit(arena.allocate, content_length=1, deadline_ns=_deadline(20))
+        try:
+            assert reserved.wait(5)
+            reading = threads.submit(query)
+            assert querying.wait(5)
+            with pytest.raises(TimeoutError):
+                reading.result(timeout=0.1)
+        finally:
+            publish.set()
+        receipt = allocating.result(timeout=5)
+        status = reading.result(timeout=5)
+        assert status["state"] == "healthy"
+        assert status["general"]["reserved_writing"] == receipt.allocation_capacity_bytes
+        assert arena.request_reclaim(receipt) == "released"
+
+
 @pytest.mark.parametrize("operation", ["build_status", "sweep"])
 def test_periodic_scan_does_not_materialize_free_descriptors(tmp_path, monkeypatch, operation):
     """周期操作只解析非空项，不能把整表空槽转换成 Python 对象。"""
