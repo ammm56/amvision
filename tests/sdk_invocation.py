@@ -34,6 +34,7 @@ def invocation(*, node_id, node_type_id, parameters, inputs):
         inputs=_freeze(inputs),
         control=Control(lambda: None, lambda: 30.0, lambda: False, reject, reject),
         call=reject,
+        reserve_device=lambda identity: None,
     )
 
 

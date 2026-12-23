@@ -19,6 +19,9 @@ def _child(packages):
     app = Path.cwd() / "app"
     sys.path.insert(0, str(app))
     import amvar_node_sdk
+    import amvar_modbus
+    import amvar_yolo
+    from importlib.util import find_spec
     from backend.nodes.local_node_pack_loader import LocalNodePackLoader
     from backend.nodes.node_catalog_registry import NodeCatalogRegistry
     from backend.nodes.node_pack_archive import content_digest
@@ -32,7 +35,11 @@ def _child(packages):
     )
     from backend.version import BACKEND_VERSION
 
-    assert Path(amvar_node_sdk.__file__).resolve().is_relative_to(app)
+    for module in (amvar_node_sdk, amvar_modbus, amvar_yolo):
+        assert Path(module.__file__).resolve().is_relative_to(app)
+    for name in ("amvar_text", "amvar_metrology"):
+        assert Path(find_spec(name).origin).resolve().is_relative_to(app)
+    assert len(list((app / "official-node-packs").glob("*.zip"))) == 2
     assert not (app / "amvar_node_sdk/examples").exists()
     root = Path.cwd() / "data/node-packs"
     manager = NodePackInstallation(root)

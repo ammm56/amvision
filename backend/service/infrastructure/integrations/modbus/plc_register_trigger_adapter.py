@@ -5,8 +5,10 @@ from __future__ import annotations
 import math
 import struct
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from threading import Event, RLock, Thread
 from typing import Literal
 
@@ -31,7 +33,8 @@ from backend.service.application.workflows.trigger_sources.trigger_event_normali
 from backend.service.domain.workflows.workflow_trigger_source_records import (
     WorkflowTriggerSource,
 )
-from amvar_node_sdk.modbus_tcp import (
+from amvar_modbus import (
+    modbus_resource,
     ModbusBitsReadResponse,
     ModbusRegistersReadResponse,
     ModbusTcpConnectionError,
@@ -188,12 +191,14 @@ class PlcRegisterTriggerAdapter:
 
     adapter_kind = "plc-register"
 
-    def __init__(self, *, startup_timeout_seconds: float = 1.0) -> None:
+    def __init__(self, *, startup_timeout_seconds: float = 1.0, bind_reader=None, resource_root=None) -> None:
         """初始化 PlcRegisterTriggerAdapter。"""
 
         if startup_timeout_seconds <= 0:
             raise InvalidRequestError("startup_timeout_seconds 必须大于 0")
         self.startup_timeout_seconds = startup_timeout_seconds
+        self._bind_reader = bind_reader
+        self._resource_root = resource_root
         self._states: dict[str, _PlcRegisterAdapterState] = {}
         self._lock = RLock()
 
@@ -213,7 +218,15 @@ class PlcRegisterTriggerAdapter:
                     "submit_mode": trigger_source.submit_mode,
                 },
             )
-        config = _parse_trigger_config(trigger_source)
+        reader = None
+        if "read_node_id" in trigger_source.transport_config:
+            node_id = _read_required_text(trigger_source.transport_config["read_node_id"], "read_node_id")
+            if self._bind_reader is None:
+                raise ServiceConfigurationError("当前运行环境未提供项目设备读取")
+            connection, point, reader = self._bind_reader(trigger_source, node_id, "modbus-tcp")
+            config = parse_point_trigger(trigger_source, connection, point)
+        else:
+            config = _parse_trigger_config(trigger_source)
         stop_event = Event()
         state = _PlcRegisterAdapterState(
             trigger_source_id=trigger_source.trigger_source_id,
@@ -229,7 +242,7 @@ class PlcRegisterTriggerAdapter:
             self._states[trigger_source.trigger_source_id] = state
         thread = Thread(
             target=self._poll_trigger_source,
-            args=(trigger_source, event_handler, state),
+            args=(trigger_source, event_handler, state, reader),
             name=f"plc-register-trigger-{trigger_source.trigger_source_id}",
             daemon=True,
         )
@@ -322,16 +335,25 @@ class PlcRegisterTriggerAdapter:
         trigger_source: WorkflowTriggerSource,
         event_handler: WorkflowTriggerEventHandler,
         state: _PlcRegisterAdapterState,
+        reader=None,
     ) -> None:
         """执行后台轮询循环。"""
 
-        client = ProjectModbusTcpClient(
-            state.config.read.connection.host,
-            port=state.config.read.connection.port,
-            timeout=state.config.read.connection.timeout_seconds,
-            retries=state.config.read.connection.retries,
-        )
+        stack = ExitStack()
+        client = None
         try:
+            if reader is None:
+                connection = state.config.read.connection
+                if self._resource_root:
+                    from backend.service.application.workflows.node_resources import resource_usage
+
+                    stack.enter_context(resource_usage(
+                        Path(self._resource_root), [modbus_resource(connection.host, connection.port)]
+                    ))
+                client = ProjectModbusTcpClient(
+                    connection.host, port=connection.port, timeout=connection.timeout_seconds, retries=connection.retries,
+                )
+                stack.callback(client.close)
             state.running = True
             state.startup_event.set()
             while not state.stop_event.is_set():
@@ -341,6 +363,7 @@ class PlcRegisterTriggerAdapter:
                         event_handler=event_handler,
                         state=state,
                         client=client,
+                        reader=reader,
                     )
                     if state.stop_event.wait(
                         state.config.poll_interval_ms / 1000.0
@@ -348,7 +371,8 @@ class PlcRegisterTriggerAdapter:
                         break
                 except Exception as error:  # pragma: no cover - 轮询线程异常由 health 暴露
                     _record_adapter_error(state, error)
-                    client.close()
+                    if client is not None:
+                        client.close()
                     if state.stop_event.wait(
                         state.config.reconnect_interval_ms / 1000.0
                     ):
@@ -359,7 +383,7 @@ class PlcRegisterTriggerAdapter:
             _record_adapter_error(state, error)
         finally:
             state.running = False
-            client.close()
+            stack.close()
 
     def _poll_once(
         self,
@@ -367,16 +391,27 @@ class PlcRegisterTriggerAdapter:
         trigger_source: WorkflowTriggerSource,
         event_handler: WorkflowTriggerEventHandler,
         state: _PlcRegisterAdapterState,
-        client: ProjectModbusTcpClient,
+        client: ProjectModbusTcpClient | None,
+        reader=None,
     ) -> None:
         """执行一次轮询与匹配判断。"""
 
         previous_observed_value = state.last_observed_value
-        read_result = _perform_read_operation(
-            client=client,
-            config=state.config.read,
-            source_name=self.adapter_kind,
-        )
+        if reader is None:
+            read_result = _perform_read_operation(
+                client=client, config=state.config.read, source_name=self.adapter_kind,
+            )
+        else:
+            read_result = _read_bound_point(state, reader)
+            sample = read_result["response_meta"]
+            previous = state.last_response_meta
+            if previous and all(previous.get(k) == sample[k] for k in ("connection_id", "sequence")):
+                # 同一缓存读数重复轮询不能计作多个稳定样本。
+                return
+            if previous and previous.get("connection_id") != sample["connection_id"]:
+                state.consecutive_match_count = 0
+                state.has_seen_non_match = False
+                state.match_state_active = False
         increment_safe_counter(state.poll_count)
         state.last_polled_at = _now_isoformat()
         state.last_observed_value = read_result["observed_value"]
@@ -424,12 +459,51 @@ class PlcRegisterTriggerAdapter:
         _record_trigger_result(state, result)
 
 
+def parse_point_trigger(source, connection, point):
+    """从发布图已授权的点位推导连接与逻辑地址，入口仅选择值解释及触发条件。"""
+    data = dict(source.transport_config)
+    _read_required_text(data.pop("read_node_id", None), "read_node_id")
+    if set(data) - {
+        "data_type", "word_order", "byte_position", "string_length", "string_encoding",
+        "poll_interval_ms", "reconnect_interval_ms",
+    }:
+        raise InvalidRequestError("复用 PLC 读取节点时不能在触发入口另配地址或连接")
+    family = point.get("area", "holding_register")
+    prefix = {"coil": "0", "discrete_input": "1", "input_register": "3", "holding_register": "4"}[family]
+    data.update(connection, unit_id=point.get("unit_id", 1), register_address=f"{prefix}{point['address'] + 1:05d}")
+    config = _parse_trigger_config(source, resolved=data)
+    if _resolve_register_count(config=config.read, source_name="plc-register") != point.get("count", 1):
+        raise InvalidRequestError("触发数据类型长度与 PLC 测点长度不符")
+    return config
+
+
+def _read_bound_point(state, reader):
+    """只取已确认的最新读数，不发送独立的设备指令。"""
+    config = state.config.read
+    result = reader(time.monotonic() + config.connection.timeout_seconds, state.stop_event.is_set)
+    data = result["value"]
+    if (
+        not data["confirmed"] or data["area"] != config.logical_address.family
+        or data["address"] != config.logical_address.zero_based_address
+        or data["unit_id"] != config.connection.unit_id
+    ):
+        raise InvalidRequestError("PLC 读数与绑定测点不匹配")
+    raw = data["value"]
+    return _read_result(config, raw if isinstance(raw, list) else [raw], {
+        "dev_id": data["unit_id"], "transaction_id": data["transaction_id"],
+        "function_code": data["function_code"], "exception_code": 0, "retries": data["retries"],
+        "sequence": result["sequence"], "connection_id": result["connection_id"],
+        "age_ms": result["age_ms"], "timestamp": result["timestamp"],
+    }, "plc-register")
+
+
 def _parse_trigger_config(
     trigger_source: WorkflowTriggerSource,
+    *, resolved=None,
 ) -> PlcRegisterTriggerConfig:
     """把 TriggerSource 配置解析为 PLC 轮询配置。"""
 
-    transport_config = dict(trigger_source.transport_config)
+    transport_config = dict(trigger_source.transport_config if resolved is None else resolved)
     match_rule = dict(trigger_source.match_rule)
     driver = _read_text_choice(
         value=transport_config.get("driver"),
@@ -584,6 +658,11 @@ def _perform_read_operation(
             source_name=source_name,
             connection=config.connection,
         )
+    return _read_result(config, raw_values, _build_response_meta(response), source_name)
+
+
+def _read_result(config, raw_values, response_meta, source_name):
+    """共享测点和独立轮询沿用相同的字序、类型与匹配语义。"""
     observed_value = _decode_observed_value(
         config=config,
         raw_values=raw_values,
@@ -605,7 +684,7 @@ def _perform_read_operation(
         "string_encoding": config.string_encoding,
         "raw_values": list(raw_values),
         "observed_value": observed_value,
-        "response_meta": _build_response_meta(response),
+        "response_meta": response_meta,
     }
 
 

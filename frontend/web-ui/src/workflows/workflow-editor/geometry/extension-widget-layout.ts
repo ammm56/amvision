@@ -31,6 +31,9 @@ export function createWidgetMeasurements() {
 
   function signature(view: WorkflowGraphGeometryNodeView, fields: NodeParameterUiField[]) {
     if (!view.definition?.node_pack_id) return ''
+    if (view.definition.metadata?.device_resource_v1 || view.definition.metadata?.device_operation_v1) {
+      return 'device:' + view.node.node_type_id
+    }
     const keys = fields.map(field => resolveContribution('parameterEditor', view.node.node_type_id, field.parameter_name)?.key)
     return keys.some(Boolean) ? JSON.stringify([keys, fields.map(field => field.parameter_name)]) : ''
   }

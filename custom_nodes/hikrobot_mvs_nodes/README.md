@@ -18,7 +18,7 @@
 ```powershell
 conda activate amvision
 Push-Location frontend/web-ui
-Get-Content -Raw ../../amvar_node_sdk/examples/vue_workbench/build.mjs | node --input-type=module - ../../.tmp/hik-port/ui ../../custom_nodes/hikrobot_mvs_nodes/frontend
+Get-Content -Raw ../../sdks/node/python/src/amvar_node_sdk/examples/vue_workbench/build.mjs | node --input-type=module - ../../.tmp/hik-port/ui ../../custom_nodes/hikrobot_mvs_nodes/frontend
 Pop-Location
 python -m custom_nodes.hikrobot_mvs_nodes.frontend.package_ui .tmp/hik-port/ui output/hikrobot.mvs.nodes-0.1.10.zip --publisher amvar
 ```

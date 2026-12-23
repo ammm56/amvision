@@ -21,7 +21,7 @@ from backend.nodes.core_nodes.io.output.response.video_body import _video_body_h
 from backend.nodes.core_nodes.video.windows.video_frame_window_item_get import (
     _video_frame_window_item_get_handler,
 )
-from backend.nodes.core_nodes.video.windows.frame_window_preview import (
+from backend.service.application.workflows.host_operations.video.windows.frame_window_preview import (
     _frame_window_preview_handler,
 )
 from backend.nodes.core_nodes.video.io.video_load_local import _video_load_local_handler

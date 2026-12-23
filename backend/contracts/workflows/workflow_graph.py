@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 from collections import deque
+
+from backend.contracts.workflows.node_roles import is_image_display
 from typing import Literal
 
 from packaging.version import InvalidVersion, Version
@@ -987,6 +989,7 @@ def validate_workflow_graph_template(
     *,
     template: WorkflowGraphTemplate,
     node_definitions: tuple[NodeDefinition, ...],
+    entry_graph: WorkflowGraphTemplate | None = None,
 ) -> None:
     """校验图模板是否满足节点目录和 DAG 约束。
 
@@ -997,7 +1000,8 @@ def validate_workflow_graph_template(
 
     from .entries import graph_entries
 
-    graph_entries(template)
+    # 任务来源在另一个入口。只在完整图校验跨入口引用，端口和 DAG 仍检查本次执行范围。
+    graph_entries(entry_graph if entry_graph is not None else template)
     _ensure_unique_names(
         tuple(definition.node_type_id for definition in node_definitions),
         "NodeDefinition",
@@ -1011,6 +1015,10 @@ def validate_workflow_graph_template(
     for node in template.nodes:
         if node.node_type_id not in definition_index:
             raise ValueError(f"节点实例 {node.node_id} 引用了不存在的 node_type_id")
+
+    from .device_profiles import validate_device_graph
+
+    validate_device_graph(template, definition_index)
 
     for edge in template.edges:
         source_definition = definition_index[node_instances[edge.source_node_id].node_type_id]
@@ -1034,7 +1042,7 @@ def validate_workflow_graph_template(
         if source_port.payload_type_id != target_port.payload_type_id:
             raise ValueError(f"边 {edge.edge_id} 的 payload_type_id 不匹配")
         # 可选显示端口允许不连线，但明确连接后不能忽略已禁用的来源。
-        if (target_definition.node_type_id == "core.io.image-preview"
+        if (is_image_display(target_definition.node_type_id)
                 and edge.target_port == "presentation"
                 and node_instances[edge.target_node_id].enabled
                 and not node_instances[edge.source_node_id].enabled):

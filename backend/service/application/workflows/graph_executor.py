@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
+
+from backend.contracts.workflows.node_roles import is_image_display, system_action
 from threading import Lock
 from time import monotonic, perf_counter
 from typing import Callable, Mapping
@@ -206,7 +208,14 @@ class WorkflowGraphExecutor:
             )
             if handler is None:
                 raise ServiceConfigurationError("节点输入未注册检查处理器")
-            with execution_control_scope(control, execution_metadata.get("workflow_run_id")):
+            from contextlib import nullcontext
+
+            submit = nullcontext()
+            if ("_task_origin" in execution_metadata and system_action(node_definition.node_type_id).endswith(".submit")):
+                from backend.service.domain.tasks.workflow_link import submitting
+
+                submit = submitting(execution_metadata["_task_origin"], node_id)
+            with execution_control_scope(control, execution_metadata.get("workflow_run_id")), submit:
                 result = invoke_with_parallel_safety(
                     node_definition=node_definition,
                     request=request,
@@ -310,12 +319,15 @@ class WorkflowGraphExecutor:
         runtime_context: object | None = None,
         event_callback: Callable[[dict[str, object]], None] | None = None,
         target_node_ids: frozenset[str] = frozenset(),
+        observe_outputs: Callable[[str, dict], None] | None = None,
+        entry_graph: WorkflowGraphTemplate | None = None,
     ) -> WorkflowGraphExecutionResult:
         """执行一份图模板。"""
 
         validate_workflow_graph_template(
             template=template,
             node_definitions=self.registry.list_node_definitions(),
+            entry_graph=entry_graph,
         )
         validate_template_inputs(template=template, input_values=input_values)
 
@@ -744,6 +756,8 @@ class WorkflowGraphExecutor:
                         },
                     )
                 node_output_values[(node_id, output_name)] = output_value
+            if observe_outputs is not None:
+                observe_outputs(node_id, raw_outputs)
             preview_capture = execution_metadata_payload.get(PREVIEW_CAPTURE_KEY)
             if isinstance(preview_capture, RuntimePreviewCapture):
                 preview_capture.capture(
@@ -1809,7 +1823,7 @@ def is_terminal_image_display(
     """判断完整执行中的节点是否仅用于 Worker 显示，供调度和图像身份检查共用。"""
     capture = metadata.get(PREVIEW_CAPTURE_KEY)
     return (
-        node.node_type_id == "core.io.image-preview"
+        is_image_display(node.node_type_id)
         and not _should_retain_node_record_payloads(metadata)
         and (capture is RUNTIME_PREVIEW_IDLE or type(capture) is RuntimePreviewCapture)
         and all(edge.source_node_id != node.node_id for edge in template.edges)

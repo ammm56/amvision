@@ -339,7 +339,8 @@ def _build_parameter_ui_enum_options(
                 label=label
                 or _humanize_parameter_text(
                     _stringify_parameter_option_key(enum_value)
-                ),
+                )
+                or "未设置",
             )
         )
     return tuple(options)

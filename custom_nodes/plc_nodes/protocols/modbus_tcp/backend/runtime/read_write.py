@@ -37,7 +37,7 @@ def execute_read_value_node(
     """执行一次通用读值节点。"""
 
     config = _build_read_config(request=request, node_name=node_name)
-    with _open_modbus_client(config.connection, node_name=node_name) as client:
+    with _open_modbus_client(config.connection, request=request, node_name=node_name) as client:
         result_value = _perform_read_operation(
             client=client, config=config, node_name=node_name
         )
@@ -52,7 +52,7 @@ def execute_write_value_node(
     """执行一次通用写值节点。"""
 
     config = _build_write_config(request=request, node_name=node_name)
-    with _open_modbus_client(config.connection, node_name=node_name) as client:
+    with _open_modbus_client(config.connection, request=request, node_name=node_name) as client:
         result_value = _perform_write_operation(
             client=client, config=config, node_name=node_name
         )

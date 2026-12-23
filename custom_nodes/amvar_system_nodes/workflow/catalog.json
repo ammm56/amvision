@@ -1,0 +1,2700 @@
+{
+  "format_id": "amvision.custom-node-catalog.v1",
+  "payload_contracts": [],
+  "node_definitions": [
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.annotation.get",
+      "display_name": "读取标注作业",
+      "category": "core.annotation",
+      "description": "读取当前项目的作业进度及修订号。可连接到从标注生成数据集节点。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "作业引用",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "value",
+          "display_name": "标注进度",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "标注作业 ID"
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.annotation"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.annotation.get",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.annotation-publish.submit",
+      "display_name": "从标注生成数据集",
+      "category": "core.annotation",
+      "description": "使用已标注样本生成数据集版本。可选固定标注版本，已有数据集 ID 和新名称二选一。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "标注作业",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "发布任务",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "标注作业 ID"
+          },
+          "version_id": {
+            "type": "string",
+            "title": "标注版本 ID（留空取当前）"
+          },
+          "dataset_id": {
+            "type": "string",
+            "title": "已有数据集 ID"
+          },
+          "dataset_name": {
+            "type": "string",
+            "title": "新数据集名称"
+          },
+          "split_ratios": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "title": "训练、验证、测试比例"
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.annotation",
+        "task.submit"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.annotation-publish.submit",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.dataset-export.package",
+      "display_name": "Package Dataset Export",
+      "category": "core.dataset.export",
+      "description": "按现有 DatasetExport delivery API 生成或复用一个 zip 下载包；cleanup_on_completion 只会登记当前 workflow 执行期的临时对象清理，不影响原有 HTTP API 下载链。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "dataset_export_id": {
+            "type": "string"
+          },
+          "rebuild": {
+            "type": "boolean"
+          },
+          "package_object_key": {
+            "type": "string",
+            "description": "可选下载包 object key；未提供时复用 DatasetExport 默认下载路径。"
+          },
+          "cleanup_on_completion": {
+            "type": "boolean",
+            "description": "为 true 时把下载包登记为当前 workflow 临时对象，并在 workflow 结束时删除；默认不清理，也不影响 HTTP API 已有下载路径。"
+          }
+        },
+        "required": [
+          "dataset_export_id"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.dataset.export",
+        "resource.package",
+        "artifact.output"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.dataset-export.package",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.dataset-export.submit",
+      "display_name": "Submit Dataset Export",
+      "category": "core.dataset.export",
+      "description": "按现有 DatasetExport API 的公开参数直接提交一个导出任务。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string"
+          },
+          "dataset_id": {
+            "type": "string"
+          },
+          "dataset_version_id": {
+            "type": "string"
+          },
+          "format_id": {
+            "type": "string"
+          },
+          "output_object_prefix": {
+            "type": "string"
+          },
+          "category_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "include_test_split": {
+            "type": "boolean"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "dataset_version_id",
+          "format_id"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.dataset.export",
+        "task.submit"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.dataset-export.submit",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.dataset-import.submit",
+      "display_name": "Submit Dataset Import",
+      "category": "core.dataset.import",
+      "description": "按现有 DatasetImport API 的上传语义直接提交一个数据集导入任务。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "package",
+          "display_name": "Package",
+          "payload_type_id": "dataset-package.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string"
+          },
+          "dataset_id": {
+            "type": "string"
+          },
+          "format_type": {
+            "type": "string"
+          },
+          "task_type": {
+            "type": "string"
+          },
+          "split_strategy": {
+            "type": "string"
+          },
+          "class_map": {
+            "type": "object"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_id",
+          "task_type"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.dataset.import",
+        "task.submit",
+        "multipart.upload"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.dataset-import.submit",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.dataset-version.get",
+      "display_name": "获取数据集版本",
+      "category": "core.dataset.version",
+      "description": "读取当前项目的数据集版本。版本留空时选最新版本，结果可连接到数据集导出的请求输入。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "查询参数",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "value",
+          "display_name": "版本引用",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "title": "数据集 ID"
+          },
+          "dataset_version_id": {
+            "type": "string",
+            "title": "版本 ID（留空取最新）"
+          }
+        },
+        "required": [
+          "dataset_id"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.dataset.version"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.dataset-version.get",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-deployment.create",
+      "display_name": "Create Deployment",
+      "category": "core.deployment.runtime",
+      "description": "按 task_type 调用正式 deployment API 创建 DeploymentInstance。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb",
+              "anomaly"
+            ]
+          },
+          "model_type": {
+            "type": "string",
+            "enum": [
+              "yolox",
+              "yolov8",
+              "yolo11",
+              "yolo26",
+              "rfdetr",
+              "patchcore",
+              "mh-patchcore",
+              "efficient-ad",
+              "supersimplenet",
+              "dinomaly",
+              "inp-former",
+              "fre",
+              "foundad",
+              "anomalyvfm",
+              "glass"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "model_version_id": {
+            "type": "string"
+          },
+          "model_build_id": {
+            "type": "string"
+          },
+          "runtime_profile_id": {
+            "type": "string"
+          },
+          "runtime_backend": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "runtime_precision": {
+            "type": "string"
+          },
+          "runtime_configuration": {
+            "type": "object",
+            "properties": {
+              "execution": {
+                "type": "object"
+              },
+              "lifecycle": {
+                "type": "object"
+              },
+              "backend_options": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "execution",
+              "lifecycle",
+              "backend_options"
+            ],
+            "additionalProperties": false
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "cleanup_on_completion": {
+            "type": "boolean"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_type",
+          "model_type"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "model_version_id"
+            ]
+          },
+          {
+            "required": [
+              "model_build_id"
+            ]
+          }
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "detection"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolox",
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "classification"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "segmentation"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "pose"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "obb"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "anomaly"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "patchcore",
+                    "mh-patchcore",
+                    "efficient-ad",
+                    "supersimplenet",
+                    "dinomaly",
+                    "inp-former",
+                    "fre",
+                    "foundad",
+                    "anomalyvfm",
+                    "glass"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.deployment",
+        "resource.create",
+        "resource.control-plane"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-deployment.create",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-deployment.health",
+      "display_name": "Get Deployment Health",
+      "category": "core.deployment.runtime",
+      "description": "按 task_type 读取指定 sync 或 async 通道上的 deployment 健康状态。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "dependency",
+          "display_name": "Dependency",
+          "payload_type_id": "detections.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "deployment_instance_id": {
+            "type": "string"
+          },
+          "runtime_mode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "async"
+            ]
+          }
+        },
+        "required": [
+          "task_type",
+          "deployment_instance_id",
+          "runtime_mode"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.deployment",
+        "runtime.observe",
+        "runtime.health"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-deployment.health",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-deployment.reset",
+      "display_name": "Reset Deployment",
+      "category": "core.deployment.runtime",
+      "description": "按 task_type 重置指定 sync 或 async 通道上的 deployment 实例池状态。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "deployment_instance_id": {
+            "type": "string"
+          },
+          "runtime_mode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "async"
+            ]
+          }
+        },
+        "required": [
+          "task_type",
+          "deployment_instance_id",
+          "runtime_mode"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.deployment",
+        "runtime.control",
+        "runtime.reset"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-deployment.reset",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-deployment.start",
+      "display_name": "Start Deployment",
+      "category": "core.deployment.runtime",
+      "description": "按 task_type 启动指定 sync 或 async 通道上的 deployment 进程。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "deployment_instance_id": {
+            "type": "string"
+          },
+          "runtime_mode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "async"
+            ]
+          }
+        },
+        "required": [
+          "task_type",
+          "deployment_instance_id",
+          "runtime_mode"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.deployment",
+        "runtime.control",
+        "runtime.start"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-deployment.start",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-deployment.status",
+      "display_name": "Get Deployment Status",
+      "category": "core.deployment.runtime",
+      "description": "按 task_type 读取指定 sync 或 async 通道上的 deployment 进程状态。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "deployment_instance_id": {
+            "type": "string"
+          },
+          "runtime_mode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "async"
+            ]
+          }
+        },
+        "required": [
+          "task_type",
+          "deployment_instance_id",
+          "runtime_mode"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.deployment",
+        "runtime.observe",
+        "runtime.status"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-deployment.status",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-deployment.stop",
+      "display_name": "Stop Deployment",
+      "category": "core.deployment.runtime",
+      "description": "按 task_type 停止指定 sync 或 async 通道上的 deployment 进程。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "dependency",
+          "display_name": "Dependency",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "deployment_instance_id": {
+            "type": "string"
+          },
+          "runtime_mode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "async"
+            ]
+          }
+        },
+        "required": [
+          "task_type",
+          "deployment_instance_id",
+          "runtime_mode"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.deployment",
+        "runtime.control",
+        "runtime.stop"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-deployment.stop",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-deployment.warmup",
+      "display_name": "Warmup Deployment",
+      "category": "core.deployment.runtime",
+      "description": "按 task_type 预热指定 sync 或 async 通道上的 deployment 进程。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "dependency",
+          "display_name": "Dependency",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "deployment_instance_id": {
+            "type": "string"
+          },
+          "runtime_mode": {
+            "type": "string",
+            "enum": [
+              "sync",
+              "async"
+            ]
+          }
+        },
+        "required": [
+          "task_type",
+          "deployment_instance_id",
+          "runtime_mode"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.deployment",
+        "runtime.control",
+        "runtime.warmup"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-deployment.warmup",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-conversion.submit",
+      "display_name": "Submit Conversion",
+      "category": "core.model.lifecycle",
+      "description": "按统一 task_type 和 model_type 提交转换任务。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb",
+              "anomaly"
+            ]
+          },
+          "model_type": {
+            "type": "string",
+            "enum": [
+              "yolox",
+              "yolov8",
+              "yolo11",
+              "yolo26",
+              "rfdetr",
+              "patchcore",
+              "mh-patchcore",
+              "efficient-ad",
+              "supersimplenet",
+              "dinomaly",
+              "inp-former",
+              "fre",
+              "foundad",
+              "anomalyvfm",
+              "glass"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "source_model_version_id": {
+            "type": "string"
+          },
+          "target_formats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "onnx",
+                "onnx-optimized",
+                "openvino-ir",
+                "tensorrt-engine",
+                "rknn"
+              ]
+            }
+          },
+          "runtime_profile_id": {
+            "type": "string"
+          },
+          "extra_options": {
+            "type": "object"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_type",
+          "model_type",
+          "source_model_version_id",
+          "target_formats"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "detection"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolox",
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "classification"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "segmentation"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "pose"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "obb"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "anomaly"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "patchcore",
+                    "mh-patchcore",
+                    "efficient-ad",
+                    "supersimplenet",
+                    "dinomaly",
+                    "inp-former",
+                    "fre",
+                    "foundad",
+                    "anomalyvfm",
+                    "glass"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.conversion",
+        "task.submit"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-conversion.submit",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-evaluation.package",
+      "display_name": "Package Evaluation Result",
+      "category": "core.model.lifecycle",
+      "description": "按 task_type 为已完成 evaluation task 生成或复用 zip 结果包；cleanup_on_completion 只会登记当前 workflow 执行期的临时对象清理，不影响原有 HTTP API 输出文件。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "rebuild": {
+            "type": "boolean"
+          },
+          "package_object_key": {
+            "type": "string",
+            "description": "可选结果包 object key；未提供时复用评估任务默认输出路径。"
+          },
+          "cleanup_on_completion": {
+            "type": "boolean",
+            "description": "为 true 时把结果包登记为当前 workflow 临时对象，并在 workflow 结束时删除；默认不清理，也不影响 HTTP API 已有结果文件。"
+          }
+        },
+        "required": [
+          "task_type",
+          "task_id"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.evaluation",
+        "resource.package",
+        "artifact.output"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-evaluation.package",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-evaluation.submit",
+      "display_name": "Submit Evaluation",
+      "category": "core.model.lifecycle",
+      "description": "按统一 task_type 提交评估任务。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb",
+              "anomaly"
+            ]
+          },
+          "model_type": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "model_version_id": {
+            "type": "string"
+          },
+          "dataset_version_id": {
+            "type": "string",
+            "title": "异常检测数据集版本 ID"
+          },
+          "dataset_export_id": {
+            "type": "string"
+          },
+          "dataset_export_manifest_key": {
+            "type": "string"
+          },
+          "score_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "nms_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mask_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "top_k": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "save_result_package": {
+            "type": "boolean"
+          },
+          "extra_options": {
+            "type": "object"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_type",
+          "model_type",
+          "model_version_id"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.evaluation",
+        "task.submit"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-evaluation.submit",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-inference.submit",
+      "display_name": "Submit Inference",
+      "category": "core.model.inference",
+      "description": "按 task_type 调用正式 inference API 提交推理任务。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "image",
+          "display_name": "Image",
+          "payload_type_id": "image-ref.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "deployment_instance_id": {
+            "type": "string"
+          },
+          "model_type": {
+            "type": "string",
+            "enum": [
+              "yolox",
+              "yolov8",
+              "yolo11",
+              "yolo26",
+              "rfdetr",
+              "patchcore",
+              "mh-patchcore",
+              "efficient-ad",
+              "supersimplenet",
+              "dinomaly",
+              "inp-former",
+              "fre",
+              "foundad",
+              "anomalyvfm",
+              "glass"
+            ]
+          },
+          "input_file_id": {
+            "type": "string"
+          },
+          "input_uri": {
+            "type": "string"
+          },
+          "top_k": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "score_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mask_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "keypoint_confidence_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "auto_start_process": {
+            "type": "boolean"
+          },
+          "save_result_image": {
+            "type": "boolean"
+          },
+          "return_preview_image_base64": {
+            "type": "boolean"
+          },
+          "extra_options": {
+            "type": "object"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_type",
+          "model_type",
+          "deployment_instance_id"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "detection"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolox",
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "classification"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "segmentation"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "pose"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "obb"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.inference",
+        "task.submit"
+      ],
+      "runtime_requirements": {
+        "deployment_process": "async"
+      },
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-inference.submit",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-training.submit",
+      "display_name": "Submit Training",
+      "category": "core.model.lifecycle",
+      "description": "按统一 task_type 和 model_type 提交训练任务。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb",
+              "anomaly"
+            ]
+          },
+          "model_type": {
+            "type": "string",
+            "enum": [
+              "yolox",
+              "yolov8",
+              "yolo11",
+              "yolo26",
+              "rfdetr",
+              "patchcore",
+              "mh-patchcore",
+              "efficient-ad",
+              "supersimplenet",
+              "dinomaly",
+              "inp-former",
+              "fre",
+              "foundad",
+              "anomalyvfm",
+              "glass"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "dataset_version_id": {
+            "type": "string",
+            "title": "异常检测数据集版本 ID"
+          },
+          "dataset_export_id": {
+            "type": "string"
+          },
+          "dataset_export_manifest_key": {
+            "type": "string"
+          },
+          "recipe_id": {
+            "type": "string"
+          },
+          "model_scale": {
+            "type": "string",
+            "enum": [
+              "nano",
+              "tiny",
+              "s",
+              "m",
+              "l",
+              "x",
+              "xx",
+              "default"
+            ]
+          },
+          "output_model_name": {
+            "type": "string"
+          },
+          "warm_start_model_version_id": {
+            "type": "string"
+          },
+          "evaluation_interval": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max_epochs": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "batch_size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "gpu_count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "precision": {
+            "type": "string",
+            "enum": [
+              "fp16",
+              "fp32"
+            ]
+          },
+          "input_size": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "extra_options": {
+            "type": "object"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_type",
+          "model_type",
+          "recipe_id",
+          "model_scale",
+          "output_model_name"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "detection"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolox",
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "classification"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "segmentation"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "pose"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "obb"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "anomaly"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "patchcore",
+                    "mh-patchcore",
+                    "efficient-ad",
+                    "supersimplenet",
+                    "dinomaly",
+                    "inp-former",
+                    "fre",
+                    "foundad",
+                    "anomalyvfm",
+                    "glass"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.training",
+        "task.submit"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-training.submit",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-validation-session.create",
+      "display_name": "Create Validation Session",
+      "category": "core.model.lifecycle",
+      "description": "按统一 task_type 和 model_type 创建人工验证会话。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "detection",
+              "classification",
+              "segmentation",
+              "pose",
+              "obb"
+            ]
+          },
+          "model_type": {
+            "type": "string",
+            "enum": [
+              "yolox",
+              "yolov8",
+              "yolo11",
+              "yolo26",
+              "rfdetr",
+              "patchcore",
+              "mh-patchcore",
+              "efficient-ad",
+              "supersimplenet",
+              "dinomaly",
+              "inp-former",
+              "fre",
+              "foundad",
+              "anomalyvfm",
+              "glass"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "model_version_id": {
+            "type": "string"
+          },
+          "runtime_profile_id": {
+            "type": "string"
+          },
+          "runtime_backend": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "score_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "mask_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "keypoint_confidence_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "top_k": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "save_result_image": {
+            "type": "boolean"
+          },
+          "extra_options": {
+            "type": "object"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_type",
+          "model_type",
+          "model_version_id"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "detection"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolox",
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "classification"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "segmentation"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26",
+                    "rfdetr"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "pose"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "obb"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "yolov8",
+                    "yolo11",
+                    "yolo26"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.validation",
+        "resource.create"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-validation-session.create",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.task.get",
+      "display_name": "Get Task Detail",
+      "category": "core.task.observation",
+      "description": "读取指定任务的当前详情与可选事件列表。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "include_events": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.task",
+        "runtime.observe",
+        "task.detail"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.task.get",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.task.result",
+      "display_name": "读取任务结果",
+      "category": "core.task.observation",
+      "description": "连接任务完成事件。产物引用可传给下一步，完整结果可用于判断指标和查看标定。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "任务",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "value",
+          "display_name": "产物引用",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "body",
+          "display_name": "完整结果",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "任务 ID（可从入口传入）"
+          },
+          "require_calibration": {
+            "type": "boolean",
+            "title": "检查训练标定结果",
+            "default": false
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.task",
+        "task.result"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.task.result",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.task.wait",
+      "display_name": "Wait Task Terminal State",
+      "category": "core.task.observation",
+      "description": "轮询指定任务，直到进入 succeeded、failed 或 cancelled 终态。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "poll_interval_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "include_events": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.task",
+        "runtime.observe",
+        "task.wait"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.task.wait",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.workflow.invoke",
+      "display_name": "调用工作流应用",
+      "category": "core.workflow",
+      "description": "同步调用当前项目已启动实例的默认入口。按输入名传 JSON 对象，目标忙时直接返回错误。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "输入绑定",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "value",
+          "display_name": "应用输出",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "body",
+          "display_name": "调用结果",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "required": [
+          "runtime_id"
+        ],
+        "properties": {
+          "runtime_id": {
+            "type": "string",
+            "title": "运行实例 ID",
+            "minLength": 1
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "title": "调用超时（秒）",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 30
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.workflow"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.workflow.invoke",
+        "requires_preview_review": true
+      }
+    }
+  ]
+}

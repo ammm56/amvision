@@ -1,5 +1,5 @@
 import { computed, createApp, h, shallowRef, ref, type Component } from 'vue'
-import type { Context, EditorSnapshot, ViewFactory } from '../../../amvar_node_sdk/workbench'
+import type { Context, EditorSnapshot, ViewFactory } from '../../../sdks/node/python/src/amvar_node_sdk/workbench'
 import {
   parameterBatchUpdateKey, parameterCloudPreviewsKey, parameterEditorSourcesKey, parameterNodeContextKey,
   parameterPreviewStateKey, type ParameterEditorSources, type ParameterCloudPreview,

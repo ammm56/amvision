@@ -2,17 +2,17 @@
 
 ## 版本与交付范围
 
-[Python 接口](../../amvar_node_sdk/__init__.py)与 wheel 工程版本均为 `1.2.0`。宿主在[静态校验](../../backend/nodes/node_sdk_validation.py)中使用该版本匹配包的 `sdk` 范围，并将 SDK 版本纳入依赖身份。节点包、SDK、工作台接口分别定版。当前 13 个源码包均声明 `>=1.2,<2`，迁移统计见[执行设计](node-pack-sdk-design.md)。
+[Python 接口](../../sdks/node/python/src/amvar_node_sdk/__init__.py)与 wheel 工程版本均为 `1.2.0`。宿主在[静态校验](../../backend/nodes/node_sdk_validation.py)中使用该版本匹配包的 `sdk` 范围，并将 SDK 版本纳入依赖身份。节点包、SDK、工作台接口分别定版。当前 15 个源码包均声明 `>=1.2,<2`。新增操作与显示声明还要求宿主提供对应能力。参见[操作与界面扩展](../../sdks/node/README.md)和[逐包验收](node-pack-progress.md)。
 
 作者 wheel 包含示例和类型声明。[发行装配](../../backend/maintenance/release_assembly.py)将运行时 SDK 放入 `app/amvar_node_sdk`，排除作者示例。[发行冒烟脚本](../../tests/node_pack_bundled_smoke.py)检查实际导入路径和示例排除情况。仓库内存在构建入口不能证明目标机已更新，交付时需核对实际装配版本。
 
 ## 在仓库外构建两个包
 
-[SDK 工程](../../amvar_node_sdk/pyproject.toml)的基础接口和打包工具只依赖 Python 3.12+ 标准库。视觉和量测扩展按需使用 NumPy、OpenCV 和 Pydantic，由节点包在清单中声明依赖。作者侧离线构建环境需预置 pip、setuptools 68+ 和 wheel。进入项目根目录构建 wheel，或把整个 `amvar_node_sdk` 目录单独复制到开发机。开发环境先激活 amvision。
+[SDK 工程](../../sdks/node/python/pyproject.toml)的基础接口和打包工具只依赖 Python 3.12+ 标准库。视觉和量测扩展按需使用 NumPy、OpenCV 和 Pydantic，由节点包在清单中声明依赖。作者侧离线构建环境需预置 pip、setuptools 68+ 和 wheel。进入项目根目录构建 wheel，或把整个 `sdks/node/python` 目录单独复制到开发机。开发环境先激活 amvision。
 
 ```powershell
 conda activate amvision
-python -m pip wheel --no-index --no-build-isolation --no-deps ./amvar_node_sdk -w ./dist
+python -m pip wheel --no-index --no-build-isolation --no-deps ./sdks/node/python -w ./dist
 ```
 
 将生成的 wheel 放入仓库外独立工作目录的 `dist` 子目录。切换至该工作目录，使用 64 位 Python 3.12+ 的干净环境安装，核对导入位置指向该环境，再生成样例。
@@ -23,7 +23,7 @@ python -I -c "import amvar_node_sdk as sdk; print(sdk.__version__, sdk.__file__)
 python -m amvar_node_sdk.examples.build ./packages
 ```
 
-[样例源码](../../amvar_node_sdk/examples/build.py)使用 `packaging.build_backend` 生成两个可分别导入的 ZIP，自动计算每个文件和后端描述符的长度或摘要。先安装并启用 `example.gauge.zip`，再安装并启用 `example.inspect.zip`。工作流只需消费节点 `custom.example.inspect`。它调用提供方的 `example.double`，结果端口 `result` 输出 `{"mm":42}`。提供包的节点无需加入工作流。生产环境从同目录 Python 加载随宿主分发的 SDK，现场安装包不运行 pip，也不携带 SDK 副本。
+[样例源码](../../sdks/node/python/src/amvar_node_sdk/examples/build.py)使用 `packaging.build_backend` 生成两个可分别导入的 ZIP，自动计算每个文件和后端描述符的长度或摘要。先安装并启用 `example.gauge.zip`，再安装并启用 `example.inspect.zip`。工作流只需消费节点 `custom.example.inspect`。它调用提供方的 `example.double`，结果端口 `result` 输出 `{"mm":42}`。提供包的节点无需加入工作流。生产环境从同目录 Python 加载随宿主分发的 SDK，现场安装包不运行 pip，也不携带 SDK 副本。
 
 ## 从已登记的源码构建安装包
 
@@ -32,16 +32,22 @@ conda activate amvision
 python -m amvar_node_sdk.build ./custom_nodes/camera_nodes ./dist/camera.nodes-0.1.10.zip --publisher amvar
 ```
 
-[构建器](../../amvar_node_sdk/build.py)只读取清单登记的文件，逐项核对文件名、字节数和 SHA-256，拒绝登记文件路径中的链接、包内输出和已存在的输出。源码变化后需复核并更新清单。命令只生成单个后端 ZIP，不导入节点代码，也不检查目标机驱动或执行安装。参见[构建完整性测试](../../tests/test_sdk_pack_integrity.py)。
+[构建器](../../sdks/node/python/src/amvar_node_sdk/build.py)只读取清单登记的文件，逐项核对文件名、字节数和 SHA-256，拒绝登记文件路径中的链接、包内输出和已存在的输出。源码变化后需复核并更新清单。命令只生成单个后端 ZIP，不导入节点代码，也不检查目标机驱动或执行安装。参见[构建完整性测试](../../tests/test_sdk_pack_integrity.py)。
 
 构建成功后仍须在目标工作台预检、安装并启用。安装前先停止受影响的实例并核对停机回执。安装后按原绑定版本逐个重新发布、切换实例并复核触发入口。源码目录、ZIP 和历史快照均不能代替已启用的安装记录。
+
+### 开发时更新同一版本
+
+在源码目录用 `start_backend_service.py --reload` 启动开发服务。修改节点后更新清单，重新构建 ZIP，在工作台「节点 → 节点包」选择升级并上传新包。当前版本可直接重建，无需递增版本号。带界面且按内容配对的包需同时更新后端和界面。
+
+更新仍检查发布者、文件摘要、依赖和运行占用。旧原件按摘要保留，运行中的实例不会被静默替换。仅预存不能覆盖当前版本。普通启动和发行包继续禁止同版本替换。
 
 ## SDK 1.2 运行资源和视觉能力
 
 - `run.resources` 提供 `request.run_resource(key, factory, closer)`。同一工作流运行内按包、版本和名称复用，运行结束统一释放。显式关闭设备后需从包内登记表移除，避免重复关闭。
-- `image.matrix` 提供 [`request.vision`](../../amvar_node_sdk/vision.py)。`vision.inputs` 和 `vision.parameters` 为工作副本，矩阵默认只读。读写只使用本次绑定或发布的图像引用。预览、保存和测量资源分别声明 `image.preview`、`image.save`、`measurement.read`。相机从请求读取保存位置还需 `image.save.request`。
+- `image.matrix` 提供 [`request.vision`](../../sdks/node/python/src/amvar_node_sdk/vision.py)。`vision.inputs` 和 `vision.parameters` 为工作副本，矩阵默认只读。读写只使用本次绑定或发布的图像引用。预览、保存和测量资源分别声明 `image.preview`、`image.save`、`measurement.read`。相机从请求读取保存位置还需 `image.save.request`。
 - 海康 MVS 同时声明 `image.matrix` 和 `image.frame`。帧源用 `vision.publish_frame` 提交 uint8 矩阵。[宿主](../../backend/service/application/workflows/node_sdk_vision.py)根据执行图判断是否为临时输出，节点不能指定缓冲复用或假定没有复制。
-- 公共二维量测算法从 `amvar_node_sdk.metrology` 导入。使用其他包的端口类型仍需声明直接依赖。
+- 二维计量数据契约由 `amvar_node_sdk.metrology.contracts` 提供。刚性定位、扫描带采样与平面标定由视觉节点包维护，旧数组接口由 `amvar-node-libraries` 提供实现。使用其他包的端口类型仍需声明直接依赖。
 - `ModelProvider` 在宿主管理的会话中加载、预热、验证和释放模型。消费者用 `ModelInput.apply` 在锁内调用。注册阶段不加载权重。
 - `model.pool` 提供 `request.acquire_session(key, factory, closer)`。键是元组，应包含权重身份、设备和精度。宿主按包和版本隔离，在当前进程的有界资源池中复用会话。没有进程作用域时仅在本次运行内复用。退出节点时归还租约，节点不得缓存借用的会话。
 - `cloud.read` 提供单个当前运行的只读点云，由 `CloudInput.read` 分块借用。此接口不负责创建或修改点云。
@@ -53,7 +59,7 @@ python -m amvar_node_sdk.build ./custom_nodes/camera_nodes ./dist/camera.nodes-0
 | 声明 | 作者入口与现有用例 |
 | --- | --- |
 | `model.loader` | `register_model` 登记 `ModelProvider`，见 [SAM3](../../custom_nodes/sam3_segment_nodes/backend/entry.py) 和 [LocateAnything](../../custom_nodes/locateanything_nodes/backend/entry.py)。YOLOE 使用 `model.pool` |
-| `cloud.process` | 通过 `request.cloud` 使用[点云处理接口](../../amvar_node_sdk/cloud/__init__.py)。同时声明 `cloud.preview` 可用 `register_input_inspector`，见[三维计量](../../custom_nodes/metrology3d_nodes/backend/entry.py)的文件与点云输入检查。导出和保存分别声明 `cloud.export`、`cloud.save` |
+| `cloud.process` | 通过 `request.cloud` 使用[点云处理接口](../../sdks/node/python/src/amvar_node_sdk/cloud/__init__.py)。同时声明 `cloud.preview` 可用 `register_input_inspector`，见[三维计量](../../custom_nodes/metrology3d_nodes/backend/entry.py)的文件与点云输入检查。导出和保存分别声明 `cloud.export`、`cloud.save` |
 | `device.runtime`、`device.driver`、`device.preview` | 分别对应 `request.devices` 与 `register_worker_startup`、`load_driver`、`register_interactive_preview`。见[海康 MVS](../../custom_nodes/hikrobot_mvs_nodes/backend/entry.py)。启动登记只在运行实例中生效 |
 
 软件专项已收尾。设备模拟和合成图测试不能确定真实采集性能，待相机接入后按[工位验收](node-pack-acceptance.md)实测触发、帧序、预览开关对节拍的影响及断线恢复。
@@ -68,7 +74,7 @@ YOLOE 的 `yoloe/segmentation/<系列>/<变体>/manifest.json` 记录源文件�
 
 ## 交付工作台界面
 
-wheel 同时提供[工作台 TypeScript 声明](../../amvar_node_sdk/workbench.d.ts)、[单包构建器](../../amvar_node_sdk/packaging.py)和两个无硬件示例。`python -m amvar_node_sdk.examples.workbench ./packages` 生成后端、界面、整包和纯声明页面 ZIP。使用 Vue 组件时参考[离线构建示例](../../amvar_node_sdk/examples/vue_workbench/README.md)。现场直接导入预编译成品。配对、挂载、撤销和页面复用见[工作台 SDK](node-pack-workbench.md)。
+wheel 同时提供[工作台 TypeScript 声明](../../sdks/node/python/src/amvar_node_sdk/workbench.d.ts)、[单包构建器](../../sdks/node/python/src/amvar_node_sdk/packaging.py)和两个无硬件示例。`python -m amvar_node_sdk.examples.workbench ./packages` 生成后端、界面、整包和纯声明页面 ZIP。使用 Vue 组件时参考[离线构建示例](../../sdks/node/python/src/amvar_node_sdk/examples/vue_workbench/README.md)。现场直接导入预编译成品。配对、挂载、撤销和页面复用见[工作台 SDK](node-pack-workbench.md)。
 
 ## 后端声明
 
@@ -111,7 +117,7 @@ wheel 同时提供[工作台 TypeScript 声明](../../amvar_node_sdk/workbench.d
 
 ## 单图输入输出
 
-[单图处理器示例](../../amvar_node_sdk/examples/image.py)使用 `sdk: ">=1.1,<2"`，输入 `image` 和输出 `result` 均为单值 `image-ref.v1`。仅支持同一 Run 内已登记的 `memory` 类型原始矩阵。拒绝路径、文件对象、编码数据、外部缓冲和失效句柄。跨包纯算法仍只接受 JSON。
+[单图处理器示例](../../sdks/node/python/src/amvar_node_sdk/examples/image.py)使用 `sdk: ">=1.1,<2"`，输入 `image` 和输出 `result` 均为单值 `image-ref.v1`。仅支持同一 Run 内已登记的 `memory` 类型原始矩阵。拒绝路径、文件对象、编码数据、外部缓冲和失效句柄。跨包纯算法仍只接受 JSON。
 
 - `request.inputs["image"]` 是 `ImageView`，包含 `width`、`height`、`pixel_format` 和一维只读 `pixels`。GRAY8 每像素一个字节，BGR24 按蓝、绿、红排列，行间无填充。宿主直接借用矩阵，调用结束或异常时释放视图。作者不得保留派生视图或访问底层缓冲，Python 无法强制撤回作者自行构造的别名。
 - 输出使用 `ImageOutput(width, height, pixel_format, pixels)`。最后一项为连续的字节、字节数组或单维无符号字节视图。宿主校验长度后复制一次，作者清理完成后才在本次执行中登记新图像。图像像素不计入内联 JSON 的 1 MiB 限制。

@@ -53,9 +53,9 @@ describe('创建触发入口向导', () => {
     vi.mocked(getWorkflowAppVersion).mockResolvedValue({
       state: 'published', display_version: 'v2',
       contract: {
-        ...(graphEntry ? { entry_routes_v1: [
-          { key: 'trigger:短屏测试', inputs: ['request_json', 'station_label', 'camera_frame'], outputs: ['report'] },
-          { key: 'invoke', inputs: ['manual_only'], outputs: [] },
+        ...(graphEntry ? { entry_routes_v2: [
+          { kind: 'trigger', entry_id: 'line-a', display_name: '图像输入', inputs: ['request_json', 'station_label', 'camera_frame'], outputs: ['report'] },
+          { kind: 'invoke', entry_id: 'call', inputs: ['manual_only'], outputs: [] },
         ] } : {}),
         inputs: [
           ...(graphEntry ? [{ binding_id: 'manual_only', display_name: '手动调用专用', payload_type_id: 'value.v1', required: true }] : []),
@@ -96,8 +96,8 @@ describe('创建触发入口向导', () => {
       expect(wrapper.findAll('input[type="radio"]:not(:disabled)').map(input => (input.element as HTMLInputElement).value)).toEqual(['zeromq-topic', 'directory-watch', 'directory-poll'])
       expect(wrapper.get('input[value="local-shared-memory"]').attributes('disabled')).toBeDefined()
       if (graphEntry) {
-        expect(wrapper.find('input[placeholder="输入触发入口名称"]').exists()).toBe(false)
-        expect(wrapper.text()).toContain('短屏测试')
+        expect(wrapper.get('[aria-label="目标入口"]').text()).toContain('图像输入')
+        await wrapper.get('input[placeholder="输入触发入口名称"]').setValue('短屏测试')
       } else {
         const nameInput = wrapper.get<HTMLInputElement>('input[placeholder="输入触发入口名称"]')
         expect(nameInput.element.value).toBe('应用 B trigger')
@@ -131,7 +131,7 @@ describe('创建触发入口向导', () => {
       expect(wrapper.text()).toContain('创建结果待确认')
       const [attempt] = vi.mocked(createWorkflowTriggerSource).mock.calls[1]
       expect(attempt).toMatchObject({
-        displayName: '短屏测试', enabled: false, expectedRuntimeRevisionId: 'desired-revision', workflowRuntimeId: 'runtime-linked',
+        entryId: graphEntry ? 'line-a' : null, displayName: '短屏测试', enabled: false, expectedRuntimeRevisionId: 'desired-revision', workflowRuntimeId: 'runtime-linked',
         transportConfig: { default_input_binding: 'camera_frame' },
         inputBindingMapping: { request_json: { source: 'payload.station.revised' }, camera_frame: { source: 'payload.camera_frame' } },
         resultMapping: { result_bindings: ['report'] },
@@ -143,7 +143,7 @@ describe('创建触发入口向导', () => {
       const found: WorkflowTriggerSource = {
         format_id: 'amvision.workflow-trigger-source.v1',
         trigger_source_id: attempt.triggerSourceId, project_id: attempt.projectId, workflow_runtime_id: attempt.workflowRuntimeId,
-        trigger_kind: attempt.triggerKind, display_name: attempt.displayName, enabled: false,
+        entry_id: attempt.entryId, trigger_kind: attempt.triggerKind, display_name: attempt.displayName, enabled: false,
         submit_mode: 'sync', result_mode: 'sync-reply', ack_policy: 'ack-after-run-finished',
         desired_state: 'stopped', observed_state: 'stopped',
         transport_config: {}, match_rule: {}, input_binding_mapping: {}, result_mapping: { result_bindings: ['report'] },

@@ -34,6 +34,9 @@ def require_workflow_service_node_runtime(
                 "node_type_id": request.node_definition.node_type_id,
             },
         )
+    authorize = getattr(runtime_context, "service_authorizer", None)
+    if authorize is not None:
+        authorize(request)
     return cast("WorkflowServiceNodeRuntimeContext", runtime_context)
 
 

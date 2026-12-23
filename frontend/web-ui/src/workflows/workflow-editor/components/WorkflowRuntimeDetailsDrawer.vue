@@ -39,6 +39,11 @@
 
       <div v-show="activeTab === 'overview'" class="rtd-panel">
         <StartupPolicyField kind="runtimes" :project-id="runtime.project_id" :resource-id="runtime.workflow_runtime_id" />
+        <RuntimeAdmission
+          v-if="open && activeTab === 'overview' && runtime.active_revision_id"
+          :runtime="runtime"
+          @refresh-intervals="emit('refresh-devices', runtime, $event)"
+        />
         <dl class="rtd-kv">
           <div>
             <dt>所属应用</dt>
@@ -193,6 +198,7 @@ import Button from '@/shared/ui/components/Button.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import type { WorkflowAppRuntime, WorkflowJsonObject } from '../types'
 import WorkflowRuntimeDeviceHealth from './WorkflowRuntimeDeviceHealth.vue'
+import RuntimeAdmission from '../project/RuntimeAdmission.vue'
 
 const props = withDefaults(
   defineProps<{

@@ -1,6 +1,6 @@
 # 节点包独立交付与扩展契约草案
 
-本文保留评审时的文件、接口和工作台类型草案。后端已实施的格式、字段和权限以[本机安装库](../api/node-pack-installation.md)、[受管扩展后端](node-pack-backend.md)和[工作流入口](../architecture/workflows/workflow-entries.md)为准。已交付的界面字段与调用以[工作台扩展 SDK v1](node-pack-workbench.md)和[TypeScript 声明](../../amvar_node_sdk/workbench.d.ts)为准。在线市场接入暂缓。草案与当前实现的差异见[实施进度](node-pack-progress.md#遗留问题与实施顺序)。
+本文保留评审时的文件、接口和工作台类型草案。后端已实施的格式、字段和权限以[本机安装库](../api/node-pack-installation.md)、[受管扩展后端](node-pack-backend.md)和[工作流入口](../architecture/workflows/workflow-entries.md)为准。已交付的界面字段与调用以[工作台扩展 SDK v1](node-pack-workbench.md)和[TypeScript 声明](../../sdks/node/python/src/amvar_node_sdk/workbench.d.ts)为准。在线市场接入暂缓。草案与当前实现的差异见[实施进度](node-pack-progress.md#遗留问题与实施顺序)。
 
 ## 1. 交付物与身份
 

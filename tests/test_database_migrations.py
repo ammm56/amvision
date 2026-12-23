@@ -41,7 +41,7 @@ from backend.service.application.workflows.trigger_sources.output_delivery impor
 )
 
 
-_DATABASE_HEAD = "e9b4d1c2a701"
+_DATABASE_HEAD = "d2b1f57e3a60"
 
 
 def test_remove_preview_table_preserves_formal_policy_parameters(tmp_path):

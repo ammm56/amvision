@@ -1,6 +1,6 @@
 import { computed, createApp, h, ref, shallowRef, type Component } from 'vue'
 import { languageKey } from './workbench/locale'
-import type { EditorSnapshot, ViewFactory } from '../../../amvar_node_sdk/workbench'
+import type { EditorSnapshot, ViewFactory } from '../../../sdks/node/python/src/amvar_node_sdk/workbench'
 import PinLayoutEditor from './PinLayoutEditor.vue'
 import MeasurementEditor from './MeasurementEditor.vue'
 import { connectorRecipeValidator } from './recipe-validation'

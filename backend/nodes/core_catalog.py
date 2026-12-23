@@ -220,6 +220,17 @@ def get_core_workflow_payload_contracts() -> tuple[WorkflowPayloadContract, ...]
 
     return (
         WorkflowPayloadContract(
+            payload_type_id="device-ref.v1",
+            display_name="设备引用",
+            transport_kind="inline-json",
+            json_schema={
+                "type": "object",
+                "properties": {"resource_id": {"type": "string", "minLength": 1}},
+                "required": ["resource_id"],
+                "additionalProperties": False,
+            },
+        ),
+        WorkflowPayloadContract(
             payload_type_id="numeric-table.v1",
             display_name="Numeric Table",
             transport_kind="inline-json",

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amvar-node-sdk"
+version = "1.2.0"
+requires-python = ">=3.12"
+description = "amvar 节点作者接口与离线样例"
+
+[tool.setuptools]
+include-package-data = false
+packages = ["amvar_node_sdk", "amvar_node_sdk.examples","amvar_node_sdk.metrology", "amvar_node_sdk.cloud", "amvar_node_sdk.cloud.contracts"]
+package-dir = {"" = "src"}
+
+[tool.setuptools.package-data]
+amvar_node_sdk = ["py.typed", "workbench.d.ts"]
+"amvar_node_sdk.examples" = [
+    "workbench_assets/station.mjs",
+    "workbench_assets/station.css",
+    "vue_workbench/README.md",
+    "vue_workbench/package.json",
+    "vue_workbench/build.mjs",
+    "vue_workbench/package_ui.py",
+    "vue_workbench/index.ts",
+    "vue_workbench/Gauge.vue",
+]

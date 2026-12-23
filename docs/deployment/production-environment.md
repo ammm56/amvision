@@ -1,5 +1,11 @@
 # Windows / Ubuntu 发行与生产启动
 
+## 节点 SDK 与预装包
+
+装配前按[开发环境](development-environment.md)安装 `requirements_nodes.txt`。CPU 与 NVIDIA 均从源码装配 SDK 运行模块、共用库和两个独立官方 ZIP。发行程序从 `app` 导入模块，不依赖作者示例、开发机可编辑安装或系统 Python。现场模型、驱动和额外运行库按各包清单核对。
+
+首次初始化新安装库时使用 `app/official-node-packs` 中的系统业务和工作台界面包。已有安装库不会被重新预装。缺少时通过「节点 → 安装节点包」选择相应 ZIP，核对依赖并启用。已有应用不会自动切换版本。详见[节点包进度](../nodes/node-pack-progress.md)。
+
 当前可交付 profile：
 
 - `full-windows-x64-cpu`

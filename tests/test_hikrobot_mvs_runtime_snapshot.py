@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.contracts.workflows import workflow_graph as graph
-from backend.nodes.core_nodes.io.image.image_preview import CORE_NODE_SPEC as view
+from backend.service.application.workflows.host_operations.io.image.image_preview import CORE_NODE_SPEC as view
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.service.application.errors import (
     OperationCancelledError,

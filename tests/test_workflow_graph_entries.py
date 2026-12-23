@@ -1,6 +1,8 @@
 """多入口应用的真实发布、Worker 调度和分支隔离。"""
 
 import time
+from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +17,11 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphOutput,
     WorkflowGraphTemplate,
 )
-from backend.service.application.workflows.worker.intervals import next_due
+from backend.service.application.errors import WorkflowRuntimeBusyError
+from backend.service.application.workflows.worker.intervals import (
+    next_due,
+    run_intervals,
+)
 from backend.service.application.workflows.workflow_service import (
     LocalWorkflowJsonService,
 )
@@ -37,7 +43,7 @@ def _graph():
             ("stop", {}),
             ("invoke", {}),
             ("interval", {"interval_ms": 1000}),
-            ("trigger", {"source_name": "输入 A"}),
+            ("trigger", {"display_name": "输入 A"}),
         )
     ]
     edges = []
@@ -94,7 +100,7 @@ def _graph():
 
 def test_disjoint_routes_and_skip():
     template = _graph()
-    assert [n.node_id for n in select_entry(template, "trigger:输入 A").nodes] == [
+    assert [n.node_id for n in select_entry(template, "trigger:trigger").nodes] == [
         "trigger"
     ]
     assert len(select_entry(template, "invoke").template_outputs) == 2
@@ -111,6 +117,97 @@ def test_disjoint_routes_and_skip():
         graph_entries(template.model_copy(update={"edges": (*template.edges, cross)}))
     assert next_due(10, 13.5, 1, "fixed-rate") == 14
     assert next_due(10, 13.5, 1, "fixed-delay") == 14.5
+
+
+@pytest.mark.parametrize(
+    ("due", "now", "expected"),
+    [(100, 100.3, 100.4), (1000, 1000.3, 1000.4),
+     (100, 100.299999999, 100.3), (100, 100.300000001, 100.4)],
+)
+def test_fixed_rate_skips_expired_boundaries(due, now, expected):
+    """正好落在到期边界也不能立即补发，下一拍必须保持原相位。"""
+    following = next_due(due, now, 0.1, "fixed-rate")
+    assert following == expected
+    assert following > now
+
+
+def test_interval_does_not_replay_another_expired_entry():
+    """同组慢入口阻塞期间错过的采集不能在恢复后立即补发。"""
+    now = 0
+    stopping = Event()
+    calls = []
+
+    def wait(seconds):
+        nonlocal now
+        now += round(seconds * 1_000_000_000)
+        return now >= 650_000_000
+
+    def invoke(runtime, request, **options):
+        nonlocal now
+        calls.append((request.entry_key, now // 1_000_000))
+        if len(calls) == 1:
+            now += 365_000_000
+
+    handle = SimpleNamespace(
+        workflow_runtime_id="test", runtime_generation=1, worker_instance_id="group",
+        expected_shutdown=False, process=SimpleNamespace(is_alive=lambda: True),
+        response_stop_event=SimpleNamespace(wait=wait, is_set=stopping.is_set),
+    )
+    timers = [{"key": key, "mode": "fixed-rate", "interval_ms": period}
+              for key, period in (("slow", 100), ("fast", 150))]
+    run_intervals(handle, timers, invoke, stopping, clock=lambda: now)
+    assert calls == [("slow", 100), ("slow", 500), ("slow", 600), ("fast", 600)]
+    assert handle.interval_stats["fast"]["skipped"] == 3
+    assert handle.interval_stats["slow"]["skipped"] == 3
+
+
+@pytest.mark.parametrize("mode, third_ms", [("fixed-rate", 600), ("fixed-delay", 625)])
+def test_interval_dispatch_clock(mode, third_ms):
+    """跨三拍、忙时拒绝、提前唤醒和换代停止均不产生补发。"""
+    origin = 10**17
+    now = origin
+    stopping = Event()
+    stopped = Event()
+    waits = []
+    calls = []
+
+    def wait(seconds):
+        nonlocal now
+        waits.append(round(seconds * 1_000_000_000))
+        assert len(waits) <= 5
+        now += waits[-1] - int(len(waits) == 1)
+        if len(calls) == 3:
+            stopping.set()
+        return False
+
+    handle = SimpleNamespace(
+        workflow_runtime_id="runtime", runtime_generation=7,
+        logical_instance_id="instance", worker_instance_id="group",
+        expected_shutdown=False, process=SimpleNamespace(is_alive=lambda: True),
+        response_stop_event=SimpleNamespace(wait=wait, is_set=stopped.is_set),
+    )
+
+    def invoke(runtime, request, **options):
+        nonlocal now
+        calls.append((now - origin, runtime, request, options))
+        if len(calls) == 1:
+            now += 300_000_000
+        elif len(calls) == 2:
+            now += 25_000_000
+            raise WorkflowRuntimeBusyError()
+
+    timers = [{"interval_ms": 100, "mode": mode, "key": "poll"}]
+    run_intervals(handle, timers, invoke, stopping, clock=lambda: now)
+    assert handle.interval_stats["poll"]["busy"] == 1
+    assert handle.interval_stats["poll"]["skipped"] == (3 if mode == "fixed-rate" else 0)
+    assert [call[0] for call in calls] == [100_000_000, 500_000_000, third_ms * 1_000_000]
+    assert min(waits) == 1
+    for _, runtime, request, options in calls:
+        assert runtime == "runtime" and request.entry_key == "poll"
+        assert request.expected_runtime_generation == 7
+        assert request.expected_worker_instance_id == "instance"
+        assert request.expected_group_worker_id == "group"
+        assert options["execution_acquisition_mode"] == "reject"
 
 
 def test_graph_entries_worker(tmp_path):
@@ -241,7 +338,8 @@ def _exercise_directory(client, headers, runtime, tmp_path):
     source = {
         "trigger_source_id": "external-directory",
         "project_id": "project-1",
-        "display_name": "输入 A",
+        "display_name": "现场接收",
+        "entry_id": "trigger",
         "workflow_runtime_id": runtime,
         "trigger_kind": "directory-poll",
         "submit_mode": "async",
@@ -315,10 +413,10 @@ def test_disabled_entry_does_not_acquire_resources_or_run():
     assert "setboot" not in {node.node_id for node in startup_scope(graph).nodes}
     with pytest.raises(ValueError, match="匹配入口"):
         select_entry(graph, "start")
-    route = {"key": "invoke", "inputs": [], "outputs": ["value"], "node_id": "one"}
-    contract = {"entry_routes_v1": [route], "inputs": [], "outputs": []}
-    changed = {**contract, "entry_routes_v1": [{**route, "key": "trigger:A"}]}
+    route = {"kind": "invoke", "inputs": [], "outputs": ["value"], "entry_id": "one"}
+    contract = {"entry_routes_v2": [route], "inputs": [], "outputs": []}
+    changed = {**contract, "entry_routes_v2": [{**route, "entry_id": "two"}]}
     assert not _compare_contracts(contract, changed)["compatible"]
     assert _compare_contracts(
-        contract, {**contract, "entry_routes_v1": [{**route, "node_id": "two"}]}
+        contract, {**contract, "entry_routes_v2": [{**route, "display_name": "改名"}]}
     )["compatible"]

@@ -154,6 +154,30 @@ describe('runtime preview reconnect', () => {
     wrapper.unmount()
   })
 
+  it('follows only the selected physical group and clears the previous frame', async () => {
+    const current = { ...buildSnapshot('a', 'running'), execution_groups: [
+      { group_id: 'one', name: 'A', worker_instance_id: 'a', invoke: true },
+      { group_id: 'two', name: 'B', worker_instance_id: 'b', invoke: false },
+    ] }
+    previewMocks.apiRequest.mockResolvedValue(current)
+    let preview!: ReturnType<typeof useRuntimePreview>
+    const wrapper = mount(defineComponent({ setup() { preview = useRuntimePreview(); return () => h('div') } }))
+    await preview.load(current.workflow_runtime_id)
+    const first = FakeWebSocket.instances[0]!
+    first.emitMessage({ ...buildFrame(current, 2, 'a2'), group_id: 'one' })
+    await flushPromises()
+    expect(preview.lastRun.value?.workflow_run_id).toBe('a2')
+    await preview.switchGroup('two')
+    expect(preview.lastRun.value).toBeNull()
+    const second = FakeWebSocket.instances[1]!
+    expect(second.url).toContain('worker_instance_id=b')
+    second.emitMessage({ ...buildFrame({ ...current, worker_instance_id: 'b' }, 1, 'b1'), group_id: 'two' })
+    first.emitMessage({ ...buildFrame(current, 3, 'a3'), group_id: 'one' })
+    await flushPromises()
+    expect(preview.lastRun.value?.workflow_run_id).toBe('b1')
+    wrapper.unmount()
+  })
+
   it('preserves the last display when the same runtime is refreshed', async () => {
     const current = buildSnapshot('worker-1', 'running')
     previewMocks.apiRequest.mockResolvedValue(current)

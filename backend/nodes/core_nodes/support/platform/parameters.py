@@ -20,7 +20,8 @@ def get_optional_platform_task_type(request: WorkflowNodeExecutionRequest) -> st
     task_type = get_optional_str_parameter(request, "task_type")
     if task_type is None:
         return None
-    if task_type not in WORKFLOW_SERVICE_TASK_TYPES:
+    supported = request.node_definition.parameter_schema.get("properties", {}).get("task_type", {}).get("enum", ())
+    if task_type not in WORKFLOW_SERVICE_TASK_TYPES and not (task_type == "anomaly" and task_type in supported):
         raise InvalidRequestError(
             "task_type 不受当前 workflow service node 支持",
             details={

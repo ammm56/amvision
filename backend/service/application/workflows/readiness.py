@@ -1,0 +1,185 @@
+"""统一计算实例与入口的可用性。模型通道来自后台采样，动态执行权取自当前进程。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from time import monotonic
+
+from backend.service.application.errors import (
+    ResourceConflictError,
+    ResourceNotFoundError,
+    WorkflowRuntimeBusyError,
+)
+
+STATUS_VERSION = "amvar.workflow-status.v1"
+
+
+def assess(routes: dict, observed: dict, channels: dict, problem: str | None = None) -> dict:
+    """按入口验证依赖，再汇总必需组。单个可选分支失败不阻塞无关组。"""
+    members = {row["group_id"]: row for row in observed.get("groups", ())}
+    devices = observed.get("devices", {})
+    device_busy = observed.get("busy_devices", set())
+    failed = set()
+    rows = {}
+    for key, entry in routes.items():
+        group_id = entry["group_id"]
+        group = members.get(group_id, {}) if members else observed
+        reason = problem
+        if not reason and group.get("ready") is not True:
+            reason = "group_unavailable" if members else "runtime_not_running"
+        dependencies = entry["channels"]
+        if not reason and dependencies is None:
+            reason = "model_dependency_unresolved"
+        if not reason and any(not channels.get(channel) for channel in dependencies):
+            reason = "model_dependency_unavailable"
+        if not reason and any(devices.get(node) is not True for node in entry.get("devices", ())):
+            reason = "device_unavailable"
+        if reason:
+            failed.add(group_id)
+        busy = bool(group.get("busy"))
+        rows[key] = {
+            "entry_id": entry["entry_id"], "kind": entry["kind"], "group_id": group_id,
+            "display_name": entry.get("display_name") or entry["entry_id"],
+            "group_name": entry.get("group_name") or group_id, "allow_when_degraded": entry["allow_when_degraded"],
+            "required": entry["required"], "busy": busy or bool(device_busy.intersection(entry.get("devices", ()))),
+            "reason": reason, "worker_instance_id": group.get("worker_instance_id"),
+        }
+
+    missing = {row["group_id"] for row in rows.values() if row["required"] and row["group_id"] in failed}
+    for key, row in rows.items():
+        if not row["reason"]:
+            if row["group_id"] in failed:
+                row["reason"] = "group_dependency_unavailable"
+            elif missing and not routes[key]["allow_when_degraded"]:
+                row["reason"] = "required_group_unavailable"
+        row["ready"] = row["reason"] is None
+        # 只报告允许通过业务入口接单的情况，内部调度不赋予直接调用权限。
+        row["can_accept"] = row["ready"] and not row["busy"] and row["kind"] in {"trigger", "invoke", "button", "sdk"}
+        if row["ready"] and row["busy"]:
+            group = members.get(row["group_id"], {}) if members else observed
+            row["reason"] = "workflow_runtime_busy" if group.get("busy") else "device_busy"
+    ready = not missing and any(row["ready"] for row in rows.values())
+    reason = None if ready else problem or next((
+        row["reason"] for row in rows.values() if row["reason"] and not row["ready"] and
+        row["reason"] not in {"required_group_unavailable", "group_dependency_unavailable"}
+    ), "no_available_entry")
+    return {
+        "ready": ready, "busy": any(row["busy"] for row in rows.values()),
+        "can_accept": ready and any(row["can_accept"] for row in rows.values()),
+        "reason": reason, "failed_groups": sorted(failed), "entries": rows,
+    }
+
+
+@dataclass(frozen=True)
+class RuntimeScope:
+    """一次采样使用的不可变目录项，按项目和运行版本隔离。"""
+
+    project_id: str
+    runtime_id: str
+    version_id: str | None
+    revision_id: str | None
+    generation: int
+    fingerprint: str | None
+    routes: dict
+    problem: str | None = None
+    bindings: dict = field(default_factory=dict)
+
+    def inspect(self, observed, models, problem=None):
+        """不缓存 Worker 身份和忙碌状态，进程停止或切版后同一秒内撤销旧结果。"""
+        reason = problem or self.problem
+        if not reason and (
+            observed.get("revision_id") != self.revision_id or observed.get("generation") != self.generation
+            or observed.get("fingerprint") != self.fingerprint
+        ):
+            reason = "runtime_not_running" if not observed else "runtime_version_changed"
+        return assess(self.routes, observed, models, reason)
+
+
+class WorkflowReadiness:
+    """每次状态采集结束原子替换，查询不进入数据库、IPC 或设备操作队列。"""
+
+    def __init__(self, manager):
+        self.manager = manager
+        self.max_age = 5.0
+        self._snapshot = (0.0, None, {}, {}, "status_initializing")
+
+    def publish(self, started, scopes, models):
+        """用采样开始时的单调时间判定是否过期。"""
+        self._snapshot = (started, datetime.now(UTC).isoformat(), scopes, models, None)
+
+    def invalidate(self, reason):
+        """采集中断或服务退出时保留资源归属，撤销成功状态。"""
+        _, _, scopes, _, _ = self._snapshot
+        self._snapshot = (0.0, None, scopes, {}, reason)
+
+    def _read(self):
+        stamp, checked, scopes, models, reason = self._snapshot
+        if not reason and monotonic() - stamp > self.max_age:
+            reason = "status_stale"
+        return checked, scopes, models, reason
+
+    def query(self, project_id, runtime_id, entry_id=None):
+        """鉴权后只返回目标范围的状态，不包含设备配置、项目路径或运行输入。"""
+        checked, scopes, models, problem = self._read()
+        scope = scopes.get(runtime_id)
+        if not scope or scope.project_id != project_id:
+            raise ResourceNotFoundError("当前项目没有指定的运行实例")
+        observed = self.manager.observe_runtime(runtime_id)
+        status = scope.inspect(observed, models, problem)
+        entries = list(status.pop("entries").values())
+        for row in entries:
+            bindings = scope.bindings.get(row["entry_id"], ())
+            row["bindings"] = [
+                {"trigger_source_id": source, "trigger_kind": kind,
+                 "ready": bool(row["ready"] and running and identity
+                               and self.manager.listener_identity(source) == identity)}
+                for source, kind, identity, running in bindings
+            ]
+            if row["ready"] and row["kind"] == "trigger" and not (
+                bindings and all(binding["ready"] for binding in row["bindings"])
+            ):
+                row.update(ready=False, can_accept=False,
+                           reason="trigger_not_running" if bindings else "trigger_unbound")
+        status["can_accept"] = status["ready"] and any(row["can_accept"] for row in entries)
+        item = {
+            "format_id": STATUS_VERSION,
+            "project_id": project_id, "workflow_runtime_id": runtime_id,
+            "workflow_app_version_id": scope.version_id, "workflow_runtime_revision_id": scope.revision_id,
+            "runtime_generation": scope.generation, "checked_at": checked,
+            "runtime_ready": status["ready"], **status,
+        }
+        if entry_id is None:
+            return {**item, "entries": entries}
+        entry = next((row for row in entries if row["entry_id"] == entry_id), None)
+        if not entry:
+            raise ResourceNotFoundError("运行版本没有指定的入口")
+        return {**item, **entry}
+
+    def require(self, handle, key, observed):
+        """受理和实际派发前复核依赖。首次采样之前由 Worker 初始化验证无外部依赖的图。"""
+        _, scopes, models, problem = self._read()
+        scope = scopes.get(handle.workflow_runtime_id)
+        if not scope or (scope.generation != handle.runtime_generation
+                         or scope.revision_id != handle.workflow_runtime_revision_id
+                         or scope.problem == "runtime_stopped"):
+            routes = handle.dependencies
+            reason = None
+        else:
+            routes = scope.routes
+            reason = scope.problem
+        if not routes:
+            raise ResourceConflictError("工作流依赖无法核验")
+        if problem != "status_initializing" or any(row["channels"] or row["channels"] is None for row in routes.values()):
+            reason = reason or problem
+        status = assess(routes, observed, models, reason)
+        selected = status["entries"].get("invoke" if key == "trigger" else key)
+        if not selected or not selected["ready"]:
+            raise ResourceConflictError("工作流入口依赖尚未就绪", details={
+                "reason": selected["reason"] if selected else "entry_not_found",
+                "entry_id": selected["entry_id"] if selected else key, "groups": status["failed_groups"],
+            })
+        if selected["reason"] == "device_busy":
+            raise WorkflowRuntimeBusyError("共享设备忙，未提交操作", details={
+                "reason": "device_busy", "entry_id": selected["entry_id"],
+            })

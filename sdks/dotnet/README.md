@@ -2,6 +2,10 @@
 
 `sdks/dotnet` 当前默认面向现场上位机和工业软件集成，优先支持 `VS2019 + .NET Framework 4.7.2`。SDK 代码集中在 `src/Amvar.Vision`，第三方项目只需要引用这个库和同目录依赖 DLL。
 
+## 发送工作流事件
+
+在工作流中添加「SDK 自定义事件」并发布。调用 `client.SendWorkflowEvent(runtimeId, entryId, sequence, value)` 或 `SendWorkflowEventAsync`。同一实例和入口的所有发送方共用严格递增的正整数序号。网络重试沿用原序号。收到 409 时先核对原因，`event_sequence_consumed` 表示序号已受理或已过期，不能推断业务成功。详见[工作流入口](../../docs/architecture/workflows/workflow-entries.md)。
+
 ## 当前默认项目
 
 - Solution：`sdks/dotnet/amvar-vision-vs2019-net472.sln`

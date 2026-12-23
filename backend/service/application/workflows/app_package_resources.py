@@ -1,5 +1,6 @@
 """应用包的节点外部引用。按结构化字段替换，避免全局替换用户文本。"""
 
+from backend.contracts.workflows.devices import DEVICE_PREFIX
 from backend.service.application.errors import InvalidRequestError
 
 from .app_package_archive import digest
@@ -23,6 +24,11 @@ def _walk(value, replace):
         for item in value:
             _walk(item, replace)
     if not isinstance(value, dict):
+        return
+    if str(value.get("node_type_id", "")).startswith(DEVICE_PREFIX):
+        parameters = value.get("parameters", {})
+        if parameters.get("device_id"):
+            parameters["device_id"] = replace("project_device", parameters["device_id"], None)
         return
     if {
         "project_id",
@@ -86,6 +92,21 @@ def candidates(service, kinds):
             "contract": digest(shape),
             "value": value or key,
         }
+
+    if "project_device" in kinds:
+        from .project_runtime.catalog import ProjectDeviceCatalog
+
+        for device in ProjectDeviceCatalog(service.versions.dataset_storage).list_devices(project):
+            # 仅匹配逻辑通道和能力。端点、序列号、站号、地址、占用状态均归现场，不随包迁移。
+            shape = [
+                device["driver"],
+                sorted((p["key"], sorted(p["actions"]), p["unit"], p["freshness_ms"],
+                        p["parameters"].get("count", 1), p["parameters"].get("area"))
+                       for p in device["channels"]),
+            ]
+            key = device["device_id"]
+            add("project_device", key, device["name"], shape)
+            results["project_device"][key]["identity"] = digest([project, key, shape, device["revision"]])
 
     with service.versions._open_unit_of_work() as unit:
         if "deployment_instance_id" in kinds:

@@ -15,6 +15,7 @@ amvar 优先支持本地部署，当前主要用于工业视觉。开发应用�
 | 训练与评估 | [模型参数](reference/models/README.md) · [支持矩阵](reference/models/support-matrix.md) · [评估报告](api/model-evaluation-reports.md) | 模型与任务组合、输入尺寸和指标口径 |
 | 转换与部署 | [运行时配置](architecture/models/deployment-runtime.md) · [实例迁移](api/model-deployment-transfers.md) | 模型版本、目标硬件、精度和推理通道 |
 | 设计工作流 | [编辑器](architecture/workflows/editor.md) · [可复用示例](examples/workflows/README.md) · [应用导入与导出](api/workflow-app-packages.md) · [本地辅助模型](architecture/workflows/yoloe-sam3-assets.md) | 输入输出、节点依赖和已发布应用版本 |
+| 复用设备 | [项目设备](architecture/workflows/project-devices.md) | 独立与共用连接、通道权限、动作确认和故障恢复 |
 | 扩展节点 | [实施进度和后续步骤](nodes/node-pack-progress.md) · [作者 SDK](nodes/author-sdk-v1.md) · [安装和管理](api/node-pack-installation.md) · [工作台扩展与示例](nodes/node-pack-workbench.md) · [发行验证](nodes/node-pack-release.md) · [无硬件验收](nodes/node-pack-acceptance.md#工作台无硬件验收) | 节点包迁移、后端和界面独立更新、页面与面板、参数编辑器、故障恢复 |
 | 测量工件 | [二维尺寸检查](development/connector-inspection-2d.md) · [点云测量流程](examples/workflows/lithium-workpiece.md) · [三维测量覆盖范围](development/3d-metrology-remaining.md) | 标定、坐标系、单位、无效值和现场精度 |
 | 接入外部系统 | [API 与 SDK](api/README.md) · [通信契约](api/communication-contracts.md) · [服务状态](api/system-status.md) | 权限、超时、失败重试和结果关联 |

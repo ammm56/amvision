@@ -10,7 +10,7 @@ import pytest
 
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.nodes.core_nodes.io.output.response import response_envelope
-from backend.nodes.core_nodes.io.preview import value_preview
+from backend.service.application.workflows.host_operations.io.preview import value_preview
 from backend.nodes.core_nodes.logic.value import (
     numeric_table_to_value,
     numeric_tables_merge,

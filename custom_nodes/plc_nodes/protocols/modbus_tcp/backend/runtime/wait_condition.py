@@ -45,7 +45,7 @@ def execute_wait_condition_node(
     last_result_value: dict[str, object] | None = None
 
     request.control.checkpoint()
-    with _open_modbus_client(config.read.connection, node_name=node_name) as client:
+    with _open_modbus_client(config.read.connection, request=request, node_name=node_name) as client:
         while True:
             request.control.checkpoint()
             attempts += 1

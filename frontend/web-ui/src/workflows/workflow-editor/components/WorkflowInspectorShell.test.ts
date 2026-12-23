@@ -46,6 +46,17 @@ function mountInspector() {
 describe('WorkflowInspectorShell', () => {
   beforeEach(() => setI18nLocale('zh-CN'))
 
+  it('只在首次读取文档时提示加载，刷新不遮挡现有属性和预览输入', async () => {
+    const wrapper = mountInspector()
+    const detail = wrapper.props('inspectorDetail')
+    await wrapper.setProps({ loading: true, inspectorDetail: { kind: 'empty' }, showAppContractPanel: false })
+    expect(wrapper.get('[role="status"]').text()).toBe('正在加载…')
+    await wrapper.setProps({ inspectorDetail: detail, showAppContractPanel: true })
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.findComponent(WorkflowApplicationSummaryPanel).exists()).toBe(true)
+    expect(wrapper.findComponent(WorkflowPreviewInputPanel).exists()).toBe(true)
+  })
+
   it('在同一连续面板中同时显示属性和 Preview 输入', () => {
     const wrapper = mountInspector()
 

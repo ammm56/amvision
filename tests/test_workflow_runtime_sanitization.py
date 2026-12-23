@@ -1519,6 +1519,10 @@ class _FakeWorkerManager:
         with self.lifecycle_lock:
             yield
 
+    def resolve_entry(self, runtime, key, *, asynchronous):
+        """测试用单组的发布路由。"""
+        return {"workflow_worker_id": runtime.worker_instance_id, "workflow_group_id": "default", "workflow_entry_id": key}
+
     def acquire_execution_token(
         self,
         **kwargs: object,

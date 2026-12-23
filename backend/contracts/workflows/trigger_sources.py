@@ -450,6 +450,7 @@ class WorkflowTriggerSourceContract(BaseModel):
     display_name: str
     trigger_kind: WorkflowTriggerKind
     workflow_runtime_id: str
+    entry_id: str | None = Field(default=None, min_length=1, max_length=256)
     submit_mode: WorkflowTriggerSubmitMode = "sync"
     enabled: bool = False
     desired_state: WorkflowTriggerRuntimeState = "stopped"

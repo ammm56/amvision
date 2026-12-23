@@ -47,6 +47,7 @@ def build_trigger_source_contract(
         trigger_source_id=trigger_source.trigger_source_id,
         project_id=trigger_source.project_id,
         display_name=trigger_source.display_name,
+        entry_id=trigger_source.entry_id,
         trigger_kind=trigger_source.trigger_kind,
         workflow_runtime_id=trigger_source.workflow_runtime_id,
         submit_mode=trigger_source.submit_mode,

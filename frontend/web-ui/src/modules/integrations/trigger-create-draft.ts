@@ -29,6 +29,7 @@ export interface PendingTriggerSave {
   revisionId: string
   kind: WizardProtocol
   name: string
+  entryId?: string | null
   submittedAt: string
   draft?: {
     applicationId: string
@@ -48,13 +49,13 @@ export interface PendingTriggerSave {
   }
 }
 
-export function readPublishedBindings(version: WorkflowAppVersionDetail, direction: 'inputs' | 'outputs', name?: string): PublishedBinding[] {
-  const routes = version.contract.entry_routes_v1
-  const route = Array.isArray(routes) && name ? routes.find(item =>
-    item && typeof item === 'object' && 'key' in item && item.key === 'trigger:' + name,
+export function readPublishedBindings(version: WorkflowAppVersionDetail, direction: 'inputs' | 'outputs', entryId?: string): PublishedBinding[] {
+  const routes = version.contract.entry_routes_v2
+  const route = Array.isArray(routes) && entryId ? routes.find(item =>
+    item && typeof item === 'object' && 'entry_id' in item && item.entry_id === entryId && item.kind === 'trigger',
   ) : undefined
   const allowed = route && typeof route === 'object' && !Array.isArray(route) ? route[direction] : undefined
-  if (Array.isArray(routes) && name !== undefined && !Array.isArray(allowed)) return []
+  if (Array.isArray(routes) && !Array.isArray(allowed)) return []
   const definitions = version.contract[direction]
   if (!Array.isArray(definitions)) return []
   return definitions.flatMap((item) => {
@@ -130,6 +131,7 @@ export function matchesPendingTrigger(source: WorkflowTriggerSource, pending: Pe
     && source.workflow_runtime_id === pending.runtimeId
     && source.trigger_kind === pending.kind
     && source.display_name === pending.name
+    && (source.entry_id ?? null) === (pending.entryId ?? null)
     && source.metadata?.creation_request_id === pending.requestId
     && source.metadata?.validated_workflow_runtime_revision_id === pending.revisionId
 }

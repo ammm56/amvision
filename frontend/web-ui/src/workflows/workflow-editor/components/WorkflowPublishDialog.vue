@@ -5,6 +5,7 @@
     :confirm-label="t('workflowEditor.publishDialog.confirm')"
     :cancel-label="t('common.cancel')"
     :busy="busy"
+    :confirm-disabled="checking || Boolean(checkError)"
     confirm-variant="primary"
     initial-focus="first-field"
     @cancel="emit('cancel')"
@@ -20,7 +21,8 @@
         :placeholder="t('workflowEditor.publishDialog.releaseNotesPlaceholder')"
       />
     </label>
-    <InlineError v-if="errorMessage" :message="errorMessage" />
+    <EntryDependencies :routes="routes" />
+    <InlineError v-if="checkError || errorMessage" :message="checkError || errorMessage || ''" />
   </ConfirmDialog>
 </template>
 
@@ -30,11 +32,15 @@ import { useI18n } from 'vue-i18n'
 
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import EntryDependencies from '../project/EntryDependencies.vue'
 
 const props = defineProps<{
   open: boolean
   busy: boolean
   errorMessage?: string | null
+  routes?: unknown[]
+  checking?: boolean
+  checkError?: string | null
 }>()
 
 const emit = defineEmits<{

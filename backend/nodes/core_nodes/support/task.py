@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from backend.service.application.tasks.task_service import TaskDetail
 
 
-TASK_TERMINAL_STATES = frozenset({"succeeded", "failed", "cancelled"})
+TASK_TERMINAL_STATES = frozenset({"succeeded", "failed", "cancelled", "timed_out"})
 
 
 def build_task_detail_body(task_detail: TaskDetail) -> dict[str, object]:

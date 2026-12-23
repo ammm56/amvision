@@ -32,7 +32,8 @@
         @normalize-graph-version="emit('normalizeNewAppGraphVersion', $event)"
       />
 
-      <p v-if="(selectedNodeCount ?? 0) > 1" role="status">{{ t('workflowEditor.editor.nodesSelected', { count: selectedNodeCount }) }}</p>
+      <p v-if="loading && inspectorDetail.kind === 'empty'" role="status">{{ t('common.loadingPage') }}</p>
+      <p v-else-if="(selectedNodeCount ?? 0) > 1" role="status">{{ t('workflowEditor.editor.nodesSelected', { count: selectedNodeCount }) }}</p>
       <template v-else>
       <WorkflowNodeDetailPanel
         v-if="inspectorDetail.kind === 'node'"
@@ -157,6 +158,7 @@ import type {
 defineProps<{
   selectedNodeCount?: number
   collapsed: boolean
+  loading?: boolean
   showNewAppDraftPanel: boolean
   newWorkflowAppDraft: NewWorkflowAppDraftState
   newWorkflowAppSaveBlocker: string | null

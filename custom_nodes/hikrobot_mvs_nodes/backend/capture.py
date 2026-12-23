@@ -228,6 +228,8 @@ def _acquire(request, s, p, control, record):
         actual = s.settings.prepare(p, single=True)
         # 只接受执行图判定的正式直返；实时预览、短连接和通道转换保持原有副本。
         transient_gray = (
+            request is not None
+            and
             s.slot is not None
             and actual["PixelFormat"] == "Mono8"
             and p.get("output_format", "auto") in ("auto", "gray8")

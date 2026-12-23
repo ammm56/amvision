@@ -10,7 +10,7 @@ import hmac
 import re
 import secrets
 
-from sqlalchemy import func, select, update
+from sqlalchemy import bindparam, func, literal, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,23 @@ _USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
 _TOKEN_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$")
 _LOCAL_PROVIDER_ID = "local"
 _DEFAULT_LOCAL_AUTH_USER_TOKEN_NAME = "default"
+
+# 两种凭据分别按唯一索引查找。只复用查询结构，权限、禁用、过期和撤销每次重新核对。
+_TOKEN_LOOKUP = (
+    select(LocalAuthSessionRecord, LocalAuthUserTokenRecord, LocalAuthUserRecord)
+    .select_from(select(literal(1).label("anchor")).subquery())
+    .outerjoin(LocalAuthSessionRecord, LocalAuthSessionRecord.token_hash == bindparam("digest"))
+    .outerjoin(LocalAuthUserTokenRecord, LocalAuthUserTokenRecord.token_hash == bindparam("digest"))
+    .outerjoin(LocalAuthUserRecord, LocalAuthUserRecord.user_id == func.coalesce(
+        LocalAuthSessionRecord.user_id, LocalAuthUserTokenRecord.user_id
+    ))
+)
+
+
+def _record_access(record, now: str) -> None:
+    """显示用的最近使用时间每秒最多推进一次，避免状态轮询反复占用 SQLite 写锁。"""
+    if not record.last_used_at or record.last_used_at[:19] != now[:19]:
+        record.last_used_at = now
 
 
 @dataclass(frozen=True)
@@ -370,49 +387,38 @@ class LocalAuthService:
         now = _now_isoformat()
         with self.session_factory.create_session() as session:
             try:
-                should_commit = False
-                session_record = session.execute(
-                    select(LocalAuthSessionRecord).where(LocalAuthSessionRecord.token_hash == token_hash)
-                ).scalar_one_or_none()
+                session_record, user_token_record, user = session.execute(
+                    _TOKEN_LOOKUP, {"digest": token_hash},
+                ).one()
+                if session_record is not None and user_token_record is not None:
+                    raise AuthenticationRequiredError("凭据归属冲突")
+                resolved = None
                 if session_record is not None:
-                    resolved_session = self._resolve_session_record(
+                    resolved = self._resolve_session_record(
                         session=session,
                         session_record=session_record,
+                        user_record=user,
                         revoked_at=now,
                     )
-                    if resolved_session is not None:
-                        session.commit()
-                        self._flush_pending_auth_events(session)
-                        return resolved_session
-                    should_commit = True
-
-                user_token_record = session.execute(
-                    select(LocalAuthUserTokenRecord).where(LocalAuthUserTokenRecord.token_hash == token_hash)
-                ).scalar_one_or_none()
-                if user_token_record is not None:
-                    resolved_user_token = self._resolve_user_token_record(
+                elif user_token_record is not None:
+                    resolved = self._resolve_user_token_record(
                         session=session,
                         user_token_record=user_token_record,
+                        user_record=user,
                         revoked_at=now,
                     )
-                    if resolved_user_token is not None:
-                        session.commit()
-                        self._flush_pending_auth_events(session)
-                        return resolved_user_token
-                    should_commit = True
-
-                if should_commit:
+                if session.dirty or session.new or (
+                    resolved is None and (session_record is not None or user_token_record is not None)
+                ):
                     session.commit()
                     self._flush_pending_auth_events(session)
-                else:
-                    session.rollback()
+                return resolved
             except SQLAlchemyError as error:
                 session.rollback()
                 raise PersistenceOperationError(
                     "解析本地 Bearer token 失败",
                     details={"error_type": error.__class__.__name__},
                 ) from error
-        return None
 
     def revoke_session_access_token(
         self,
@@ -1101,6 +1107,7 @@ class LocalAuthService:
         *,
         session: Session,
         session_record: LocalAuthSessionRecord,
+        user_record: LocalAuthUserRecord | None,
         revoked_at: str,
     ) -> LocalAuthResolvedCredential | None:
         """把 session access token 记录解析为主体。"""
@@ -1117,7 +1124,6 @@ class LocalAuthService:
             )
             self._revoke_refresh_tokens_for_session(session, session_record.session_id, revoked_at=revoked_at)
             return None
-        user_record = session.get(LocalAuthUserRecord, session_record.user_id)
         if user_record is None or not user_record.is_active:
             self._revoke_session_record(
                 session,
@@ -1128,7 +1134,7 @@ class LocalAuthService:
             )
             self._revoke_refresh_tokens_for_session(session, session_record.session_id, revoked_at=revoked_at)
             return None
-        session_record.last_used_at = revoked_at
+        _record_access(session_record, revoked_at)
         return LocalAuthResolvedCredential(
             credential_kind="session",
             credential_id=session_record.session_id,
@@ -1142,6 +1148,7 @@ class LocalAuthService:
         *,
         session: Session,
         user_token_record: LocalAuthUserTokenRecord,
+        user_record: LocalAuthUserRecord | None,
         revoked_at: str,
     ) -> LocalAuthResolvedCredential | None:
         """把长期调用 token 记录解析为主体。"""
@@ -1166,7 +1173,6 @@ class LocalAuthService:
                 },
             )
             return None
-        user_record = session.get(LocalAuthUserRecord, user_token_record.user_id)
         if user_record is None or not user_record.is_active:
             user_token_record.revoked_at = revoked_at
             self._publish_auth_event(
@@ -1185,7 +1191,7 @@ class LocalAuthService:
                 },
             )
             return None
-        user_token_record.last_used_at = revoked_at
+        _record_access(user_token_record, revoked_at)
         return LocalAuthResolvedCredential(
             credential_kind="user-token",
             credential_id=user_token_record.token_id,

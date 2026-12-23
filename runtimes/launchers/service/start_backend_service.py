@@ -104,6 +104,9 @@ def main(argv: list[str] | None = None) -> int:
     module_args.extend(extra_args)
     # 仅对受管服务启用。启动前必须完成路由注册与基础数据初始化两项检查。
     os.environ["AMVISION_OVERLAP_ROUTES"] = "1"
+    # 只在源码开发热重载时接受同版本重建，发行启动覆盖继承的开发设置。
+    development = reload_enabled and not (app_root / "manifests/release-profiles").is_dir()
+    os.environ["AMVISION_DEV_NODE_REBUILD"] = "1" if development else "0"
     return run_python_module(
         app_root=app_root,
         module_name=(

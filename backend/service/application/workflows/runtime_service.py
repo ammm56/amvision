@@ -82,6 +82,7 @@ from backend.service.application.workflows.runtime.invokes import (
     WorkflowRuntimeSyncInvokeResult,
     normalize_runtime_invoke_request,
     require_runtime_preconditions,
+    require_invocation_entry,
 )
 from backend.service.application.workflows.runtime.lifecycle import (
     WorkflowRuntimeLifecycle,
@@ -632,13 +633,35 @@ class WorkflowRuntimeService:
             except ResourceConflictError:
                 # 无法辨认的旧依赖仍允许查看通用结果，不能交给扩展脚本。
                 package_digests = {}
+        # 组内帧携带的是物理进程标识。逻辑实例 ID 不能替代它，否则前端会拒收所有帧。
+        from .entry_contracts import published_routes
+
+        routes = published_routes(contract) or {}
+        groups = {}
+        preview_worker_id = runtime.worker_instance_id
+        if len({item["group_id"] for item in routes.values()}) > 1:
+            observed = self.worker_manager.observe_runtime(workflow_runtime_id)
+            workers = {}
+            if (observed.get("revision_id") == revision_id and observed.get("generation") == revision.generation
+                    and observed.get("fingerprint") == revision.expected_snapshot_fingerprint):
+                workers = {g["group_id"]: g["worker_instance_id"] for g in observed.get("groups", ()) if g["ready"]}
+            for key, row in routes.items():
+                group = groups.setdefault(row["group_id"], {
+                    "group_id": row["group_id"], "name": row["group_name"],
+                    "worker_instance_id": workers.get(row["group_id"]), "invoke": False,
+                })
+                if key == "invoke":
+                    group["invoke"] = True
+            preferred = (routes.get("invoke") or {}).get("group_id") or next(iter(workers), None)
+            preview_worker_id = workers.get(preferred)
         return {
             "format_id": "amvision.workflow-runtime-preview-snapshot.v1",
             "workflow_runtime_id": workflow_runtime_id,
             "workflow_runtime_revision_id": revision_id,
             "workflow_app_version_id": version.workflow_app_version_id,
             "runtime_generation": revision.generation,
-            "worker_instance_id": runtime.worker_instance_id,
+            "worker_instance_id": preview_worker_id,
+            "execution_groups": list(groups.values()),
             "snapshot_fingerprint": revision.expected_snapshot_fingerprint,
             "observed_state": runtime.observed_state,
             "active": runtime.active_revision_id == revision_id,
@@ -1266,7 +1289,9 @@ class WorkflowRuntimeService:
     ) -> WorkflowAppRuntime:
         """在门面持有的项目控制锁和生命周期锁内委托 stop。"""
 
-        return self._runtime_lifecycle().stop(workflow_runtime_id, updated_by=updated_by)
+        stopped = self._runtime_lifecycle().stop(workflow_runtime_id, updated_by=updated_by)
+        self.worker_manager.continuations.pause(workflow_runtime_id)
+        return stopped
 
     def delete_workflow_app_runtime(
         self,
@@ -1543,7 +1568,10 @@ class WorkflowRuntimeService:
             revision.workflow_runtime_id != runtime.workflow_runtime_id
             or revision.workflow_runtime_revision_id != action.workflow_runtime_revision_id
             or revision.generation != action.runtime_generation
-            or runtime.worker_instance_id != action.worker_instance_id
+            or (runtime.worker_instance_id != action.worker_instance_id and not any(
+                row.get("worker_instance_id") == action.worker_instance_id and row.get("ready")
+                for row in runtime.health_summary.get("execution_groups", ())
+            ))
         ):
             raise ResourceConflictError("运行版本或 Worker 实例已变化，请刷新设备状态")
         response = self.worker_manager.apply_device_action(
@@ -1656,8 +1684,11 @@ class WorkflowRuntimeService:
         require_runtime_preconditions(
             normalized_request, active_revision, worker_instance_id=workflow_app_runtime.worker_instance_id
         )
+        require_invocation_entry(self.dataset_storage, workflow_app_runtime, active_revision, normalized_request)
+        identity = self.worker_manager.resolve_entry(workflow_app_runtime, normalized_request.entry_key, asynchronous=True)
         metadata = _build_runtime_default_execution_metadata(workflow_app_runtime)
         metadata.update(dict(normalized_request.execution_metadata or {}))
+        metadata.update(identity)
         metadata.pop(ROUTE_KEY, None)
         if normalized_request.entry_key != "invoke":
             metadata[ROUTE_KEY] = normalized_request.entry_key
@@ -1686,7 +1717,7 @@ class WorkflowRuntimeService:
             workflow_app_version_id=active_revision.workflow_app_version_id,
             runtime_generation=active_revision.generation,
             snapshot_fingerprint=active_revision.expected_snapshot_fingerprint,
-            worker_instance_id=workflow_app_runtime.worker_instance_id,
+            worker_instance_id=identity["workflow_worker_id"],
             state="queued",
             created_at=now,
             created_by=_normalize_optional_str(created_by),
@@ -1719,6 +1750,7 @@ class WorkflowRuntimeService:
             metadata,
             normalized_request.input_bindings or {},
         )
+        worker_execution_metadata["created_by"] = workflow_run.created_by
         try:
             self.worker_manager.submit_async_run(
                 workflow_app_runtime=workflow_app_runtime,
@@ -1903,6 +1935,7 @@ class WorkflowRuntimeService:
             execution_metadata,
             normalized_request.input_bindings or {},
         )
+        worker_execution_metadata["created_by"] = workflow_run.created_by
         invoked_worker_instance_id = workflow_app_runtime.worker_instance_id
         # 同步调用在返回结果后才写入终态，必须在派发前记录开始时间。
         if workflow_run.started_at is None:
@@ -2166,11 +2199,17 @@ class WorkflowRuntimeService:
         require_runtime_preconditions(
             normalized_request, active_revision, worker_instance_id=workflow_app_runtime.worker_instance_id
         )
+        require_invocation_entry(self.dataset_storage, workflow_app_runtime, active_revision, normalized_request)
+        identity = self.worker_manager.resolve_entry(workflow_app_runtime, normalized_request.entry_key, asynchronous=False)
+        if (normalized_request.expected_group_worker_id is not None
+                and normalized_request.expected_group_worker_id != identity["workflow_worker_id"]):
+            raise ResourceConflictError("事件所属执行组已变化")
         now = _now_isoformat()
         execution_metadata = _build_runtime_default_execution_metadata(
             workflow_app_runtime
         )
         execution_metadata.update(dict(normalized_request.execution_metadata or {}))
+        execution_metadata.update(identity)
         execution_metadata.pop(ROUTE_KEY, None)
         if normalized_request.entry_key != "invoke":
             execution_metadata[ROUTE_KEY] = normalized_request.entry_key
@@ -2197,7 +2236,7 @@ class WorkflowRuntimeService:
             workflow_app_version_id=active_revision.workflow_app_version_id,
             runtime_generation=active_revision.generation,
             snapshot_fingerprint=active_revision.expected_snapshot_fingerprint,
-            worker_instance_id=workflow_app_runtime.worker_instance_id,
+            worker_instance_id=identity["workflow_worker_id"],
             state="dispatching",
             created_at=now,
             created_by=_normalize_optional_str(created_by),
@@ -2226,6 +2265,8 @@ class WorkflowRuntimeService:
             workflow_run_id=workflow_run.workflow_run_id,
             timeout_seconds=workflow_run.requested_timeout_seconds,
             acquisition_mode=execution_acquisition_mode,
+            entry_key=normalized_request.entry_key,
+            target_worker_id=identity["workflow_worker_id"],
             expected_revision_id=active_revision.workflow_runtime_revision_id,
             expected_generation=active_revision.generation,
             expected_snapshot_fingerprint=(
@@ -3061,13 +3102,13 @@ class WorkflowRuntimeService:
         mapping_issues: list[dict[str, object]] = []
         for trigger_source in trigger_sources:
             try:
-                contract = contract_for_entry(target_contract, "trigger:" + trigger_source.display_name.strip())
+                contract = contract_for_entry(target_contract, trigger_source.entry_id, trigger_source.trigger_kind)
             except InvalidRequestError as error:
                 mapping_issues.append({"trigger_source_id": trigger_source.trigger_source_id, "reason": str(error)})
                 continue
             input_ids = _read_contract_binding_ids(contract, "inputs")
             output_ids = _read_contract_binding_ids(contract, "outputs")
-            if "entry_routes_v1" in contract:
+            if "entry_routes_v2" in contract:
                 required = {i["binding_id"] for i in contract["inputs"] if i["required"]}
                 unmapped = required - set(trigger_source.input_binding_mapping)
                 if unmapped:

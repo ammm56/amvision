@@ -38,7 +38,7 @@
                 <button type="button" :aria-label="t('workflowEditor.appMode.moveDown')" :disabled="!row.selected || isLastSelected(row)" @click="moveSelected(row, 1)">↓</button>
               </span>
             </div>
-            <div v-if="row.node_type_id === 'core.io.image-preview'" class="app-mode-dialog__usage">
+            <div v-if="row.renderer === 'image-preview'" class="app-mode-dialog__usage">
               <span>{{ pt('presentation') }}</span>
               <template v-if="row.presentationSource">
                 <strong>{{ row.presentationSource.title }}</strong>
@@ -48,7 +48,7 @@
               <span v-else-if="!row.resultSource">{{ pt('imageOnly') }}</span>
               <template v-if="row.resultSource"><strong>{{ row.resultSource.title }}</strong><span v-if="!row.resultSource.enabled" class="app-mode-dialog__warning">{{ pt('disabled') }}</span><button type="button" @click="emit('locate',row.resultSource.nodeId)">{{ pt('locate') }}</button></template>
             </div>
-            <div v-if="['core.io.value-display','core.io.value-preview'].includes(row.node_type_id || '')" class="app-mode-dialog__usage-list" aria-live="polite">
+            <div v-if="['value-display','value-preview'].includes(row.renderer || '')" class="app-mode-dialog__usage-list" aria-live="polite">
               <div v-for="target in imageUses(row)" :key="target.nodeId" class="app-mode-dialog__usage">
                 <span>{{ pt(target.visible ? 'shownWith' : 'connectedHidden') }}</span>
                 <strong>{{ target.title }}</strong>
@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { displayRole } from '../node-roles'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -100,7 +101,12 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { t: pt } = useI18n({ useScope: 'local', messages: presentationMessages })
-const candidatesByIdentity = new Map(props.candidates.map((candidate) => [identity(candidate), candidate]))
+
+const candidates = props.candidates.map(candidate => ({
+  ...candidate,
+  renderer: candidate.renderer ?? displayRole(candidate.node_type_id ?? ''),
+}))
+const candidatesByIdentity = new Map(candidates.map((candidate) => [identity(candidate), candidate]))
 const configuredIdentities = new Set((props.config?.displays ?? []).map((display) => identity(display)))
 const title = ref(props.config?.title ?? '')
 const rows = ref<EditableDisplay[]>([
@@ -118,7 +124,7 @@ const rows = ref<EditableDisplay[]>([
       size: display.size,
     }
   }),
-  ...props.candidates
+  ...candidates
     .filter((candidate) => !configuredIdentities.has(identity(candidate)))
     .map((candidate) => ({ ...candidate, selected: false, invalid: false })),
 ])
@@ -146,8 +152,8 @@ function imageUses(row: EditableDisplay) {
 }
 
 function panelLabel(row: EditableDisplay): string {
-  if (row.node_type_id === 'core.io.image-preview') return pt('imagePanel')
-  if (row.node_type_id === 'core.io.value-display') return pt(imageUses(row).some(target => target.visible) ? 'extraPanel' : 'separatePanel')
+  if (row.renderer === 'image-preview') return pt('imagePanel')
+  if (row.renderer === 'value-display') return pt(imageUses(row).some(target => target.visible) ? 'extraPanel' : 'separatePanel')
   return pt('dataPanel')
 }
 

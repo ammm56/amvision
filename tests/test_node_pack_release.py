@@ -44,6 +44,8 @@ def test_release_uses_managed_data_and_keeps_program_read_only(tmp_path, monkeyp
     settings = BackendServiceSettings()
     assert Path(settings.custom_nodes.installation_root) == root / "data" / "node-packs"
     assert settings.custom_nodes.root_dir == settings.custom_nodes.installation_root
+    for name in ("amvar_modbus", "amvar_yolo", "amvar_text", "amvar_metrology"):
+        assert (root / "app" / name / "__init__.py").is_file()
     baseline = _program_files(root)
     manager = NodePackInstallation(Path(settings.custom_nodes.installation_root))
     assert not manager.initialize().packages

@@ -1,0 +1,236 @@
+"""按项目和驱动复用受管持有进程，沿用 Workflow 的进程组回收和有界重试。"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import suppress
+from threading import Event, RLock, Thread
+from time import monotonic
+
+from amvar_node_sdk.devices import DeviceConflict, DeviceError, DeviceFault, DeviceOutcomeUnknown
+
+from ..worker.startup import MAX_RECOVERY_ATTEMPTS
+from .channel import Client
+from .owner import run_device_owner
+
+LOG = logging.getLogger(__name__)
+
+
+class DriverHost:
+    """同一项目内独立于业务实例的连接持有者，由最后一个使用者触发回收。"""
+
+    def __init__(self, manager, spec):
+        self.manager = manager
+        self.spec = spec
+        self.process = self.client = self.broker = None
+        self._lock = RLock()
+        self._stop = Event()
+        self._monitor = None
+        self._leases = {}
+        self._retry = {}
+        self._snapshot = {}
+        self._updated = 0.0
+        # 独立于生命周期锁，状态查询不等待驱动 I/O。按连接代次隔离迟到的回执。
+        self._activity_lock = RLock()
+        self._active = {}
+        self._faults = {}
+        self._pid = None
+
+    @property
+    def unused(self):
+        """一个实例可以有多个资源节点，但只计一次使用者。"""
+        return not self._leases
+
+    def _start(self, deadline):
+        """只传固定包身份、设置和独立的本机缓冲通道。"""
+        context = self.manager._context
+        parent, child = context.Pipe()
+        try:
+            self.broker = self.manager._resolve_local_buffer_broker_event_channel()
+            self.process = context.Process(
+                target=run_device_owner,
+                kwargs=dict(
+                    pipe=child, spec=self.spec, broker=self.broker,
+                    settings_payload=self.manager.settings.model_dump(mode="python"),
+                ),
+                name=f"workflow-device-{self.spec['driver']}", daemon=False,
+            )
+            self.process.start()
+            child.close()
+            self.client = Client(parent)
+            self._pid = self.process.pid
+            self._refresh(deadline)
+        except BaseException:
+            parent.close()
+            self._halt()
+            raise
+        finally:
+            child.close()
+
+    def _halt(self):
+        """先确认旧进程组已退出，再回收路由。旧进程未核实前不可接管。"""
+        from ..worker.process import close_local_buffer_broker_channel
+
+        self._snapshot = {}
+        self._updated = 0.0
+        if self.client is not None:
+            if not self.client.closed.is_set():
+                with suppress(DeviceError, OSError):
+                    self.client.call({"kind": "stop"}, monotonic() + 2)
+            self.client.close()
+        if self.process is not None:
+            if self.process.pid is not None:
+                self.process.join(timeout=3)
+            self.process.stop_group(timeout=10)
+            self.process.close()
+        if self.broker:
+            close_local_buffer_broker_channel(self.broker)
+        self.process = self.client = self.broker = self._pid = None
+
+    def _refresh(self, deadline, reconnect=()):
+        """记录带代次的完整快照，不合并过期设备。"""
+        started = monotonic()
+        response = self.client.call({"kind": "status", "reconnect": list(reconnect)}, deadline)
+        if response["pid"] != self._pid:
+            raise DeviceConflict("持有进程身份不匹配")
+        self._snapshot = {tuple(row["slot"]): row for row in response["connections"]}
+        with self._activity_lock:
+            self._faults = {key: stamp for key, stamp in self._faults.items() if stamp >= started}
+            self._updated = monotonic()
+
+    def attach(self, leases, deadline, cancelled):
+        """单个使用者作为整体登记，申请中途失败只撤回本次登记。"""
+        worker = leases[0].worker_id
+        with self._lock:
+            if worker in self._leases or self._stop.is_set():
+                raise DeviceConflict("同一设备使用方重复登记")
+            if self.process is None:
+                self._start(deadline)
+            try:
+                for lease in leases:
+                    self.client.call({"kind": "attach", "lease": lease.model_dump()}, deadline, cancelled)
+                self._refresh(deadline)
+                self._leases[worker] = leases
+                if self._monitor is None:
+                    self._monitor = Thread(target=self._monitor_loop, name="workflow-device-watch", daemon=True)
+                    self._monitor.start()
+            except BaseException:
+                self._release(worker)
+                raise
+
+    def _release(self, worker):
+        """失败时保留故障，监督路径核对持有者后恢复剩余合法使用方。"""
+        if self.client is None or self.client.closed.is_set():
+            return
+        try:
+            self.client.call({"kind": "detach", "worker_id": worker}, monotonic() + 15)
+            self._refresh(monotonic() + 3)
+        except DeviceError:
+            LOG.warning("设备释放未确认，暂停该持有进程并重新核对剩余使用者")
+            self._halt()
+
+    def detach(self, worker):
+        """旧代次的清理不得影响已经切版的使用者。"""
+        with self._lock:
+            if self._leases.pop(worker, None) is not None:
+                self._release(worker)
+
+    def close(self):
+        """停止恢复后退出，停机时不能再启动任何重连。"""
+        self._stop.set()
+        with self._lock:
+            self._halt()
+        if self._monitor is not None:
+            self._monitor.join(timeout=2)
+
+    def _due(self, key):
+        """按故障代次累计重试，达到运行时上限后等待人工检查。"""
+        count, retry = self._retry.get(key, (0, 0))
+        now = monotonic()
+        if count >= MAX_RECOVERY_ATTEMPTS or now < retry:
+            return False
+        self._retry[key] = count + 1, now + 2 ** count
+        return True
+
+    def _monitor_loop(self):
+        """恢复只重新申请静态绑定，绝不补发业务请求。"""
+        while not self._stop.wait(0.5):
+            with self._lock:
+                if not self._leases or self._stop.is_set():
+                    continue
+                try:
+                    if self.client is None or self.client.closed.is_set() or not self.process.is_alive():
+                        self._snapshot = {}
+                        if not self._due("process"):
+                            continue
+                        self._halt()
+                        self._start(monotonic() + 30)
+                        for leases in self._leases.values():
+                            for lease in leases:
+                                self.client.call({"kind": "attach", "lease": lease.model_dump()}, monotonic() + 30)
+                        self._refresh(monotonic() + 5)
+                        self._retry.clear()
+                        LOG.info("项目设备持有进程已恢复，pid=%s", self._pid)
+                        continue
+                    offline = {row["connection_id"] for row in self._snapshot.values() if not row["available"]}
+                    reconnect = [
+                        row["connection_id"] for row in self._snapshot.values()
+                        if not row["available"] and not row["busy"] and row.get("reason") == "offline"
+                        and self._due(row["connection_id"])
+                    ]
+                    self._refresh(monotonic() + 5, reconnect)
+                    self._retry = {key: value for key, value in self._retry.items() if key in offline}
+                except Exception:
+                    LOG.warning("设备持有进程暂不可用，按工作流恢复规则重试", exc_info=True)
+                    self._snapshot = {}
+                    if self.client is not None:
+                        self.client.close()
+
+    def status(self, slot):
+        """SDK 与工作台走同一快照。状态过期时拒绝动作，不发起额外探测。"""
+        client = self.client
+        row = self._snapshot.get(slot)
+        valid = bool(row and client and not client.closed.is_set() and monotonic() - self._updated < 5)
+        generation = row.get("connection_id") if row else None
+        with self._activity_lock:
+            active = generation in self._active
+            failed = generation in self._faults
+        return {
+            **(row or {}), "available": bool(valid and row["available"] and not failed),
+            "busy": active,
+            "owner_pid": self._pid, "pack_id": self.spec["pack_id"], "pack_version": self.spec["version"],
+            "driver": self.spec["driver"], "checked_monotonic": self._updated,
+            "reason": "offline" if failed else row.get("reason") if valid else "owner_unavailable",
+        }
+
+    def invoke(self, lease, operation, value, deadline, cancelled):
+        """不持有生命周期锁执行 I/O，目标和动作只取自授权的节点声明。"""
+        client = self.client
+        current = self.status(lease.slot)
+        if not current["available"] or lease.worker_id not in self._leases:
+            raise DeviceFault("设备连接不可用")
+        irreversible = operation.action in ("write", "capture")
+        generation = current["connection_id"]
+        with self._activity_lock:
+            self._active[generation] = self._active.get(generation, 0) + 1
+        try:
+            response = client.call({
+                "kind": "action", "worker_id": lease.worker_id,
+                "node_id": operation.node_id, "value": value, "generation": generation,
+            }, deadline, cancelled, irreversible=irreversible)
+        except DeviceFault:
+            with self._activity_lock:
+                self._faults[generation] = monotonic()
+            raise
+        finally:
+            with self._activity_lock:
+                self._active[generation] -= 1
+                if not self._active[generation]:
+                    del self._active[generation]
+        if (
+            client is not self.client or lease.worker_id not in self._leases
+            or response["connection_id"] != current["connection_id"]
+            or self.status(lease.slot).get("connection_id") != current["connection_id"]
+        ):
+            raise (DeviceOutcomeUnknown if irreversible else DeviceConflict)("旧连接回执失效")
+        return response

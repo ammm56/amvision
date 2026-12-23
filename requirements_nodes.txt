@@ -1,0 +1,3 @@
+# 仅用于源码开发。运行包由装配器提供这些模块。
+-e ./sdks/node/python
+-e ./custom_nodes

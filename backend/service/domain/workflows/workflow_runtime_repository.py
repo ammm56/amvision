@@ -139,9 +139,9 @@ class WorkflowRuntimeRepository(Protocol):
 
     def list_workflow_app_runtimes_by_desired_state(
         self,
-        desired_state: str,
+        desired_state: str | None,
     ) -> tuple[WorkflowAppRuntime, ...]:
-        """跨 Project 列出指定期望状态的 WorkflowAppRuntime。"""
+        """跨项目列出指定期望状态的实例，None 表示全部实例。"""
 
         ...
 

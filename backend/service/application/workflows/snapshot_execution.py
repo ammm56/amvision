@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Callable
 from threading import Lock
@@ -106,6 +107,20 @@ def _sum_response_image_encode_ms(
     )
 
 
+class _InstanceDraft(dict):
+    """只登记显式赋值。下游节点修改读出的嵌套对象不构成写入。"""
+
+    def __init__(self, snapshot: dict[str, object]):
+        super().__init__(deepcopy(snapshot) if snapshot else {})
+        self.changes: dict[str, object] = {}
+        self.project_snapshot = {}
+        self.project_changes = []
+
+    def __setitem__(self, name: str, value: object):
+        self.changes[name] = deepcopy(value)
+        super().__setitem__(name, deepcopy(value))
+
+
 @dataclass(frozen=True)
 class WorkflowSnapshotExecutionRequest:
     """描述一次基于固定 snapshot 的 workflow 执行请求。
@@ -130,6 +145,11 @@ class WorkflowSnapshotExecutionRequest:
     target_node_id: str | None = None
     # 仅由正式实例的受信任命令提供，公开 metadata 不能指定生命周期事件。
     entry_key: str = "invoke"
+    # 仅正式 Worker 根据发布路由分配，每个组只预热自己的执行范围。
+    execution_group_id: str | None = None
+    # 命令层传入的一致快照，试跑和预览始终使用空快照。
+    project_snapshot: dict = field(default_factory=dict, repr=False)
+    instance_snapshot: dict[str, object] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True)
@@ -155,6 +175,10 @@ class WorkflowSnapshotExecutionResult:
     node_records: tuple[WorkflowNodeExecutionRecord, ...] = ()
     prepared_trigger_result: PreparedTriggerResult | None = None
     timings: dict[str, float] = field(default_factory=dict)
+    # 仅成功的正式执行回传给管理器，不出现在节点输出和业务记录内。
+    project_changes: list = field(default_factory=list, repr=False)
+    task_receipts: dict = field(default_factory=dict, repr=False)
+    instance_changes: dict[str, object] = field(default_factory=dict, repr=False)
 
 
 class SnapshotExecutionService:
@@ -186,7 +210,6 @@ class SnapshotExecutionService:
         self.node_catalog_registry = node_catalog_registry
         self.runtime_registry = runtime_registry
         self.runtime_context = runtime_context
-        self._instance_values: dict[str, object] = {}
         self.event_sink = event_sink
         self.node_cancellation_event = node_cancellation_event
         self.node_lifecycle_sink = node_lifecycle_sink
@@ -246,7 +269,10 @@ class SnapshotExecutionService:
         scope = get_or_create_workflow_resource_scope(metadata)
         execution_error: BaseException | None = None
         try:
-            pending_values = self._instance_values.copy()
+            formal = (isinstance(request, WorkflowSnapshotExecutionRequest)
+                      and self.runtime_context.worker_identity is not None and not request.target_node_id)
+            pending_values = _InstanceDraft(request.instance_snapshot if formal else {})
+            pending_values.project_snapshot = request.project_snapshot if formal else {}
             result = self._execute_snapshot_graph(
                 instance_values=pending_values,
                 request=replace(request, execution_metadata=metadata),
@@ -287,14 +313,15 @@ class SnapshotExecutionService:
                     "Workflow 执行失败且外部资源清理失败: %s", cleanup_error.message
                 )
 
-        if self.runtime_context.worker_identity is not None and not request.target_node_id:
-            self._instance_values = pending_values
+        if formal and (pending_values.changes or pending_values.project_changes):
+            return replace(result, instance_changes=pending_values.changes,
+                           project_changes=pending_values.project_changes)
         return result
 
     def _execute_snapshot_graph(
         self,
         *,
-        instance_values: dict[str, object],
+        instance_values: _InstanceDraft,
         request: WorkflowSnapshotExecutionRequest,
         model_session_scope_id: str,
     ) -> WorkflowSnapshotExecutionResult:
@@ -383,8 +410,9 @@ class SnapshotExecutionService:
         )
         prepare_execution_control_metadata(execution_metadata_payload)
         prepare_workflow_image_access_timings(execution_metadata_payload)
-        execution_metadata_payload.setdefault("project_id", request.project_id)
-        execution_metadata_payload.setdefault("application_id", request.application_id)
+        # 所属项目和应用由实际执行快照确定，调用方的附加字段不能切换项目。
+        execution_metadata_payload["project_id"] = request.project_id
+        execution_metadata_payload["application_id"] = request.application_id
         execution_metadata_payload.setdefault("workflow_run_id", uuid4().hex)
         execution_metadata_payload[WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY] = (
             model_session_scope_id
@@ -432,6 +460,18 @@ class SnapshotExecutionService:
             if owns_image_registry
             else (lambda value: value.clear_decoded_matrices()),
         )
+        # 仅采集发布图指定的任务编号，不依赖可关闭的节点历史或业务输出。
+        watched = {n.parameters["task_node_id"] for n in full_template.nodes
+                   if n.enabled and n.node_type_id == "core.event.task"}
+        receipts = {}
+
+        def observe(node, outputs):
+            if node in watched:
+                body = outputs.get("body")
+                if not isinstance(body, dict) or not isinstance(body.get("task_id"), str) or not body["task_id"]:
+                    raise ServiceConfigurationError("任务来源未返回任务编号")
+                receipts[node] = body["task_id"]
+
         workflow_execute_started_at = perf_counter()
         graph_execution_result = WorkflowGraphExecutor(
             registry=self.runtime_registry,
@@ -443,11 +483,15 @@ class SnapshotExecutionService:
             input_values=template_input_values,
             execution_metadata=execution_metadata_payload,
             runtime_context=(
-                replace(self.runtime_context, instance_values=instance_values)
-                if any(n.node_type_id.startswith("core.logic.instance.") for n in template.nodes)
+                replace(self.runtime_context, instance_values=instance_values,
+                        project_snapshot=instance_values.project_snapshot,
+                        project_changes=instance_values.project_changes)
+                if any(n.node_type_id.startswith(("core.logic.instance.", "core.logic.project.")) for n in template.nodes)
                 else self.runtime_context
             ),
             event_callback=self.event_sink,
+            observe_outputs=observe if watched else None,
+            entry_graph=full_template if watched else None,
             target_node_ids=frozenset((target_node_id,))
             if target_node_id
             else frozenset(),
@@ -485,6 +529,7 @@ class SnapshotExecutionService:
             outputs=binding_outputs,
             template_outputs=dict(graph_execution_result.outputs),
             node_records=graph_execution_result.node_records,
+            task_receipts=receipts,
             prepared_trigger_result=prepared_trigger_result,
             timings={
                 "workflow_execute_ms": workflow_execute_ms,
@@ -507,8 +552,11 @@ class SnapshotExecutionService:
         _, template = self._load_validated_snapshots(request=request)
         from backend.contracts.workflows.entries import graph_entries, startup_scope
 
-        entries = graph_entries(template)
-        self.runtime_registry.prepare_worker_resources(startup_scope(template), self.runtime_context)
+        entries = tuple(entry for entry in graph_entries(template)
+                        if not request.execution_group_id or entry.group_id == request.execution_group_id)
+        if not entries and any(n.node_type_id.startswith("core.event.") for n in template.nodes):
+            raise ServiceConfigurationError("所有工作流入口均已禁用，至少启用一个入口才能启动实例")
+        self.runtime_registry.prepare_worker_resources(startup_scope(template, request.execution_group_id), self.runtime_context)
         return entries
 
     def prepare_model_sessions(
@@ -534,7 +582,7 @@ class SnapshotExecutionService:
         if not target_node_id and self.runtime_context.worker_identity is not None:
             from backend.contracts.workflows.entries import startup_scope
 
-            template = startup_scope(template)
+            template = startup_scope(template, request.execution_group_id)
         self._prepare_measurement_resources(template, request.project_id)
         scope_id = self._prepare_model_sessions(
             request=request,

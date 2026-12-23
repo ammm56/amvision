@@ -248,6 +248,38 @@ namespace Amvar.Vision
             return client.GetServiceStatusAsync(cancellationToken, details);
         }
 
+        /// <summary>读取运行实例的就绪和忙碌状态，不等待恢复。</summary>
+        public WorkflowRuntimeStatusResponse GetWorkflowRuntimeStatus(string projectId, string runtimeId,
+            CancellationToken cancellationToken = default)
+        {
+            EnsureNotDisposed();
+            return client.GetWorkflowRuntimeStatus(projectId, runtimeId, cancellationToken);
+        }
+
+        /// <summary>读取运行实例的就绪和忙碌状态，不等待恢复。</summary>
+        public Task<WorkflowRuntimeStatusResponse> GetWorkflowRuntimeStatusAsync(string projectId, string runtimeId,
+            CancellationToken cancellationToken = default)
+        {
+            EnsureNotDisposed();
+            return client.GetWorkflowRuntimeStatusAsync(projectId, runtimeId, cancellationToken);
+        }
+
+        /// <summary>读取指定入口的就绪和忙碌状态，不等待恢复。</summary>
+        public WorkflowEntryStatusResponse GetWorkflowEntryStatus(string projectId, string runtimeId, string entryId,
+            CancellationToken cancellationToken = default)
+        {
+            EnsureNotDisposed();
+            return client.GetWorkflowEntryStatus(projectId, runtimeId, entryId, cancellationToken);
+        }
+
+        /// <summary>读取指定入口的就绪和忙碌状态，不等待恢复。</summary>
+        public Task<WorkflowEntryStatusResponse> GetWorkflowEntryStatusAsync(string projectId, string runtimeId, string entryId,
+            CancellationToken cancellationToken = default)
+        {
+            EnsureNotDisposed();
+            return client.GetWorkflowEntryStatusAsync(projectId, runtimeId, entryId, cancellationToken);
+        }
+
         /// <summary>读取服务配置。</summary>
         public async Task<SystemConfigResponse> GetSystemConfigResponseAsync(CancellationToken cancellationToken = default)
         {

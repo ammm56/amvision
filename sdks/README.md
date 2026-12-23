@@ -1,6 +1,6 @@
 # amvar SDK
 
-本目录用于存放外部调用方 SDK。SDK 面向设备上位机、MES、采集程序、现场桥接进程和调试脚本，不属于 backend-service 内部实现。
+[Node SDK](node/README.md) 面向节点和界面扩展作者。以下为外部调用方 SDK。SDK 面向设备上位机、MES、采集程序、现场桥接进程和调试脚本，不属于 backend-service 内部实现。
 
 ## 边界
 

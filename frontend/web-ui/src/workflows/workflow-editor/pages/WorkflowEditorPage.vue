@@ -129,6 +129,7 @@
 
         <WorkflowGraphNodeLayer
           :nodes="graphNodes"
+          :entry-scope="highlightedBranch"
           :viewport="nodeViewport"
           :connection-node-id="connectionDraft?.anchorNodeId"
           :selected-node-id="selectedNodeId"
@@ -184,6 +185,7 @@
       <div v-if="history.open.value || !inspectorCollapsed" class="workflow-graph-floating-panel workflow-editor-side-panel" :class="{ 'workflow-editor-side-panel--versions': history.open.value }">
       <WorkflowVersionHistoryPanel v-if="history.open.value" :blocked="documentBusy" :open="history.open.value" :versions="history.versions.value" :loading="history.loading.value" :selected-id="history.selectedId.value" :error="history.error.value" :has-more="history.nextOffset.value !== null" :latest-version-id="history.versions.value.find(v => v.state === 'published')?.workflow_app_version_id" :document-state="documentState" @rename="(version, name, notes) => history.act(version, 'rename', name, notes)" @export="history.act($event, 'export')" @delete="history.act($event, 'delete')" @close="history.close" @refresh="history.refresh()" @more="history.refresh(true)" @select="history.select" />
       <WorkflowInspectorShell
+        :loading="loading"
         :selected-node-count="selectedNodeIds.size"
         :graph-node-views="graphNodes"
         :collapsed="inspectorCollapsed || history.open.value"
@@ -300,8 +302,24 @@
         @close-node-picker="closeNodePicker"
       />
     </div>
+    <ExecutionGroupDrawer v-if="groupNode" :node="groupNode" :nodes="entryNodes" :groups="editorGroups"
+      :scope="entryBranch(groupNode.node_id, entryNodes, graphEdges).size" :key="groupNode.node_id"
+      @apply="applyGroup" @close="groupNodeId = ''" />
     <WorkflowDocumentFileInput ref="documentFileInput" :disabled="documentBusy" @import="importWorkflowDocument" />
     <WorkflowDocumentFileInput ref="packageFileInput" accept=".zip,application/zip" :label="t('workflowEditor.document.importPackage')" :disabled="documentBusy" @import="importCurrentCloudPackage" />
+    <ConfirmDialog
+      v-if="previewEntryPickerOpen"
+      :title="t('workflowEditor.actions.previewEntry')"
+      :confirm-label="t('workflowEditor.actions.previewRun')"
+      :cancel-label="t('common.cancel')"
+      :confirm-disabled="previewDisabled || !previewEntries.some(item => item.value === previewEntryId)"
+      confirm-variant="primary"
+      initial-focus="first-field"
+      @cancel="previewEntryPickerOpen = false"
+      @confirm="confirmEntryPreview"
+    >
+      <Select v-model="previewEntryId" :options="previewEntries" :aria-label="t('workflowEditor.actions.previewEntry')" />
+    </ConfirmDialog>
     <ConfirmDialog v-if="importedPackageId" :title="t('workflowEditor.document.openPackage')" :confirm-label="t('workflowEditor.document.openPackage')" :cancel-label="t('common.cancel')" confirm-variant="primary" @cancel="importedPackageId = null" @confirm="openImportedPackage">
       <p>{{ t('workflowEditor.document.packageUnsaved') }}</p>
     </ConfirmDialog>
@@ -352,6 +370,9 @@
       :open="publishDialogOpen"
       :busy="publishingVersion"
       :error-message="publishDialogError"
+      :routes="publishEntries"
+      :checking="checkingEntries"
+      :check-error="entryCheckError"
       @cancel="closePublishDialog"
       @publish="publishCurrentWorkflowApp"
     />
@@ -386,6 +407,7 @@ import { createWidgetMeasurements, widgetMeasurementKey } from '../geometry/exte
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkflowCloudPackage, downloadCloudPackage } from '../documents/useWorkflowCloudPackage'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
+import Select from '@/shared/ui/components/Select.vue'
 import { useI18n } from 'vue-i18n'
 
 import { usePreferencesStore } from '@/app/stores/preferences.store'
@@ -395,6 +417,11 @@ import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import InlineMessage from '@/shared/ui/feedback/InlineMessage.vue'
 import Button from '@/shared/ui/components/Button.vue'
 import WorkflowPresentationConnections from '../components/WorkflowPresentationConnections.vue'
+import { provideDeviceEditor, type Binding } from '../project/devices'
+import { deviceMessages } from '../project/messages'
+import { groupEditorKey, entryBranch, executionGroups, usingGroups, type ExecutionGroup } from '../project/entries'
+import { entryMessages } from '../project/entry-messages'
+import { useSessionStore } from '@/app/stores/session.store'
 import WorkflowBoundaryNodeLayer from '../components/WorkflowBoundaryNodeLayer.vue'
 import WorkflowGraphGroupLayer from '../components/WorkflowGraphGroupLayer.vue'
 import WorkflowGraphLinksLayer from '../components/WorkflowGraphLinksLayer.vue'
@@ -479,7 +506,7 @@ import { useWorkflowSaveRunFeedback } from '../actions/useWorkflowSaveRunFeedbac
 import { useWorkflowSaveRunOrchestration } from '../actions/useWorkflowSaveRunOrchestration'
 import { useWorkflowSelectionState } from '../selection/useWorkflowSelectionState'
 import type { WorkflowAppDocument } from '../services/workflow-app.service'
-import { getWorkflowAppVersion, publishWorkflowAppVersion } from '../services/workflow-application.service'
+import { checkWorkflowEntries, getWorkflowAppVersion, publishWorkflowAppVersion } from '../services/workflow-application.service'
 import { useWorkflowTitleUpdate } from '../documents/useWorkflowTitleUpdate'
 import { validateRequiredInputConnections } from '../validation/required-inputs'
 import { uploadWorkflowPromptMask } from '../services/workflow-runtime.service'
@@ -541,6 +568,9 @@ const WorkflowVersionHistoryPanel = defineAsyncComponent(() => import('../compon
 const WorkflowPreviewViewers = defineAsyncComponent(() => import('../components/WorkflowPreviewViewers.vue'))
 const publishingVersion = ref(false)
 const publishDialogOpen = ref(false)
+const publishEntries = shallowRef<unknown[]>([])
+const checkingEntries = ref(false)
+const entryCheckError = ref('')
 const publishDialogError = ref<string | null>(null)
 const imageInteractionApplying = ref(false)
 const nodeCatalog = ref<WorkflowNodeCatalogResponse | null>(null)
@@ -579,6 +609,47 @@ provide(parameterEditorSourcesKey, (nodeId) => {
   return sources
 })
 const graphEdges = ref<WorkflowGraphEdge[]>([])
+const ExecutionGroupDrawer = defineAsyncComponent(() => import('../project/ExecutionGroupDrawer.vue'))
+const groupNodeId = ref('')
+const groupDraft = ref<ExecutionGroup[] | null>(null)
+const entryNodes = computed(() => graphNodes.value.map(view => view.node))
+const groupNode = computed(() => groupNodeId.value ? entryNodes.value.find(n => n.node_id === groupNodeId.value) : undefined)
+const editorGroups = computed(() => groupDraft.value ?? executionGroups(workflowApp.value?.graphDocument.template))
+const groupLabel = (id: string) => editorGroups.value.find(g => g.group_id === id)?.name
+  || (id === 'default' ? entryMessages[currentLocale.value].defaultGroup : id)
+provide(groupEditorKey, { edit: id => { groupNodeId.value = id }, label: groupLabel })
+const highlightedBranch = computed(() => {
+  const current = groupNodeId.value || (previewEntryPickerOpen.value ? previewEntryId.value : selectedNodeId.value)
+  if (!current || !previewEntries.value.some(item => item.value === current)) return undefined
+  return entryBranch(current, entryNodes.value, graphEdges.value)
+})
+function applyGroup(groups: ExecutionGroup[], group_id: string, independent: boolean) {
+  const current = graphNodes.value.find(v => v.node.node_id === groupNodeId.value)
+  if (!current || documentBusy.value || !deviceSession.hasScopes(['workflows:write'])) return
+  groupDraft.value = groups
+  updateNodeParametersByName(current, { group_id, allow_when_degraded: independent }, true)
+  groupNodeId.value = ''
+}
+const deviceSession = useSessionStore()
+const { t: deviceText } = useI18n({ useScope: 'local', messages: deviceMessages })
+function pendingDeviceMessage() { return deviceText('pending') }
+function deviceBinding(id: string): Binding | undefined {
+  const current = graphNodes.value.find(v => v.node.node_id === id)
+  if (!current) return
+  const action = current.definition?.metadata?.device_operation_v1 as Binding['action']
+  const source = graphEdges.value.find(edge => edge.target_node_id === id && edge.target_port === 'device')
+  const resource = graphNodes.value.find(v => v.node.node_id === source?.source_node_id && v.definition?.metadata?.device_resource_v1)
+  const owners = action ? [] : [...usingGroups(current.node.node_id, entryNodes.value, graphEdges.value)]
+    .map(value => ({ value, label: groupLabel(value) }))
+  const provider = current.definition?.metadata?.device_resource_v1 as {driver: string} | undefined
+  if (!action && !provider) return
+  return { node: current.node, driver: (action || provider)!.driver, action, resource: resource?.node.parameters, owners }
+}
+function applyDeviceBinding(id: string, values: Record<string,unknown>) {
+  const current = graphNodes.value.find(v => v.node.node_id === id)
+  if (!current || documentBusy.value || !deviceSession.hasScopes(['workflows:write'])) return
+  updateNodeParametersByName(current, values, true)
+}
 const graphGroups = ref<WorkflowGraphGroup[]>([])
 const graphNotes = ref<WorkflowGraphNote[]>([])
 const templateInputs = ref<WorkflowGraphInput[]>([])
@@ -641,11 +712,42 @@ function handleBoundarySelection(boundaryKind: AppBoundaryKind): void {
   selectApplicationBoundary(boundaryKind)
 }
 
+const previewEntryId = ref('')
+const previewEntryPickerOpen = ref(false)
+const previewEntries = computed(() => graphNodes.value
+  .filter(({ node }) => node.enabled !== false && node.node_type_id.startsWith('core.event.'))
+  .map(view => ({
+    value: view.node.node_id,
+    label: [readGraphNodeTitle(view), view.node.parameters.display_name, view.node.node_id].filter(Boolean).join(' · '),
+  })))
+watch(workflowApp, () => {
+  groupDraft.value = null
+  groupNodeId.value = ''
+  previewEntryId.value = ''
+  previewEntryPickerOpen.value = false
+})
+
+async function confirmEntryPreview(): Promise<void> {
+  if (previewDisabled.value || !previewEntries.value.some(item => item.value === previewEntryId.value)) return
+  previewEntryPickerOpen.value = false
+  await runPreview({ entryId: previewEntryId.value })
+}
+
 async function requestPreviewRun(): Promise<void> {
   if (previewDisabled.value) return
   history.close()
   expandInspector()
-  await runPreview()
+  const entries = previewEntries.value
+  if (!entries.length) {
+    if (graphNodes.value.some(({ node }) => node.node_type_id.startsWith('core.event.'))) {
+      setActionError(t('workflowEditor.actions.noPreviewEntry'))
+      return
+    }
+    return void await runPreview()
+  }
+  if (!entries.some(item => item.value === previewEntryId.value)) previewEntryId.value = entries[0]!.value
+  if (entries.length === 1) await confirmEntryPreview()
+  else previewEntryPickerOpen.value = true
 }
 const {
   readGraphNodeTitle,
@@ -1357,7 +1459,11 @@ const {
   templateOutputs,
   applicationBindingsDraft,
   liteGraphAdapter,
-  applyNewWorkflowTemplateSettings,
+  applyNewWorkflowTemplateSettings: (template) => {
+    const result = applyNewWorkflowTemplateSettings(template)
+    if (!groupDraft.value) return result
+    return { ...result, metadata: { ...result.metadata, execution_groups: groupDraft.value } }
+  },
   buildNewWorkflowApplicationPatch,
   writeBoundaryPositionsToMetadata: (metadata) => appModeConfigEdited.value ? writeWorkflowAppModeConfig(
     writeBoundaryPositionsToMetadata(metadata),
@@ -1404,8 +1510,8 @@ const {
   readNodeParameterJsonTextValue,
   updateNodeParameterJsonDraft,
   commitNodeParameterJsonDraft,
-  commitPendingNodeParameterDrafts,
-  hasPendingNodeParameterDrafts,
+  commitPendingNodeParameterDrafts: commitOtherDrafts,
+  hasPendingNodeParameterDrafts: hasOtherDrafts,
   applyExtensionParameters,
   resetNodeParameterJsonDrafts,
   nodeParameterJsonPlaceholder,
@@ -1421,6 +1527,32 @@ const {
     errorMessage.value = message
   },
 })
+const deviceEditor = provideDeviceEditor({
+  project: () => selectedProjectId.value || '',
+  application: () => workflowApp.value?.applicationDocument.application_id ?? '',
+  writable: () => deviceSession.hasScopes(['workflows:write']) && !documentBusy.value,
+  binding: deviceBinding, apply: applyDeviceBinding,
+  resume() {
+    if (errorMessage.value?.endsWith(pendingDeviceMessage())) errorMessage.value = ''
+  },
+  inspect(id) {
+    history.close()
+    handleGraphNodeSelection(id)
+    expandInspector()
+  },
+})
+function hasPendingNodeParameterDrafts() {
+  return hasOtherDrafts() || graphNodes.value.some(({ node }) => deviceEditor.pending(node))
+}
+function commitPendingNodeParameterDrafts(nodes: typeof graphNodes.value) {
+  const pending = nodes.find(({ node }) => deviceEditor.pending(node))
+  if (pending) {
+    deviceEditor.inspect?.(pending.node.node_id)
+    errorMessage.value = readGraphNodeTitle(pending) + ' · ' + pendingDeviceMessage()
+    return false
+  }
+  return commitOtherDrafts(nodes)
+}
 const editorTitle = computed(() => isNewApp.value ? newWorkflowAppDraft.value.displayName || t('workflowEditor.editor.newTitle') : workflowApp.value?.applicationDocument.application.display_name || routeApplicationId.value)
 const editorTitleEditable = computed(() => !isNewApp.value && Boolean(workflowApp.value?.applicationDocument.application_id))
 const { saving: editorTitleSaving, save: saveEditorTitle } = useWorkflowTitleUpdate({
@@ -1857,6 +1989,29 @@ function openPublishDialog(): void {
   publishDialogOpen.value = true
 }
 
+watch(publishDialogOpen, async (open, _, cleanup) => {
+  checkingEntries.value = false
+  entryCheckError.value = ''
+  publishEntries.value = []
+  if (!open) return
+  const controller = new AbortController()
+  cleanup(() => controller.abort())
+  try {
+    const template = buildCurrentTemplate()
+    if (!template?.nodes.some(n => n.node_type_id.startsWith('core.event.'))) return
+    const application = buildCurrentApplication(template)
+    if (!application) return
+    checkingEntries.value = true
+    const result = await checkWorkflowEntries(selectedProjectId.value, application, template,
+      AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
+    if (!controller.signal.aborted) publishEntries.value = result.entry_routes_v2
+  } catch (error) {
+    if (!controller.signal.aborted) entryCheckError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (!controller.signal.aborted) checkingEntries.value = false
+  }
+})
+
 function closePublishDialog(): void {
   if (publishingVersion.value) return
   publishDialogOpen.value = false
@@ -1864,7 +2019,7 @@ function closePublishDialog(): void {
 }
 
 async function publishCurrentWorkflowApp(releaseNotes: string): Promise<void> {
-  if (publishDisabled.value) return
+  if (publishDisabled.value || checkingEntries.value || entryCheckError.value) return
   publishingVersion.value = true
   clearActionMessages()
   publishDialogError.value = null

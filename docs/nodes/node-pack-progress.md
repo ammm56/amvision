@@ -1,5 +1,42 @@
 # 自定义节点包与作者 SDK 实施进度
 
+## 现行源码与离线验收
+
+按 15 份源码清单共计 360 种节点。以下结果来自本机 amvision 环境，使用受管安装器和真实候选子进程。每包在启用、升级和回滚后各执行一次代表节点，随后禁用和卸载。另在同一测试库中同时启用所有包并核对目录，检查连接器对视觉包的依赖保护。测试版本仅用于回滚验证，不改变正式版本号。
+
+| 包 | 节点数 | 代表调用与验证范围 |
+|---|---:|---|
+| amvar.system-nodes | 23 | 读取任务结果，任务查询使用替身。实际业务链见[联调记录](../architecture/workflows/workflow-entries-validation.md) |
+| amvar.ui-nodes | 5 | 数值显示，检查标题和输出值 |
+| barcode.nodes | 49 | 本地无条码图，二维码解码返回零个结果 |
+| camera.nodes | 9 | USB 枚举，模拟视频设备 |
+| connector.nodes | 2 | 本地合成图定位，核对命名点位 |
+| database.nodes | 1 | SQLite 写入后读回 |
+| hello.world-nodes | 1 | 传入名称，核对返回值 |
+| hikrobot.mvs.nodes | 18 | 模拟厂商接口枚举相机 |
+| http.nodes | 1 | 构造 POST 请求，模拟 HTTP 回应 |
+| locateanything.nodes | 4 | 文本解析为两个提示词，不加载模型 |
+| metrology3d.nodes | 37 | 读取本地 PLY，核对点数 |
+| opencv.nodes | 195 | 本地 PNG 二值化，逐像素比较 |
+| plc.nodes | 7 | 模拟 Modbus 寄存器，核对地址和值 |
+| sam3.segment-nodes | 5 | 模拟模型会话，核对返回句柄 |
+| yoloe.open-vocab-nodes | 3 | 本地图像和预测替身，核对尺寸及空检测结果 |
+
+二维计量迁移后，使用 12 张本地渲染棋盘图验证相机和平面标定。对齐角点与投影点形状后，逐视图误差按角点二维距离的均方根计算。各图点数相同时，逐视图均方误差的平均值应与全局均方误差一致。此修正影响 `diagnostics.per_view_errors`，不会改写已保存的标定资源。测试还核对独立验证点超差时拒绝生成标定。
+
+全部 15 包的代表调用和共存检查通过。海康和三维计量包另验证了同版界面补装、启停与卸载，连接器包另验证了界面独立升级、回滚及后端不匹配拦截。目录覆盖所有类型，未逐个执行业务，也未外接设备。CPU 与 NVIDIA 另验证程序目录装配和官方包初始化，未复制 Python 环境或制作正式发行物。
+
+```powershell
+conda activate amvision
+python -m pip install --no-index --no-build-isolation --no-deps -r requirements_nodes.txt
+python -m pytest -q tests/test_metrology_calibration_resources.py tests/test_metrology_intensity_and_correlation.py tests/test_metrology_localization.py tests/test_metrology_sampling.py
+python -m pytest -q tests/test_node_pack_repository.py tests/test_sdk_pack_integrity.py tests/node_pack_e_lifecycle.py
+```
+
+入口见[节点 SDK](../../sdks/node/README.md)。以下 E1、E2、F 等阶段的数量和发行记录对应当时的版本。
+
+## 历史记录
+
 **F 阶段已收尾，在线节点市场及客户端暂缓。** 当前可用本地 ZIP 独立交付符合宿主契约的节点包。13 个包、326 种节点已迁移，三种 Windows x64 CPU 发行形态各完成 13 个包的生命周期验证。其他发行环境、真实设备和工位长测待条件具备后另验。
 
 节点包可以依赖其他节点包公开的算法和数据类型。日常安装、更新、停用和卸载无需改宿主源码或重建工作台。新增宿主接口、变更受控原生依赖或接入新版本厂商绑定可能仍需更新宿主。参见[依赖复核、使用限制和后续建议](#遗留问题与实施顺序)。
@@ -10,7 +47,7 @@
 
 | 阶段 | 已有实现与证据 | 使用边界 |
 | --- | --- | --- |
-| A1 作者契约 | [Python SDK 1.2.0](author-sdk-v1.md)、[构建入口](../../amvar_node_sdk/build.py)、[宿主适配](../../backend/service/application/workflows/node_sdk_adapter.py)支持节点、图像及集合、运行资源、设备、模型会话、交互预览和跨包公开能力 | Python 3.12 及以上、64 位，使用宿主依赖。依赖冲突拒绝启用。跨包复用按声明的版本、算法和数据类型解析 |
+| A1 作者契约 | [Python SDK 1.2.0](author-sdk-v1.md)、[构建入口](../../sdks/node/python/src/amvar_node_sdk/build.py)、[宿主适配](../../backend/service/application/workflows/node_sdk_adapter.py)支持节点、图像及集合、运行资源、设备、模型会话、交互预览和跨包公开能力 | Python 3.12 及以上、64 位，使用宿主依赖。依赖冲突拒绝启用。跨包复用按声明的版本、算法和数据类型解析 |
 | A2 本机交付 | [安装器](../../backend/nodes/node_pack_installation.py)与[管理 API](../api/node-pack-installation.md)支持单包 ZIP 导入、原件导出、预检、启停、升级、回滚和卸载 | 一个 ZIP 可含后端、界面或两者。整机各项目共用选定版本，每侧最多启用一个版本，界面须匹配后端。可信自研包由有管理权限的用户直接启用 |
 | B1–B2 执行与切换 | [执行身份](../../backend/service/application/workflows/node_pack_execution.py)覆盖传递依赖。[后端管理](node-pack-backend.md)核对占用、停止确认、变更回执和跨进程同步 | 可提前入库。管理员在关联实例停止并确认释放后统一切换。保留原发布记录，身份不符的发布禁止启动。未受影响的项目无需随之停机 |
 | 常驻工作流 | [应用实例与图入口](../architecture/workflows/workflow-entries.md) | 复用运行实例、触发入口、设备占用和退出确认 |
@@ -116,7 +153,7 @@ amvar 面向工业应用开发与运行。工程师在工作台组合节点，�
 
 [连接器 0.1.10](../../custom_nodes/connector_nodes/manifest.json)依赖 `opencv.nodes >=0.1.10 <0.2` 提供 `image-pose.v1` 和 `geometric-features.v1`，公共量测函数来自 SDK。Python 分发 `opencv-python` 提供 `cv2`，与节点包分别检查。原 README 把最低包版本写成 0.1.8，已按清单修正。
 
-[目录生成脚本](../../custom_nodes/connector_nodes/workflow/catalog_builder.py)在开发时复用 OpenCV 类型定义，脚本未列入交付文件。复核时在隔离目录仅复制 SDK、清单和登记文件，关闭 site 加载，确认无法导入 `backend` 与 `custom_nodes`，再用[构建器](../../amvar_node_sdk/build.py)打包。生成的 16 个后端文件和清单与 E1 联合包中的对应内容逐字节一致。此项验证使用已有节点目录，重新生成目录仍需开发依赖。没有移除包间依赖的需求。
+[目录生成脚本](../../custom_nodes/connector_nodes/workflow/catalog_builder.py)在开发时复用 OpenCV 类型定义，脚本未列入交付文件。复核时在隔离目录仅复制 SDK、清单和登记文件，关闭 site 加载，确认无法导入 `backend` 与 `custom_nodes`，再用[构建器](../../sdks/node/python/src/amvar_node_sdk/build.py)打包。生成的 16 个后端文件和清单与 E1 联合包中的对应内容逐字节一致。此项验证使用已有节点目录，重新生成目录仍需开发依赖。没有移除包间依赖的需求。
 
 ### 2. 按实际影响区分现有限制
 

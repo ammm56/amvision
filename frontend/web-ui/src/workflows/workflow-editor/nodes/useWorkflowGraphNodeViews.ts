@@ -1,3 +1,4 @@
+import { isLegacyOperation } from '../node-roles'
 import { computed, type Ref } from 'vue'
 
 import { cloneWorkflowJson } from '../documents/workflow-app-document'
@@ -146,15 +147,17 @@ function indexInferredPorts(edges: WorkflowGraphEdge[]): InferredPortIndex {
 }
 
 export function buildDefaultGraphNodeWidth(definition: NodeDefinition): number {
-  void definition
+  if (definition.metadata?.device_resource_v1) return 304
+  if (definition.metadata?.device_operation_v1) return 304
   return 256
 }
+
 
 export function useWorkflowGraphNodeViews(options: WorkflowGraphNodeViewsOptions) {
   const nodeDefinitionsById = computed(() => new Map((options.nodeCatalog.value?.node_definitions ?? []).map((definition) => [definition.node_type_id, definition])))
   const nodePickerDefinitions = computed(() => (
     options.nodeCatalog.value?.node_definitions ?? []
-  ).filter((definition) => definition.metadata.palette_hidden !== true))
+  ).filter((definition) => definition.metadata.palette_hidden !== true && !isLegacyOperation(definition.node_type_id)))
 
   function buildGraphNodeView(
     node: WorkflowGraphNode,

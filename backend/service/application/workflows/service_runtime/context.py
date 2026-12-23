@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from backend.service.application.errors import ServiceConfigurationError
 from backend.service.application.model_type_support import (
@@ -107,8 +107,13 @@ class WorkflowServiceNodeRuntimeContext:
         default_factory=WorkerResourceWatch, compare=False, repr=False
     )
     node_pack_root: Path | None = None
+    # 正式 Worker 在进入业务服务前按节点复核实时权限。
+    service_authorizer: Callable | None = field(default=None, compare=False, repr=False)
+    project_worker: Any = field(default=None, compare=False, repr=False)
     # 由正式实例按次提交，预览仅使用独立副本。
     reserved_node_resources: dict[str, tuple[str, ...]] = field(default_factory=dict, compare=False, repr=False)
+    project_snapshot: dict = field(default_factory=dict, compare=False, repr=False)
+    project_changes: list = field(default_factory=list, compare=False, repr=False)
     instance_values: dict[str, object] = field(default_factory=dict, compare=False, repr=False)
 
     def close(self) -> tuple[ResourceCloseError, ...]:
@@ -124,6 +129,51 @@ class WorkflowServiceNodeRuntimeContext:
                 "当前 workflow 运行时缺少 WorkflowModelSessionManager"
             )
         return self.workflow_model_session_manager
+
+    def annotation_summary(self, project_id, job_id, *, version_id=None, dataset_id=None):
+        """检查同项目作业、指定版本和目标数据集的任务类型。"""
+        from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
+        from backend.service.infrastructure.persistence.annotation_repository import AnnotationRepository
+        from backend.service.infrastructure.persistence.dataset_orm import DatasetRecord
+
+        with self.session_factory.create_session() as session:
+            repo = AnnotationRepository(session)
+            job = repo.job(job_id)
+            if job["project_id"] != project_id:
+                raise ResourceNotFoundError("当前项目中找不到指定的标注作业")
+            if version_id:
+                repo.require_version(job_id, version_id)
+            if dataset_id:
+                target = session.get(DatasetRecord, (project_id, dataset_id))
+                if target is None or target.task_type != job["task_type"]:
+                    raise InvalidRequestError("当前项目的目标数据集不存在或类型不匹配")
+            return {
+                "project_id": project_id, "job_id": job_id, "expected_revision": job["revision"],
+                "state": job["state"], "task_type": job["task_type"], "counts": repo.counts(job_id),
+            }
+
+    def dataset_version_ref(self, project: str, dataset: str, version: str | None) -> dict:
+        """复用数据集目录和工作台资源检查，仅返回后续任务需要的两个标识。"""
+        from backend.service.application.datasets.availability import check_version_resources
+        from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
+        from backend.service.infrastructure.persistence.dataset_catalog_repository import DatasetCatalogRepository
+
+        with self.session_factory.create_session() as session:
+            catalog = DatasetCatalogRepository(session)
+            catalog.get(project, dataset)
+            if version:
+                item = catalog.version(dataset, version)
+            else:
+                items = catalog.versions(project, dataset_id=dataset, limit=1)["items"]
+                if not items:
+                    raise ResourceNotFoundError("此数据集还没有版本")
+                item = items[0]
+        if item["project_id"] != project or item["dataset_id"] != dataset:
+            raise ResourceNotFoundError("当前项目中找不到指定的数据集版本")
+        status = check_version_resources(self.dataset_storage, item)
+        if status["state"] != "available":
+            raise InvalidRequestError("数据集版本不可用", details={"reason": status["reason"]})
+        return {"dataset_id": dataset, "dataset_version_id": item["dataset_version_id"]}
 
     def build_training_task_service(self, *, task_type: str, model_type: str) -> Any:
         """构造训练任务 service。"""
@@ -190,6 +240,7 @@ class WorkflowServiceNodeRuntimeContext:
         task_type: str,
         rebuild: bool = False,
         package_object_key: str | None = None,
+        expected_project_id: str | None = None,
     ) -> WorkflowEvaluationTaskPackage:
         """按任务分类生成或复用评估结果包。"""
 
@@ -197,6 +248,7 @@ class WorkflowServiceNodeRuntimeContext:
 
         return builders.package_evaluation_result(
             self,
+            expected_project_id=expected_project_id,
             task_id=task_id,
             task_type=task_type,
             rebuild=rebuild,

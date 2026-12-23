@@ -41,6 +41,8 @@ namespace Amvar.Vision.ContractTests
                 return 0;
             }
             if (args.Length > 0 && args[0] == "--service-status") return ProbeServiceStatus(args);
+            if (args.Length > 0 && args[0] == "--workflow-status")
+                return ProbeWorkflowStatus(args).GetAwaiter().GetResult();
             if (args.Length > 0 && args[0] == "--workflow-coexistence") return WorkflowCoexistenceProbe.Run(args);
             if (args.Length > 0 && args[0] == "--user-access-smoke") return UserAccessSdkProbe.Run(args);
             var probeResult = WorkflowTriggerContractProbe.TryRun(args);
@@ -60,6 +62,54 @@ namespace Amvar.Vision.ContractTests
                 Console.Error.WriteLine(error);
                 return 1;
             }
+        }
+
+        private static async Task<int> ProbeWorkflowStatus(string[] args)
+        {
+            // 仅供回环验收。临时令牌走标准输入，不进入命令行或测试输出。
+            var token = Console.ReadLine() ?? throw new InvalidDataException("Missing test credential.");
+            var runtimeId = args[2];
+            using var client = new AMVisionClient(new AMVisionClientOptions {
+                BaseApiUrl = args[1], AccessToken = token, Timeout = TimeSpan.FromSeconds(10)
+            });
+            var scope = client.GetWorkflowRuntimeStatus("project-1", runtimeId);
+            var selected = client.GetWorkflowEntryStatus("project-1", runtimeId, "call");
+            if (args[3] == "stale")
+                return !scope.Ready && !selected.Ready && selected.Reason == "status_stale" ? 0 : 2;
+            Assert(scope.Entries.Count == 4 && selected.Ready && scope.Ready, "runtime and entry ready");
+            Assert((await client.GetWorkflowRuntimeStatusAsync("project-1", runtimeId)).Ready, "async runtime");
+            Assert((await client.GetWorkflowEntryStatusAsync("project-1", runtimeId, "call")).CanAccept, "async entry");
+            if (args[3] != "load") return 0;
+            ServicePointManager.DefaultConnectionLimit = 128;
+            foreach (var mode in new[] { "global", "runtime", "entry" })
+            foreach (var count in new[] { 1, 10, 50 })
+            {
+                var samples = new List<double>();
+                var started = Stopwatch.StartNew();
+                var tasks = Enumerable.Range(0, count).Select(async i =>
+                {
+                    using var reader = new AMVisionClient(new AMVisionClientOptions {
+                        BaseApiUrl = args[1], AccessToken = token, Timeout = TimeSpan.FromSeconds(10)
+                    });
+                    var times = new List<double>();
+                    while (started.Elapsed.TotalSeconds < 3)
+                    {
+                        var watch = Stopwatch.StartNew();
+                        var ok = mode == "global" ? (await reader.GetServiceStatusAsync()).Ready :
+                            mode == "runtime" ? (await reader.GetWorkflowRuntimeStatusAsync("project-1", runtimeId)).Ready :
+                            (await reader.GetWorkflowEntryStatusAsync("project-1", runtimeId, "call")).Ready;
+                        Assert(ok, "polling readiness");
+                        times.Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                    lock (samples) samples.AddRange(times);
+                }).ToArray();
+                await Task.WhenAll(tasks);
+                samples.Sort();
+                Console.WriteLine(JsonConvert.SerializeObject(new { mode, clients = count, requests = samples.Count,
+                    rate = samples.Count / started.Elapsed.TotalSeconds, p50 = samples[samples.Count / 2],
+                    p99 = samples[(int)((samples.Count - 1) * .99)] }));
+            }
+            return 0;
         }
 
         private static int ProbeServiceStatus(string[] args)

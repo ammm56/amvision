@@ -22,7 +22,7 @@ from backend.nodes.core_nodes.input.prompt.text_prompt import _handle_text_promp
 from backend.nodes.core_nodes.input.prompt.text_prompts_merge import (
     _handle_text_prompts_merge,
 )
-from backend.nodes.core_nodes.io.preview.value_preview import _value_preview_handler
+from backend.service.application.workflows.host_operations.io.preview.value_preview import _value_preview_handler
 from backend.nodes.core_nodes.logic.value.payload_to_value import (
     _payload_to_value_handler,
 )

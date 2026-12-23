@@ -16,6 +16,7 @@
     "image.frame",
     "run.resources",
     "device.runtime",
+    "device.provider",
     "device.driver",
     "device.preview"
   ],
@@ -122,8 +123,8 @@
     },
     {
       "file": "backend/capture.py",
-      "sha256": "76afea009d137afbc844423e5a0509c21c06afa71f1e63b61a04fcbef70b5ffc",
-      "size": 10746
+      "sha256": "793f155b9e05585f8bbd6ed594eb8b1d17696742f25ca614c9717951159dde3c",
+      "size": 10794
     },
     {
       "file": "backend/connections.py",
@@ -137,8 +138,8 @@
     },
     {
       "file": "backend/entry.py",
-      "sha256": "ae7a8d834aa9fc0434d927e14e32f7f45130707c0d6ec2551e41eb93ed661216",
-      "size": 9218
+      "sha256": "5dec8d68f106c94eb5f032604f4e78dea4c5a9e27f41bd93736012724db4ae28",
+      "size": 9345
     },
     {
       "file": "backend/features.py",
@@ -164,6 +165,11 @@
       "file": "backend/physical.py",
       "sha256": "f7eb8016c1f20e10228de1c6d99c2f45e92293a48625c7c92dff27a8a0550b19",
       "size": 19569
+    },
+    {
+      "file": "backend/project_device.py",
+      "sha256": "5e6c4e6c8a930f541ffcc8bfaee720caccafc22f519af7d0f533a5bdff24660e",
+      "size": 5481
     },
     {
       "file": "backend/recovery.py",
@@ -197,13 +203,13 @@
     },
     {
       "file": "workflow/catalog.json",
-      "sha256": "94903cdc171fa33be900c5495be9406660197ae10315047afb816ca6a9faf4c6",
-      "size": 55690
+      "sha256": "4ea9e2641747d055aaee8543e83216b7d2c7391f9731776fa97df7c171f15c75",
+      "size": 71915
     },
     {
       "file": "workflow/catalog_builder.py",
-      "sha256": "3bae4ab8fc953dc9a8af639073636af8c7ce1652f9be70f35f05d8b15ef3080e",
-      "size": 5285
+      "sha256": "8cd0ed1f8d0bb90af393b09a31e72509f0887d835a6286b5a22882462fb7e4e7",
+      "size": 6295
     }
   ]
 }

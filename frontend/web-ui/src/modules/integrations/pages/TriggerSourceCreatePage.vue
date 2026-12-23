@@ -69,10 +69,13 @@
             <Button size="sm" :loading="loading || versionLoading" @click="refreshContext()"><RefreshCw :size="14" />{{ t('common.refresh') }}</Button>
           </div>
           <div class="trigger-wizard__grid">
-            <label class="field"><span>{{ common('name') }}</span><SelectField v-if="entryOptions" :model-value="name" :aria-label="common('name')" :options="entryOptions" @update:model-value="chooseEntry(String($event))" />
-            <input v-else v-model.trim="name" :maxlength="maxNameLength" :placeholder="w('namePlaceholder')" required /></label>
+            <label class="field"><span>{{ w('bindingName') }}</span>
+              <input v-model.trim="name" :maxlength="maxNameLength" :placeholder="w('namePlaceholder')" required /></label>
             <label class="field"><span>{{ w('application') }}</span><SelectField :model-value="applicationId" :options="applicationOptions" :disabled="loading || applicationsFailed" :aria-label="w('application')" @update:model-value="requestTargetChange('application', $event)" /></label>
             <label class="field"><span>{{ w('runtime') }}</span><SelectField :model-value="runtimeId" :options="runtimeOptions" :disabled="loading || applicationsFailed || runtimesFailed || !applicationId" :aria-label="w('runtime')" @update:model-value="requestTargetChange('runtime', $event)" /></label>
+            <label v-if="entryOptions" class="field"><span>{{ w('targetEntry') }}</span>
+              <SelectField :model-value="entryId" :aria-label="w('targetEntry')" :options="entryOptions"
+                @update:model-value="chooseEntry(String($event))" /></label>
             <div class="trigger-wizard__instance">
               <span>{{ w('instanceInfo') }}</span>
               <div v-if="versionLoading">{{ w('loadingVersion') }}</div>
@@ -85,7 +88,10 @@
               <div v-else>—</div>
             </div>
           </div>
-          <InlineMessage v-if="entryOptions && !entryOptions.length" tone="warning" message="此版本没有启用外部触发节点，请先在图中添加入口并发布。" />
+          <template v-if="entryOptions && !entryOptions.length">
+            <InlineMessage tone="warning" :message="w('missingEntry')" />
+            <ButtonLink size="sm" :to="appPath">{{ w('viewApplication') }}</ButtonLink>
+          </template>
           <InlineMessage v-if="contextNotice" tone="warning" :message="contextNotice" />
           <div v-if="!loading && !applicationsFailed && !runtimesFailed && applicationId && !runtimes.length">
             <p>{{ w('noRuntime') }}</p>
@@ -118,8 +124,14 @@
 
         <section v-if="(editing ? editTab === 'connection' : step === 1) && protocol" class="trigger-wizard__section" :inert="editing && (Boolean(editPending) || saving || !confirmedStopped)">
           <h2>{{ editing ? e('configuration') : w('protocol') }} · {{ common(protocol) }}</h2>
-          <label v-if="editing" class="field trigger-wizard__edit-name"><span>{{ common('name') }}</span><SelectField v-if="entryOptions" :model-value="name" :aria-label="common('name')" :options="entryOptions" @update:model-value="chooseEntry(String($event))" />
-            <input v-else v-model.trim="name" :maxlength="maxNameLength" required /></label>
+          <div v-if="editing" class="trigger-wizard__grid">
+            <label class="field"><span>{{ w('bindingName') }}</span>
+              <input v-model.trim="name" :maxlength="maxNameLength" required /></label>
+            <label v-if="entryOptions" class="field"><span>{{ w('targetEntry') }}</span>
+              <SelectField :model-value="entryId" :aria-label="w('targetEntry')" :options="entryOptions"
+                @update:model-value="chooseEntry(String($event))" /></label>
+            <InlineMessage v-if="entryOptions && !entryOptions.length" tone="warning" :message="w('missingEntry')" />
+          </div>
           <p v-else class="trigger-wizard__hint">{{ protocolDescription(protocol) }}</p>
           <div v-if="!isDirectory" class="trigger-wizard__grid">
             <label v-if="protocol === 'zeromq-topic'" class="field"><span>{{ w('endpoint') }}</span><input v-model.trim="endpoint" placeholder="tcp://127.0.0.1:5555" required /></label>
@@ -214,6 +226,7 @@
           <h2>{{ w('review') }}</h2>
           <dl class="trigger-wizard__review">
             <div><dt>{{ common('name') }}</dt><dd>{{ pending?.name || name }}</dd></div>
+            <div v-if="pending?.entryId || entryId"><dt>{{ w('targetEntry') }}</dt><dd>{{ pending?.entryId || entryId }}</dd></div>
             <div v-if="appName || pending?.draft?.applicationName"><dt>{{ w('application') }}</dt><dd>{{ appName || pending?.draft?.applicationName }}</dd></div>
             <div v-if="runtime || pending?.draft?.runtimeName"><dt>{{ w('runtime') }}</dt><dd>{{ runtime?.display_name || pending?.draft?.runtimeName }}</dd></div>
             <div v-if="version || pending?.draft?.versionLabel"><dt>{{ common('version') }}</dt><dd>{{ version?.display_version || pending?.draft?.versionLabel }}</dd></div>
@@ -456,25 +469,30 @@ const isDirectory = computed(() => Boolean(protocol.value && isDirectoryProtocol
 const resultMode = computed(() => !isDirectory.value ? 'sync-reply' : protocol.value === 'directory-watch' ? 'event-only' : pollDelivery.value)
 const applicationOptions = computed(() => applications.value.map(item => ({ value: item.application_id, label: item.display_name || item.application_id })))
 const runtimeOptions = computed(() => runtimes.value.map(item => ({ value: item.workflow_runtime_id, label: item.display_name || item.workflow_runtime_id })))
+const entryId = ref('')
 const entryOptions = computed(() => {
-  const routes = version.value?.contract.entry_routes_v1
+  const routes = version.value?.contract.entry_routes_v2
   if (!Array.isArray(routes)) return null
   return routes.flatMap(route => {
-    if (!route || typeof route !== 'object' || !('key' in route)
-      || typeof route.key !== 'string' || !route.key.startsWith('trigger:')) return []
-    const value = route.key.slice('trigger:'.length)
-    return [{ value, label: value }]
+    if (!route || typeof route !== 'object' || Array.isArray(route)
+      || typeof route.entry_id !== 'string' || route.kind !== 'trigger'
+      || (route.protocol && route.protocol !== protocol.value)) return []
+    const value = route.entry_id
+    const label = [route.display_name || value, route.group_name, route.display_name !== value && value]
+      .filter(Boolean).join(' · ')
+    return [{ value, label }]
   })
 })
 function chooseEntry(value: string) {
-  if (name.value === value) return
-  name.value = value
+  if (entryId.value === value) return
+  entryId.value = value
+  imageInput.value = ''
   selectedOutputs.value = []
   rejectedMappings.value = {}
   draftChanged.value = true
 }
-const inputs = computed(() => version.value ? readPublishedBindings(version.value, 'inputs', name.value) : [])
-const outputs = computed(() => version.value ? readPublishedBindings(version.value, 'outputs', name.value) : [])
+const inputs = computed(() => version.value ? readPublishedBindings(version.value, 'inputs', entryId.value) : [])
+const outputs = computed(() => version.value ? readPublishedBindings(version.value, 'outputs', entryId.value) : [])
 const imageInputOptions = computed(() => {
   const kind = protocol.value
   const options = kind ? inputs.value.filter(binding => binding.type === 'image-ref.v1' && supportsWizardInput(kind, binding, capabilities.value))
@@ -489,7 +507,7 @@ const defaultImageInput = computed(() => imageInputOptions.value.find(option => 
   ?? imageInputOptions.value.find(option => option.value === 'request_image_ref')?.value
   ?? imageInputOptions.value[0]?.value ?? '')
 const canSelectInstance = computed(() => !applicationsFailed.value && !capabilitiesFailed.value && !runtimesFailed.value
-  && (!entryOptions.value || entryOptions.value.some(item => item.value === name.value))
+  && (!entryOptions.value || entryOptions.value.some(item => item.value === entryId.value))
   && Boolean(runtime.value && version.value && protocol.value && availableProtocols.value.includes(protocol.value)))
 const chosenOutputs = computed(() => resultMode.value === 'event-only' ? [] : outputs.value.filter(item => selectedOutputs.value.includes(item.id)))
 const reviewProtocol = computed(() => pending.value?.kind || protocol.value)
@@ -584,7 +602,7 @@ function protocolDescription(kind: WizardProtocol): string {
 }
 
 function draftKey(kind: WizardProtocol, binding: PublishedBinding): string {
-  return JSON.stringify([applicationId.value, kind, binding.id, binding.type])
+  return JSON.stringify([applicationId.value, entryId.value, kind, binding.id, binding.type])
 }
 
 function mappingOptions(binding: PublishedBinding) {
@@ -683,6 +701,7 @@ async function loadEdit(): Promise<void> {
     configurationConflict.value = false
     rejectedMappings.value = {}
     name.value = source.display_name
+    entryId.value = source.entry_id || ''
     runtimeId.value = selectedRuntime?.workflow_runtime_id ?? ''
     applicationId.value = selectedRuntime?.application_id ?? ''
     runtimes.value = selectedRuntime ? [selectedRuntime] : []
@@ -814,7 +833,7 @@ async function saveEdit(rescan: boolean): Promise<void> {
     const updated = await updateTriggerConfiguration(source.trigger_source_id, {
       expected_updated_at: source.updated_at, expected_runtime_revision_id: revisionId.value, operation_id: id,
       ...(isRebinding.value ? { workflow_runtime_id: runtimeId.value } : {}),
-      display_name: name.value, transport_config: editTransport(kind, source), input_binding_mapping: mappings,
+      display_name: name.value, entry_id: entryId.value || null, transport_config: editTransport(kind, source), input_binding_mapping: mappings,
       result_mapping: { ...source.result_mapping, result_bindings: chosenOutputs.value.map(item => item.id) },
       default_execution_metadata: {
         ...source.default_execution_metadata,
@@ -1080,8 +1099,9 @@ async function loadVersion(): Promise<void> {
       return
     }
     version.value = detail
-    if (!editing.value && entryOptions.value && !entryOptions.value.some(item => item.value === name.value)) {
-      name.value = entryOptions.value.length === 1 ? entryOptions.value[0].value : ''
+    if (!entryOptions.value) entryId.value = ''
+    else if (!entryOptions.value.some(item => item.value === entryId.value)) {
+      entryId.value = !editing.value && entryOptions.value.length === 1 ? entryOptions.value[0].value : ''
     }
     revisionId.value = target
     if (previousOutputs.length) {
@@ -1219,7 +1239,7 @@ function acceptCreated(source: WorkflowTriggerSource, key: string): void {
 async function save(): Promise<void> {
   const selected = runtime.value
   const kind = protocol.value
-  if (!selected || !kind || !version.value || !revisionId.value || !availableProtocols.value.includes(kind)
+  if (!selected || !kind || !version.value || !revisionId.value || !canSelectInstance.value
     || !sessionStore.hasScopes(['workflows:write'])) return
   const protocolProblem = protocolIssue()
   if (protocolProblem || rows.value.some(row => row.issue)) {
@@ -1229,7 +1249,8 @@ async function save(): Promise<void> {
   }
   const requestId = crypto.randomUUID()
   const attempt: PendingTriggerSave = {
-    id: isDirectoryProtocol(kind) ? `${kind}-${requestId}` : `${kind}-${selected.workflow_runtime_id}`,
+    id: `${kind}-${requestId}`,
+    entryId: entryId.value || null,
     requestId, projectId: project.value, runtimeId: selected.workflow_runtime_id,
     revisionId: revisionId.value, kind, name: name.value, submittedAt: new Date().toISOString(),
     draft: {
@@ -1253,7 +1274,7 @@ async function save(): Promise<void> {
   try {
     const source = await createWorkflowTriggerSource({
       projectId: attempt.projectId, triggerSourceId: attempt.id, displayName: attempt.name, triggerKind: kind,
-      workflowRuntimeId: attempt.runtimeId, expectedRuntimeRevisionId: attempt.revisionId,
+      workflowRuntimeId: attempt.runtimeId, entryId: attempt.entryId, expectedRuntimeRevisionId: attempt.revisionId,
       submitMode: directoryProtocol ? 'async' : 'sync', enabled: false, transportConfig: attempt.draft?.transport,
       inputBindingMapping, resultMapping: { result_bindings: chosenOutputs.value.map(item => item.id) },
       defaultExecutionMetadata: {
@@ -1295,6 +1316,7 @@ async function refreshContextAfterConflict(reason: string): Promise<void> {
 async function restoreCreationDraft(attempt: PendingTriggerSave): Promise<void> {
   draftChanged.value = true
   name.value = attempt.name
+  entryId.value = attempt.entryId || ''
   protocol.value = attempt.kind
   runtimeId.value = attempt.runtimeId
   const draft = attempt.draft
@@ -1380,7 +1402,13 @@ watch([recordMode, pollDelivery, imageInput, () => watchOptions.method, () => wa
 })
 
 watch([inputs, protocol], syncDrafts, { immediate: true, flush: 'sync' })
-watch(protocol, kind => { if (!editing.value && kind === 'zeromq-topic') void suggestEndpoint() })
+watch(protocol, kind => {
+  if (!editing.value && kind === 'zeromq-topic') void suggestEndpoint()
+  const options = entryOptions.value
+  if (!editing.value && options && !options.some(o => o.value === entryId.value)) {
+    chooseEntry(options.length === 1 ? options[0].value : '')
+  }
+})
 watch(resultMode, mode => { if (mode === 'accepted-then-query' && recordMode.value === 'none') recordMode.value = 'minimal' })
 watch([project, () => props.applicationId, () => props.runtimeId, () => props.editId], ([projectId], previous) => {
   ++contextLoad

@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from time import monotonic
+
+from backend.service.application.workflows.readiness import RuntimeScope
 
 from backend.service.application.workflows.startup_dependencies import (
-    deployment_channels,
+    entry_dependencies,
+    trigger_route,
     model_modes,
 )
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
@@ -36,7 +40,7 @@ class ServiceStatusCollector:
     def __init__(self, runtime: BackendServiceRuntime) -> None:
         """绑定当前 HTTP 服务装配的资源。"""
         self.runtime = runtime
-        self._dependencies: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
+        self._dependencies: dict[tuple[str, str], dict] = {}
         # 装配阶段 loader 尚未 refresh，不能提前生成并缓存只有 core nodes 的目录。
         self._model_modes: dict[str, str] = {}
 
@@ -45,20 +49,22 @@ class ServiceStatusCollector:
         modes = model_modes(self.runtime.node_catalog_registry.get_workflow_node_definitions())
         if modes != self._model_modes:
             self._model_modes = modes
+            self.runtime.workflow_runtime_worker_manager.model_modes = modes
             self._dependencies.clear()
 
-    def _model_dependencies(self, workflow) -> tuple[tuple[str, str], ...]:
+    def _model_dependencies(self, workflow) -> dict:
         """按节点声明缓存发布版本的静态部署依赖，不读取草稿或执行节点。"""
         key = (workflow.workflow_runtime_id, workflow.active_revision_id)
         if key not in self._dependencies:
             template = self.runtime.dataset_storage.read_json(
                 workflow.template_snapshot_object_key
             )
-            self._dependencies[key] = tuple(sorted(deployment_channels(template, self._model_modes)))
+            self._dependencies[key] = entry_dependencies(template, self._model_modes)
         return self._dependencies[key]
 
     def __call__(self) -> list[dict[str, object]]:
         """采集完整资源清单；数据库失败由 monitor 撤销整体成功状态。"""
+        started = monotonic()
         runtime = self.runtime
         self._refresh_model_modes()
         uow = SqlAlchemyUnitOfWork(runtime.session_factory.create_session())
@@ -66,14 +72,10 @@ class ServiceStatusCollector:
             deployments = uow.deployment_runtime_states.list_deployment_runtime_states(
                 desired_state="running"
             )
-            workflows = (
-                uow.workflow_runtime.list_workflow_app_runtimes_by_desired_state(
-                    "running"
-                )
-            )
+            directory = uow.workflow_runtime.list_workflow_app_runtimes_by_desired_state(None)
             triggers = uow.workflow_trigger_sources.list_enabled_trigger_sources()
             revisions = uow.workflow_runtime.get_workflow_runtime_revisions(
-                tuple(item.active_revision_id for item in workflows if item.active_revision_id)
+                tuple(item.active_revision_id for item in directory if item.active_revision_id)
             )
             expected_instances = uow.deployments.get_deployment_instance_counts(
                 tuple(item.deployment_instance_id for item in deployments)
@@ -83,7 +85,7 @@ class ServiceStatusCollector:
 
         items = [status_item("service", "database", True, "database_unavailable")]
         active_keys = {
-            (item.workflow_runtime_id, item.active_revision_id) for item in workflows
+            (item.workflow_runtime_id, item.active_revision_id) for item in directory
         }
         self._dependencies = {
             key: value
@@ -121,7 +123,7 @@ class ServiceStatusCollector:
                 for supervisor in (binding.sync_supervisor, binding.async_supervisor):
                     models.extend(supervisor.service_status_snapshot())
         model_index = {(item["id"], item["mode"]): item for item in models}
-        channel_ready = {}
+        channel_ready = {key: daemon_ready and row.get("ready") is True for key, row in model_index.items()}
         for deployment in deployments:
             observed = model_index.get(
                 (deployment.deployment_instance_id, deployment.runtime_mode), {}
@@ -146,40 +148,43 @@ class ServiceStatusCollector:
         observed_workflows = (
             runtime.workflow_runtime_worker_manager.service_status_snapshot()
         )
-        workflow_ready: dict[str, bool] = {}
-        for workflow in workflows:
-            observed = observed_workflows.get(workflow.workflow_runtime_id, {})
+        scopes, entry_readiness = {}, {}
+        for workflow in directory:
+            rid = workflow.workflow_runtime_id
+            observed = observed_workflows.get(rid, {})
             revision = revisions.get(workflow.active_revision_id)
-            dependencies = self._model_dependencies(workflow)
-            models_ready = all(
-                channel_ready.get(key, model_index.get(key, {}).get("ready")) is True for key in dependencies
-            ) and (daemon_ready or not dependencies)
-            ready = (
-                broker_ready
-                and models_ready
-                and observed.get("ready") is True
-                and revision is not None
-                and revision.state == "active"
-                and workflow.active_revision_id == workflow.desired_revision_id
-                and observed.get("revision_id") == workflow.active_revision_id
-                and observed.get("generation")
-                == revision.generation
-                == workflow.revision_generation
-                and observed.get("fingerprint")
-                == revision.expected_snapshot_fingerprint
+            stopped = getattr(workflow, "desired_state", "running") != "running"
+            problem = None
+            if stopped:
+                problem = "runtime_stopped"
+            elif not broker_ready:
+                problem = "local_buffer_unavailable"
+            elif (revision is None or revision.state != "active"
+                  or workflow.active_revision_id != workflow.desired_revision_id
+                  or revision.generation != workflow.revision_generation):
+                problem = "runtime_version_changed"
+            try:
+                routes = self._model_dependencies(workflow)
+            except Exception:
+                # 单个损坏的发布工件不影响其他已就绪实例；不可当成没有依赖。
+                routes, problem = {}, "snapshot_invalid"
+            scope = RuntimeScope(
+                getattr(workflow, "project_id", ""), rid, getattr(revision, "workflow_app_version_id", None),
+                workflow.active_revision_id, workflow.revision_generation,
+                revision.expected_snapshot_fingerprint if revision else None, routes, problem,
             )
-            workflow_ready[workflow.workflow_runtime_id] = ready
-            items.append(
-                status_item(
-                    "runtimes",
-                    workflow.workflow_runtime_id,
-                    ready,
-                    "runtime_not_running"
-                    if models_ready
-                    else "model_dependency_unavailable",
-                )
-            )
+            scopes[rid] = scope
+            if stopped:
+                continue
+            view = scope.inspect(observed, channel_ready)
+            for entry in view["entries"].values():
+                entry_readiness[rid, entry["entry_id"]] = entry["ready"]
+            items.append(status_item(
+                "runtimes", rid, view["ready"], view["reason"] or "runtime_not_running",
+            ))
         for trigger in triggers:
+            identify = getattr(runtime.workflow_runtime_worker_manager, "listener_identity", None)
+            current = identify(trigger.trigger_source_id) if identify else None
             try:
                 health = runtime.trigger_source_supervisor.get_health(
                     trigger.trigger_source_id
@@ -191,7 +196,13 @@ class ServiceStatusCollector:
                 )
             except Exception:  # noqa: BLE001 - 隔离单个适配器的探测失败
                 running = False
-            dependency_ready = workflow_ready.get(trigger.workflow_runtime_id, False)
+            scope = scopes.get(trigger.workflow_runtime_id)
+            route = trigger_route(scope.routes, trigger) if scope else None
+            if scope and route:
+                scope.bindings.setdefault(route["entry_id"], []).append((
+                    trigger.trigger_source_id, getattr(trigger, "trigger_kind", ""), current, running,
+                ))
+            dependency_ready = bool(route and entry_readiness.get((trigger.workflow_runtime_id, route["entry_id"])))
             items.append(
                 status_item(
                     "triggers",
@@ -202,4 +213,13 @@ class ServiceStatusCollector:
                     else "runtime_dependency_unavailable",
                 )
             )
+        index = getattr(runtime.workflow_runtime_worker_manager, "readiness", None)
+        if index:
+            index.publish(started, scopes, channel_ready)
         return items
+
+    def invalidate(self, reason):
+        """全局采集中断时同步撤销作用域快照。"""
+        index = getattr(self.runtime.workflow_runtime_worker_manager, "readiness", None)
+        if index:
+            index.invalidate(reason)

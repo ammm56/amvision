@@ -7,7 +7,15 @@ export interface RuntimePreviewNodeDefinitionWarning {
   reason: 'definition_missing' | 'definition_changed'
 }
 
+export interface RuntimePreviewGroup {
+  group_id: string
+  name: string
+  worker_instance_id: string | null
+  invoke: boolean
+}
+
 export interface RuntimePreviewSnapshot {
+  execution_groups?: RuntimePreviewGroup[]
   package_digests?: Record<string, string>
   workflow_runtime_id: string
   workflow_runtime_revision_id: string

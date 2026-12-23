@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from backend.runtime.lazy_exports import resolve_export as _resolve_export
-from amvar_node_sdk.detection import (
+from amvar_yolo import (
     YoloLetterboxTransform,
     build_yolo_letterbox_transform,
     letterbox_yolo_image,

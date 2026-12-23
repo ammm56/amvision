@@ -210,6 +210,39 @@ def test_integrity_and_stale_preview(store):
         _commit(store, change, _update(provider, broken=True))
 
 
+def test_development_rebuild_preserves_original_and_locks(store):
+    """开发同版更新执行真实注册，保留原件，且不能预存覆盖或绕过使用锁。"""
+    provider, _ = build(store.root)
+    _commit(store, _change(enabled=True), provider.read_bytes())
+    before = store.read().packages[PACK]
+    with ZipFile(provider) as archive:
+        manifest = json.loads(archive.read("backend/manifest.json"))
+        files = {item["file"]: archive.read("backend/" + item["file"]) for item in manifest.pop("files")}
+    files["runtime.py"] += b"\n# dev\n"
+    rebuilt = build_backend(
+        store.root / "rebuilt.zip", publisher=before.publisher_id,
+        release=next(iter(before.releases)), manifest=manifest, files=files,
+    ).read_bytes()
+    change = _change("upgrade")
+    with pytest.raises(ResourceConflictError, match="同一版本"):
+        _commit(store, change, rebuilt)
+    dev = NodePackInstallation(store.root, development=True)
+    with pytest.raises(ResourceConflictError, match="同一版本"):
+        _commit(dev, _change(), rebuilt)
+    with pack_usage(store.root, [PACK]):
+        with pytest.raises(ResourceConflictError):
+            _commit(dev, change, rebuilt)
+    assert store.read().packages[PACK] == before
+    assert _commit(dev, change, rebuilt)["registration"] == "verified"
+    current = store.read().packages[PACK]
+    assert current.backend.version == before.backend.version
+    assert current.runtime.digest != before.runtime.digest
+    assert current.activation > before.activation
+    assert {v.archive_sha256 for v in current.releases.values()} == {
+        current.runtime.archive_sha256, before.runtime.archive_sha256,
+    }
+
+
 def test_lifecycle_and_assets(store, monkeypatch):
     """独立 UI 不影响生产使用锁，预览锁、错配和篡改阻止准入。"""
     provider, _ = build(store.root)

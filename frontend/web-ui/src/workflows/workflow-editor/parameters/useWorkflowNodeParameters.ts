@@ -1,7 +1,9 @@
 import { reactive, type Ref } from 'vue'
 
-import { translate } from '@/platform/i18n'
+import { i18n, translate, type SupportedLocale } from '@/platform/i18n'
+import { admissionMessages } from '../project/admission-messages'
 import { parseWorkflowNumericDisplayValue, readWorkflowNumericDisplayDivisor } from './numeric-parameter-input'
+import { serviceRole } from '../node-roles'
 import { rowScalar } from './row-scalar'
 import { visibleCloudParameterFields } from './cloud-resource-fields'
 import type { NodeDefinition, NodeParameterUiField, WorkflowGraphNode, WorkflowJsonObject } from '../types'
@@ -32,14 +34,30 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
   function nodeParameterFieldsForNode(node: NodeView | null): NodeParameterUiField[] {
     if (!node?.definition?.parameter_ui_schema) return []
     const fields = visibleCloudParameterFields(node.definition.parameter_ui_schema.fields, node.node.parameters)
+    if (node.definition.metadata?.device_resource_v1) return fields.filter(f => f.parameter_name === 'driver')
+    if (node.definition.metadata?.device_operation_v1) return fields.filter(f => f.parameter_name === 'channel')
+    if (serviceRole(node.node.node_type_id, node.definition)) return fields.filter(f => !['project_id', 'created_by'].includes(f.parameter_name))
     if (!node.node.node_type_id.startsWith('core.event.')) return fields
-    return fields.map(field => {
+    return fields.filter(f => f.parameter_name !== 'allow_when_degraded').map(field => {
+      if (field.parameter_name === 'protocol') return { ...field, enum_options: field.enum_options.map(option => ({
+        ...option, label: translate('triggerSources.workspace.' + String(option.value || 'all')),
+      })) }
+      if (field.parameter_name === 'scope') {
+        const labels = admissionMessages[i18n.global.locale.value as SupportedLocale].scope
+        return { ...field, enum_options: field.enum_options.map(option => ({
+          ...option, label: labels[option.value as keyof typeof labels] ?? option.label,
+        })) }
+      }
       if (field.parameter_name === 'mode') return { ...field, enum_options: field.enum_options.map(option => ({
         ...option, label: option.value === 'fixed-rate' ? '固定周期，错过则跳过' : '执行结束后再等待',
       })) }
-      if (field.parameter_name !== 'target_node_id' || !options.graphNodes) return field
+      const taskSource = field.parameter_name === 'task_node_id'
+      if ((!taskSource && field.parameter_name !== 'target_node_id') || !options.graphNodes) return field
       const candidates = options.graphNodes.value
-        .filter(item => !item.node.node_type_id.startsWith('core.event.'))
+        .filter(({ node, definition }) => taskSource
+          ? node.enabled !== false && (serviceRole(node.node_type_id, definition) === 'task.get'
+            || serviceRole(node.node_type_id, definition).endsWith('.submit'))
+          : !node.node_type_id.startsWith('core.event.'))
         .map(item => ({ value: item.node.node_id, label: options.readNodeTitle(item) + ' · ' + item.node.node_id }))
       return { ...field, enum_options: candidates }
     })
@@ -303,7 +321,7 @@ export function useWorkflowNodeParameters<NodeView extends WorkflowNodeParameter
     }
     node.node.parameters = nextParameters
     options.setErrorMessage(null)
-    options.setStatusMessage(translate('workflowEditor.feedback.imageParametersUpdated'))
+    options.setStatusMessage(translate(includeGroupedFields ? 'workflowEditor.feedback.nodeParametersUpdated' : 'workflowEditor.feedback.imageParametersUpdated'))
   }
 
   return {

@@ -32,8 +32,8 @@ def _resource_close_failure_worker(*args, **kwargs):
     def fail_close(_):
         raise BufferError("controlled borrowed resource")
 
-    def execute(self, *, request, model_session_scope_id):
-        result = original(self, request=request, model_session_scope_id=model_session_scope_id)
+    def execute(self, *, request, **execution):
+        result = original(self, request=request, **execution)
         scope = get_or_create_workflow_resource_scope(request.execution_metadata)
         scope.register("fault-resource", object(), fail_close, before_external_cleanup=True)
         return result

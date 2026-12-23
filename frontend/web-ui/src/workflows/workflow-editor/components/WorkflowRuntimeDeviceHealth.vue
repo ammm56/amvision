@@ -1,4 +1,19 @@
 <template>
+  <section v-if="projectDevices.length" class="devices" :aria-label="t('devices')">
+    <header>
+      <strong>{{ t('devices') }} · {{ projectDevices.length }}</strong>
+      <small v-if="!live">{{ t('stale') }}</small>
+    </header>
+    <details v-for="item in projectDevices" :key="item.id">
+      <summary>
+        <span>{{ item.device }} / {{ item.channel }} · {{ t(item.action) }}</span>
+        <b :class="!live ? '' : item.ready ? 'ready' : 'warn'">{{ t(!live ? 'stale' : item.state) }}</b>
+      </summary>
+      <small>{{ item.id }} · {{ item.provider }}</small>
+      <p v-if="item.sample">{{ t('sequence') }} {{ item.sample }}</p>
+      <small v-if="item.identity">{{ item.identity }}</small>
+    </details>
+  </section>
   <section v-if="devices.length" class="devices" aria-label="设备状态">
     <header>
       <strong>设备状态 · {{ devices.length }}</strong>
@@ -52,9 +67,11 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import { maintenanceByProvider } from '../parameters/trusted-device-actions'
+import { deviceMessages } from '../project/messages'
 import type { WorkflowAppRuntime } from '../types'
 import WorkflowRuntimeDeviceActions from './WorkflowRuntimeDeviceActions.vue'
 
@@ -109,17 +126,37 @@ watch(
   },
   { immediate: true },
 )
-const current = computed(() =>
+const { t } = useI18n({ useScope: 'local', messages: deviceMessages })
+const live = computed(() =>
   fresh.value && props.runtime.observed_state === 'running' && props.runtime.desired_state === 'running'
-  && record(resources.value) && !resources.value.expired_operation,
+  && !(record(resources.value) && resources.value.expired_operation),
 )
+const current = computed(() => live.value && record(resources.value))
+const projectDevices = computed(() => {
+  const rows = props.runtime.health_summary.project_devices
+  if (!record(rows)) return []
+  return Object.entries(rows).flatMap(([id, item]) => {
+    if (!record(item)) return []
+    const action = text(item.action)
+    if (!['read', 'write', 'latest', 'capture'].includes(action)) return []
+    const [sequence, timestamp] = Array.isArray(item.sample) ? item.sample : []
+    const date = new Date(timestamp * 1000)
+    return [{
+      id, action, device: text(item.device_id) || text(item.resource_id), channel: text(item.channel),
+      provider: [text(item.driver), text(item.pack_version)].filter(Boolean).join(' · '),
+      identity: text(item.connection_id), ready: item.available === true && !item.busy,
+      state: item.available !== true ? 'offline' : item.busy ? 'busy' : 'online',
+      sample: Number.isFinite(date.getTime()) ? count(sequence) + ' · ' + time(date.toISOString()) : '',
+    }]
+  })
+})
 // 生效目录统一按当前账号、项目和启用代次撤销。此处不解析草稿或旧节点包源码。
 // 操作回执先于下一次心跳时，旧令牌既不可再次使用，也不能继续显示为可借用。
 const completed = reactive(new Map<string, string>())
 const devices = computed(() => {
   if (!record(resources.value) || !Array.isArray(resources.value.devices)) return []
   const { workflow_runtime_id, active_revision_id, revision_generation, worker_instance_id } = props.runtime
-  return resources.value.devices.slice(0, 32).flatMap((item: unknown) => {
+  return resources.value.devices.flatMap((item: unknown) => {
     if (!record(item) || item.format_id !== 'amvar.runtime-device-status.v1') return []
     const serial = text(item.serial_number)
     const provider = text(item.provider)
@@ -193,6 +230,9 @@ header {
   align-items: center;
 }
 
+details { border-top: 1px solid var(--am-border); padding-top: 6px; }
+summary { cursor: pointer; }
+summary b { float: right; margin-left: 6px; }
 article {
   border: 1px solid var(--am-border);
   border-radius: 8px;

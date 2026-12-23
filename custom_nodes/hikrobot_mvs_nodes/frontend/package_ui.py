@@ -24,6 +24,9 @@ def package(directory: Path, destination: Path, publisher: str) -> Path:
     nodes = json.loads(files[manifest["customNodeCatalogPath"]])["node_definitions"]
     contributions = []
     for node in nodes:
+        # 资源和操作节点已有按驱动描述生成的属性，旧采集面板只适用于直接采集。
+        if node["metadata"].get("device_resource_v1") or node["metadata"].get("device_operation_v1"):
+            continue
         key = node["node_type_id"]
         contributions.append({"kind": "inspector", "nodeType": key, "exportId": "inspector"})
         if node["metadata"].get("requires_preview_review"):

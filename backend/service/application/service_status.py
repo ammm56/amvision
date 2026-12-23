@@ -37,6 +37,7 @@ class ServiceStatusMonitor:
         self.max_age = max_age
         self._stop = Event()
         self._lifecycle_lock = Lock()
+        self._collection_lock = Lock()
         self._thread: Thread | None = None
         self._ever_ready = False
         self._last_error_type: type[Exception] | None = None
@@ -82,10 +83,20 @@ class ServiceStatusMonitor:
         )
 
     def refresh(self) -> None:
-        """执行一轮后台采集；失败撤销旧成功结果，不能冒充空资源就绪。"""
+        """避免主动刷新和后台采集交叠后，旧代次覆盖新结果。查询端永不等待采集锁。"""
+        with self._collection_lock:
+            if not self._stop.is_set():
+                self._collect()
+
+    def _collect(self) -> None:
+        """采集中断或停止时撤销作用域快照。"""
         started = monotonic()
         try:
             resources = self.collector()
+            if self._stop.is_set():
+                if hasattr(self.collector, "invalidate"):
+                    self.collector.invalidate("service_stopping")
+                return
             if self.observe_required and monotonic() - started <= self.max_age:
                 self.observe_required(resources)
             ready = all(item["ready"] is True for item in resources)
@@ -99,6 +110,8 @@ class ServiceStatusMonitor:
             if self._last_error_type is not type(error):
                 LOGGER.exception("服务状态采集失败")
             self._last_error_type = type(error)
+            if hasattr(self.collector, "invalidate"):
+                self.collector.invalidate("status_collection_failed")
             encoded = self._encode([], "unavailable", "status_collection_failed")
         # 使用开始时间，慢探测不能把旧观测发布为新鲜的成功快照。
         self._snapshot = (started, encoded)
@@ -143,6 +156,8 @@ class ServiceStatusMonitor:
         """立即撤销就绪；采集未退出时保留线程和被采集的依赖。"""
         with self._lifecycle_lock:
             self._stop.set()
+            if hasattr(self.collector, "invalidate"):
+                self.collector.invalidate("service_stopping")
             thread = self._thread
         if thread is not None:
             if thread is current_thread():
@@ -150,6 +165,8 @@ class ServiceStatusMonitor:
             thread.join(timeout=max(0.0, self.max_age))
             if thread.is_alive():
                 raise OperationTimeoutError("服务状态采集尚未退出，保留运行资源")
+        if hasattr(self.collector, "invalidate"):
+            self.collector.invalidate("service_stopping")
         with self._lifecycle_lock:
             if self._thread is thread:
                 self._thread = None

@@ -38,6 +38,7 @@ class _Registrations:
         self.model_session_providers: dict[str, WorkflowModelSessionProvider] = {}
         # 启动回调仅能接收显式登记的节点类型。宿主不读取节点参数。
         self.worker_startup: dict[frozenset[str], Callable] = {}
+        self.device_providers = {}
         self.input_inspectors: dict[
             tuple[str, str], Callable[[WorkflowNodeExecutionRequest], dict[str, object]]
         ] = {}
@@ -100,6 +101,16 @@ class WorkflowNodeRuntimeRegistry:
         """没有登记时使用普通节点时限，节点参数含义由包解释。"""
         select = self._entries.preview_selectors.get(node_type_id)
         return select is not None and select(dict(parameters)) is True
+
+    def register_device_provider(self, driver: str, pack_id: str, version: str, provider) -> None:
+        """登记受管包的驱动工厂，业务图不能覆盖相同名称的提供方。"""
+        if driver in self._entries.device_providers:
+            raise ValueError("设备提供方重复")
+        self._entries.device_providers[driver] = (pack_id, version, provider)
+
+    def get_device_provider(self, driver: str):
+        """返回与实际加载包绑定的版本和驱动工厂。"""
+        return self._entries.device_providers[driver]
 
     def register_worker_startup(
         self, node_type_ids: tuple[str, ...], handler: Callable

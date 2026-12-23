@@ -3,6 +3,8 @@
 
 # 受管安装清单按文件字节校验，固定受管源码与目录的换行方式。
 /custom_nodes/*/manifest.json text eol=lf
+/custom_nodes/amvar_*_nodes/**/*.py text eol=lf
+/custom_nodes/amvar_*_nodes/workflow/catalog.json text eol=lf
 /custom_nodes/barcode_nodes/**/*.py text eol=lf
 /custom_nodes/barcode_nodes/workflow/catalog.json text eol=crlf
 /custom_nodes/database_nodes/**/*.py text eol=lf

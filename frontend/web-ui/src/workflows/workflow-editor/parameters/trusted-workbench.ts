@@ -1,4 +1,4 @@
-/** 仅保留旧版源码样例使用的类型。受管制品以 amvar_node_sdk/workbench.d.ts 为准。 */
+/** 仅保留旧版源码样例使用的类型。受管制品以 sdks/node/python/src/amvar_node_sdk/workbench.d.ts 为准。 */
 import type { Component } from 'vue'
 import type { WorkflowGraphTemplate } from '../types'
 import type { DeviceMaintenance } from './trusted-device-actions'

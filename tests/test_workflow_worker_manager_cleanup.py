@@ -304,6 +304,7 @@ def test_sync_invoke_timeout_includes_request_lock_wait() -> None:
                 workflow_app_runtime.loaded_snapshot_fingerprint
             ),
             worker_instance_id=workflow_app_runtime.worker_instance_id,
+            logical_instance_id=workflow_app_runtime.worker_instance_id,
             request_lock=request_lock,
         )
     }
@@ -387,6 +388,7 @@ def test_sync_invoke_releases_request_lock_when_identity_changes_after_wait() ->
             workflow_app_runtime.loaded_snapshot_fingerprint
         ),
         worker_instance_id=workflow_app_runtime.worker_instance_id,
+        logical_instance_id=workflow_app_runtime.worker_instance_id,
         request_lock=request_lock,
     )
     worker_manager = object.__new__(manager_module.WorkflowRuntimeWorkerManager)
@@ -999,6 +1001,7 @@ def _build_epoch_mismatch_worker_manager(
                 workflow_app_runtime.loaded_snapshot_fingerprint
             ),
             worker_instance_id="worker-recovered-same-version",
+            logical_instance_id="worker-recovered-same-version",
         )
     }
     return worker_manager

@@ -124,7 +124,9 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _select(package: Package, change: Change, archive: Archive | None, actor: str) -> None:
+def _select(
+    package: Package, change: Change, archive: Archive | None, actor: str, *, development: bool = False,
+) -> None:
     """只写深拷贝的候选。卸载保留发布记录和归属，撤销该侧的历史选择权。"""
     if archive:
         dist = archive.distribution
@@ -134,12 +136,25 @@ def _select(package: Package, change: Change, archive: Archive | None, actor: st
         package.publisher_id = dist.publisherId
         sha = next(iter(archive.artifacts.values())).archive_sha256
         versions = {part: getattr(dist, part).version for part in archive.artifacts}
+        # 只允许开发时直接切换当前版本。预存不能暗中修改生效内容或历史版本。
+        rebuild = {
+            part for part in change.parts
+            if development and (change.action == "upgrade" or change.enabled)
+            and package.select(part).version == versions[part]
+        }
         for part, artifact in archive.artifacts.items():
+            if part in rebuild:
+                continue
             for previous in package.releases.values():
                 if (part in previous.versions and Version(previous.versions[part]) == Version(versions[part])
                         and artifact.digest != previous.digests[part]):
                     raise ResourceConflictError("同一版本不可替换内容", details={"reason": "immutable_version"})
-        release = package.releases.setdefault(dist.releaseId, Release(
+        release_id = dist.releaseId
+        original = package.releases.get(release_id)
+        if rebuild and original and original.archive_sha256 != sha:
+            # 用内容区分同一发布编号的开发构建，保留旧原件、快照和操作记录。
+            release_id = f"dev-{sha}"
+        release = package.releases.setdefault(release_id, Release(
             archive_sha256=sha, versions=versions, digests={k: a.digest for k, a in archive.artifacts.items()},
             installed_at=_now(), installed_by=actor,
         ))
@@ -152,7 +167,7 @@ def _select(package: Package, change: Change, archive: Archive | None, actor: st
             raise ResourceNotFoundError("目标部分尚未安装")
         if archive:
             version = versions[part]
-            if change.action == "upgrade" and Version(version) <= Version(side.version):
+            if change.action == "upgrade" and part not in rebuild and Version(version) <= Version(side.version):
                 raise InvalidRequestError("升级要求更高版本")
             prepare = change.action == "install" and side.version is not None and not change.enabled
             side.versions[version] = archive.artifacts[part]
@@ -186,6 +201,7 @@ class NodePackInstallation:
     def __init__(
         self, root: Path, *,
         impact: Callable[[Snapshot, Snapshot, set[str], bool], dict] | None = None,
+        development: bool = False,
     ) -> None:
         """root 为 .amvision-node-packs 的父目录。"""
         self.root = Path(root).resolve()
@@ -194,6 +210,7 @@ class NodePackInstallation:
         self.operations = self.store / "operations"
         self.journal = self.operations / "pending.json"
         self.impact = impact
+        self.development = development
 
     def initialize(self) -> Snapshot:
         """空库建零号指针。已有代次缺失指针时禁止重新初始化。"""
@@ -353,7 +370,7 @@ class NodePackInstallation:
         after.generation += 1
         key = change.node_pack_id
         package = after.packages.setdefault(key, Package())
-        _select(package, change, archive, actor)
+        _select(package, change, archive, actor, development=self.development)
         self._verify_selection(change, package)
         folders = {
             p: archive.directories[p] for p in change.parts

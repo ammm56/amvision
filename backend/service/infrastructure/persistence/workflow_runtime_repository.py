@@ -1323,18 +1323,15 @@ class SqlAlchemyWorkflowRuntimeRepository:
 
     def list_workflow_app_runtimes_by_desired_state(
         self,
-        desired_state: str,
+        desired_state: str | None,
     ) -> tuple[WorkflowAppRuntime, ...]:
-        """跨 Project 列出指定期望状态的 WorkflowAppRuntime。"""
+        """跨项目列出指定期望状态的实例，None 表示全部实例。"""
 
-        statement = (
-            select(WorkflowAppRuntimeRecord)
-            .where(WorkflowAppRuntimeRecord.desired_state == desired_state)
-            .order_by(
-                WorkflowAppRuntimeRecord.updated_at.asc(),
-                WorkflowAppRuntimeRecord.workflow_runtime_id.asc(),
-            )
+        statement = select(WorkflowAppRuntimeRecord).order_by(
+            WorkflowAppRuntimeRecord.updated_at.asc(), WorkflowAppRuntimeRecord.workflow_runtime_id.asc(),
         )
+        if desired_state is not None:
+            statement = statement.where(WorkflowAppRuntimeRecord.desired_state == desired_state)
         try:
             records = self.session.execute(statement).scalars().all()
         except SQLAlchemyError as error:

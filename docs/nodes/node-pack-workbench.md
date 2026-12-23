@@ -43,7 +43,7 @@ python -B -m tests.node_pack_workbench_smoke --dependencies --dist .tmp/pack-che
 
 | 节点包 | 界面交付范围 |
 | --- | --- |
-| [海康 MVS](../../custom_nodes/hikrobot_mvs_nodes/README.md) | 复用 [Vue 构建脚本](../../amvar_node_sdk/examples/vue_workbench/build.mjs)，由[打包脚本](../../custom_nodes/hikrobot_mvs_nodes/frontend/package_ui.py)生成联合 ZIP，按后端内容摘要配对检查器、预览复核和维护声明 |
+| [海康 MVS](../../custom_nodes/hikrobot_mvs_nodes/README.md) | 复用 [Vue 构建脚本](../../sdks/node/python/src/amvar_node_sdk/examples/vue_workbench/build.mjs)，由[打包脚本](../../custom_nodes/hikrobot_mvs_nodes/frontend/package_ui.py)生成联合 ZIP，按后端内容摘要配对检查器、预览复核和维护声明 |
 | [三维计量](../../custom_nodes/metrology3d_nodes/README.md#安装与更新) | 使用[包内构建脚本](../../custom_nodes/metrology3d_nodes/frontend/build.mjs)和[打包脚本](../../custom_nodes/metrology3d_nodes/frontend/package_ui.py)交付联合 ZIP 或仅界面 ZIP，按节点和字段注册检查器及参数编辑器 |
 | [二维连接器](../../custom_nodes/connector_nodes/README.md#作者构建与验证) | [独立入口](../../custom_nodes/connector_nodes/frontend/index.ts)为 PIN 布局和测量项注册字段编辑器，支持定位模板、参考图点选、检查项与配方提示。通过[打包脚本](../../custom_nodes/connector_nodes/frontend/package_ui.py)交付联合 ZIP 或纯界面 ZIP。依赖 OpenCV 提供包和工作台 API 1.1 |
 
@@ -74,13 +74,13 @@ python -m amvar_node_sdk.examples.workbench ./packages
 | `station-backend-1.1.0.zip` | 单独切换后端。示例界面同时允许这两个后端的精确摘要 |
 | `station-declarative-1.2.0.zip` | 仅用声明嵌入宿主的部署选择面板，无需加载界面脚本 |
 | `station-backend-1.0.0.zip`、`station-ui-1.0.0.zip` | 卸载后分别安装两侧，也可先导入界面再补后端 |
-| [Vue 示例](../../amvar_node_sdk/examples/vue_workbench/README.md)另行构建的 `station-vue-1.3.0.zip` | 与 1.0.0 后端配对，访问 `/extensions/example.station/vue-gauge`。组件与 Vue 运行时均在该包内 |
+| [Vue 示例](../../sdks/node/python/src/amvar_node_sdk/examples/vue_workbench/README.md)另行构建的 `station-vue-1.3.0.zip` | 与 1.0.0 后端配对，访问 `/extensions/example.station/vue-gauge`。组件与 Vue 运行时均在该包内 |
 
 量规用 20 mm 固定标准值模拟。输入 1.25 mm 后应显示 21.25 mm。在工作流画布选择 `custom.example.station`，点击“应用补偿”只修改草稿，保存仍用工作台按钮。独立页面的输入只用于试算。“选择检测部署”打开当前项目的面板。“打开编辑器”按已保存的工作流应用 ID 定位目标。[自动化验收步骤](node-pack-acceptance.md#工作台无硬件验收)使用临时数据库，不改开发机的节点安装库。
 
 ## 文件和注册
 
-[打包函数](../../amvar_node_sdk/packaging.py)接受一个包的描述和文件字节。`build_backend` 生成后端，`build_ui` 生成界面，`build_distribution` 可组合两者。`backend_digest` 生成精确配对的内容摘要。完整例子见[构建器](../../amvar_node_sdk/examples/workbench.py)、[独立入口](../../amvar_node_sdk/examples/workbench_assets/station.mjs)和[TypeScript 声明](../../amvar_node_sdk/workbench.d.ts)。
+[打包函数](../../sdks/node/python/src/amvar_node_sdk/packaging.py)接受一个包的描述和文件字节。`build_backend` 生成后端，`build_ui` 生成界面，`build_distribution` 可组合两者。`backend_digest` 生成精确配对的内容摘要。完整例子见[构建器](../../sdks/node/python/src/amvar_node_sdk/examples/workbench.py)、[独立入口](../../sdks/node/python/src/amvar_node_sdk/examples/workbench_assets/station.mjs)和[TypeScript 声明](../../sdks/node/python/src/amvar_node_sdk/workbench.d.ts)。
 
 - `ui/extension.json` 使用 `amvision.node-pack-ui.v1`，声明 `id`、`version`、`workbenchApi`、`backend`、`hostCapabilities`、`pages`、`contributions` 和资产。打包函数生成资源表。不在静态文件中写本机 API 地址或令牌。
 - `backend.versionRange` 与摘要同时满足才配对。`match: "content"` 列出 `contentSha256`。普通节点可用 `match: "contract"` 配合 `contractSha256`。受保护的复核、调试控制、设备维护的包需要精确内容匹配。
@@ -143,7 +143,7 @@ export const views = {
 
 ## 扩展接口与宿主职责
 
-[制品契约设计](node-pack-extension-contracts.md)列出的扩展点多于当前 [TypeScript 声明](../../amvar_node_sdk/workbench.d.ts)和[运行时注册表](../../frontend/web-ui/src/platform/extensions/registry.ts)接受的五种 `contributions`。独立页面和维护分别使用 `pages`、`maintenance`。目前不能单独注册 `graphIssue`、`recipeValidation`、`numericItems`、`resultReasons` 或 `tableColumns`。可在编辑器内展示配方提示，在结果视图内解释输出。影响保存或发布的规则仍需后端校验。后续新增注册类型时应同步更新安装校验、宿主加载、作者声明和兼容测试。
+[制品契约设计](node-pack-extension-contracts.md)列出的扩展点多于当前 [TypeScript 声明](../../sdks/node/python/src/amvar_node_sdk/workbench.d.ts)和[运行时注册表](../../frontend/web-ui/src/platform/extensions/registry.ts)接受的五种 `contributions`。独立页面和维护分别使用 `pages`、`maintenance`。目前不能单独注册 `graphIssue`、`recipeValidation`、`numericItems`、`resultReasons` 或 `tableColumns`。可在编辑器内展示配方提示，在结果视图内解释输出。影响保存或发布的规则仍需后端校验。后续新增注册类型时应同步更新安装校验、宿主加载、作者声明和兼容测试。
 
 - **页面复用**限于上表三种导航和五种面板。打开工作流编辑器只定位已有应用。作者接口没有发布或启动生产工作流的方法。外部系统执行应用使用[工作流调用 SDK](../api/workflow-sdks.md)。
 - **结果显示**按[执行记录](../../frontend/web-ui/src/workflows/workflow-editor/preview/extension-output.ts)核对包摘要、节点类型和输出端口。预览优先用 `previewDisplay`，未注册时尝试 `resultView`。运行结果使用 `resultView`。过期输出或执行摘要不匹配时不挂载专用视图。旧记录不会触发加载旧脚本。

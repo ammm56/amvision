@@ -45,7 +45,12 @@ class SqlAlchemyTaskRepository:
         try:
             existing_record = self.session.get(TaskRecordEntity, task_record.task_id)
             if existing_record is None:
+                from backend.service.domain.tasks.workflow_link import submission_event
+
                 self.session.add(self._to_task_record_entity(task_record))
+                link = submission_event(task_record)
+                if link:
+                    self.session.add(self._to_task_event_entity(link))
                 return
 
             existing_record.task_kind = task_record.task_kind
@@ -702,6 +707,17 @@ class SqlAlchemyTaskRepository:
             return None
 
         return self._to_task_event_domain(record)
+
+    def workflow_links(self, runtime_id: str, project_id: str) -> tuple[TaskEvent, ...]:
+        """按事件主键范围查找提交事务中的关联，避免遍历任务详情或依赖执行历史。"""
+        from backend.service.domain.tasks.workflow_link import prefix
+
+        start = prefix(runtime_id)
+        query = select(TaskEventEntity).join(TaskRecordEntity).where(
+            TaskEventEntity.event_id >= start + "0", TaskEventEntity.event_id < start + "g",
+            TaskRecordEntity.project_id == project_id,
+        )
+        return tuple(self._to_task_event_domain(item) for item in self.session.scalars(query))
 
     def list_task_events(
         self,

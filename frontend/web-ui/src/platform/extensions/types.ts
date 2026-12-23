@@ -2,11 +2,11 @@ import type { NodeDefinition } from '@/workflows/workflow-editor/types'
 import type { DeviceMaintenance } from '@/workflows/workflow-editor/parameters/trusted-device-actions'
 import type {
   ContributionKind, HostCapability, PageCapability, PanelCapability,
-} from '../../../../../amvar_node_sdk/workbench'
+} from '../../../../../sdks/node/python/src/amvar_node_sdk/workbench'
 export type {
   CloudSelection, CommitResult, Context, PreviewResult, ContributionKind, ExtensionModule, Host, HostCapability, PageCapability, PanelCapability,
   MeasurementResourceDocument, MeasurementResourceReference, PanelHandle, Snapshot, View, ViewFactory, ViewPatch,
-} from '../../../../../amvar_node_sdk/workbench'
+} from '../../../../../sdks/node/python/src/amvar_node_sdk/workbench'
 
 export interface ExtensionAsset {
   key: 'entry' | 'style'

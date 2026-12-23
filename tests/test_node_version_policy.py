@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -138,9 +139,18 @@ def test_repository_nodes_match_the_current_release_versions() -> None:
         manifest.node_pack_id: manifest.version for manifest in loader.get_node_pack_manifests()
     }
     assert custom_definitions
-    assert set(manifest_versions.values()) == {BACKEND_VERSION}
-    assert set(item.version for item in custom_definitions.values()) == {BACKEND_VERSION}
+    # 独立节点包按各自清单发布，核心节点跟随后端版本。
+    assert not loader.load_errors
+    for path in (REPOSITORY_ROOT / "custom_nodes").glob("*/manifest.json"):
+        # 默认停用的硬件包不参与运行目录，仍要核对源文件版本。
+        manifest = json.loads(path.read_bytes())
+        version = manifest_versions[manifest["id"]]
+        Version(version)
+        catalog = json.loads((path.parent / manifest["customNodeCatalogPath"]).read_bytes())
+        for item in catalog["node_definitions"]:
+            assert item["version"] == item["node_pack_version"] == version
     for definition in custom_definitions.values():
+        assert definition.version == definition.node_pack_version
         assert definition.node_pack_version == manifest_versions[definition.node_pack_id]
     for definition in core_definitions.values():
         Version(definition.version)

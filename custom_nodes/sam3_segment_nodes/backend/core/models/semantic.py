@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from amvar_node_sdk.clip import ClipSimpleTokenizer
+from ...clip import ClipSimpleTokenizer
 from amvar_node_sdk.model_tools import (
     enable_pytorch_cuda_inference_fast_path,
     pretrained_root,

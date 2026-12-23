@@ -2080,6 +2080,7 @@ class _PublishedInferenceRequest:
     top_k: int | None = None
     mask_threshold: float | None = None
     keypoint_confidence_threshold: float | None = None
+    gray_zone_margin: float | None = None
     auto_start_process: bool = False
     runtime_mode: str = "sync"
     save_result_image: bool = False

@@ -113,7 +113,7 @@ def test_complete_example_without_stale_image_or_implicit_disk_outputs(
         ]
         assert result.outputs["image"], "本次结果图必须可显示"
         # 同时验证真实判定字段能够进入显示节点，避免业务结果正确但界面为空。
-        from backend.nodes.core_nodes.io.preview.value_display import _handler as display
+        from backend.service.application.workflows.host_operations.io.preview.value_display import _handler as display
         display_node = next(node for node in graph.nodes if node.node_id == "display")
         fields = display(request(images, parameters=display_node.parameters,
             inputs={"value": result.outputs["result"]}))["body"]["fields"]

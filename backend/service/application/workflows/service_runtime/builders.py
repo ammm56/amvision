@@ -41,7 +41,7 @@ from backend.service.application.deployments.pose_deployment_service import SqlA
 from backend.service.application.deployments.segmentation_deployment_service import (
     SqlAlchemySegmentationDeploymentService,
 )
-from backend.service.application.errors import ServiceConfigurationError
+from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
 from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
     DeploymentRuntimeStateService,
 )
@@ -322,11 +322,14 @@ def package_evaluation_result(
     task_type: str,
     rebuild: bool = False,
     package_object_key: str | None = None,
+    expected_project_id: str | None = None,
 ) -> WorkflowEvaluationTaskPackage:
     """按任务分类生成或复用评估结果包。"""
 
     normalized_task_type = context.normalize_task_type(task_type)
     task_record = context.build_task_service().get_task(task_id).task
+    if expected_project_id is not None and task_record.project_id != expected_project_id:
+        raise InvalidRequestError("评估任务不属于当前工作流项目")
     expected_task_kind = {
         DETECTION_TASK_TYPE: "detection-evaluation",
         CLASSIFICATION_TASK_TYPE: "classification-evaluation",

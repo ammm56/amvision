@@ -19,9 +19,13 @@ from backend.service.domain.models.model_task_types import (
 
 
 def require_str_parameter(request: WorkflowNodeExecutionRequest, name: str) -> str:
-    """读取必填字符串参数。"""
+    """读取必填字符串参数。应用所属项目由运行快照提供。"""
 
     value = request.parameters.get(name)
+    if name == "project_id" and request.execution_metadata.get("project_id"):
+        if name in request.parameters:
+            check_resource_project(request, value)
+        value = request.execution_metadata["project_id"]
     if not isinstance(value, str) or not value.strip():
         raise InvalidRequestError(
             f"参数 {name} 不能为空字符串",
@@ -149,9 +153,17 @@ def overlay_parameters_from_object_input(
     input_object = get_optional_object_input(request, input_name=input_name)
     if not input_object:
         return request
-    merged_parameters = dict(request.parameters)
-    merged_parameters.update(input_object)
-    return replace(request, parameters=merged_parameters)
+    for fields in (request.parameters, input_object):
+        if "project_id" in fields:
+            check_resource_project(request, fields["project_id"])
+    return replace(request, parameters={**request.parameters, **input_object})
+
+
+def check_resource_project(request: WorkflowNodeExecutionRequest, owner: object) -> None:
+    """读取任务、操作部署或提交请求前核对所属项目。"""
+    project = request.execution_metadata.get("project_id")
+    if project and owner != project:
+        raise InvalidRequestError("资源不属于当前工作流项目", details={"node_id": request.node_id})
 
 
 def get_optional_str_tuple_parameter(
@@ -223,13 +235,12 @@ def get_optional_image_object_key(
 def resolve_created_by(request: WorkflowNodeExecutionRequest) -> str | None:
     """解析 service 调用使用的 created_by。"""
 
-    parameter_value = get_optional_str_parameter(request, "created_by")
-    if parameter_value is not None:
-        return parameter_value
     metadata_value = request.execution_metadata.get("created_by")
     if isinstance(metadata_value, str) and metadata_value.strip():
         return metadata_value.strip()
-    return None
+    if getattr(request.runtime_context, "service_authorizer", None) is not None:
+        return None
+    return get_optional_str_parameter(request, "created_by")
 
 
 def resolve_display_name(request: WorkflowNodeExecutionRequest) -> str:

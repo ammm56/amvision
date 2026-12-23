@@ -6,7 +6,7 @@ from typing import Any
 
 import torch
 
-from amvar_node_sdk.text_encoder import get_or_create_mobileclip_blt_text_encoder
+from ..text import get_or_create_mobileclip_blt_text_encoder
 from amvar_node_sdk.values import NodeError
 
 from ..core.nn.models import (

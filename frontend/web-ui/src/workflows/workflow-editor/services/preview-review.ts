@@ -8,7 +8,7 @@ export interface PreviewSubmission {
   application: object
   input_bindings: object
   input_ids: Record<string, string[]>
-  execution_scope: { kind: string; target_node_id?: string; input_port?: string; input_display?: object }
+  execution_scope: { kind: string; entry_id?: string; target_node_id?: string; input_port?: string; input_display?: object }
 }
 
 export interface PreviewReview {

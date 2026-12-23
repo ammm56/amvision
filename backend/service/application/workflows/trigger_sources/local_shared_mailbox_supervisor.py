@@ -51,9 +51,6 @@ from backend.service.application.local_buffers import LocalBufferBrokerClient
 from backend.service.application.workflows.execution_cleanup import (
     register_local_buffer_lease_cleanup,
 )
-from backend.service.application.workflows.runtime.invokes import (
-    WorkflowRuntimeInvokeRequest,
-)
 from backend.service.application.workflows.runtime.policies import (
     should_return_workflow_timing_metadata,
 )
@@ -99,7 +96,7 @@ from backend.service.application.workflows.trigger_sources.output_delivery impor
 )
 from backend.service.application.workflows.trigger_sources.workflow_submitter import (
     WorkflowTriggerSubmitRequest,
-    build_trigger_execution_metadata,
+    build_trigger_invoke_request,
 )
 from backend.service.domain.workflows.workflow_trigger_source_records import (
     WorkflowTriggerSource,
@@ -827,9 +824,9 @@ class WorkflowTriggerMailboxSupervisor:
                 raise OperationTimeoutError("Workflow Trigger request deadline 已到期")
             admission = self.runtime_service.admit_sync_workflow_run(
                 pending.route.trigger_source.workflow_runtime_id,
-                WorkflowRuntimeInvokeRequest(
-                    input_bindings=input_bindings,
-                    execution_metadata=build_trigger_execution_metadata(submit_request),
+                build_trigger_invoke_request(
+                    submit_request,
+                    input_bindings,
                     # Runtime 的秒级公开契约只作为 worker 内部上限；mailbox
                     # cancel_event 继续以同一个纳秒绝对 deadline 负责精确截止。
                     timeout_seconds=max(1, ceil(remaining_ns / 1_000_000_000)),
@@ -1029,9 +1026,9 @@ class WorkflowTriggerMailboxSupervisor:
             runtime_admission_started_at = perf_counter()
             admission = self.runtime_service.admit_sync_workflow_run(
                 route.trigger_source.workflow_runtime_id,
-                WorkflowRuntimeInvokeRequest(
-                    input_bindings=input_bindings,
-                    execution_metadata=build_trigger_execution_metadata(submit_request),
+                build_trigger_invoke_request(
+                    submit_request,
+                    input_bindings,
                     timeout_seconds=max(1, ceil(remaining_ns / 1_000_000_000)),
                 ),
                 created_by=route.trigger_source.created_by,

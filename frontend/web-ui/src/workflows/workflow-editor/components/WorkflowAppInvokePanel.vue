@@ -687,9 +687,9 @@ const runtimeStateText = computed(() => {
 })
 
 const invokeBindings = computed(() => {
-  const routes = props.contract?.entry_routes_v1
+  const routes = props.contract?.entry_routes_v2
   if (!Array.isArray(routes)) return undefined
-  const route = routes.find(r => r && typeof r === 'object' && 'key' in r && r.key === 'invoke') as WorkflowJsonObject | undefined
+  const route = routes.find(r => r && typeof r === 'object' && 'kind' in r && r.kind === 'invoke') as WorkflowJsonObject | undefined
   return Array.isArray(route?.inputs) ? new Set(route.inputs) : null
 })
 

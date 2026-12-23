@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from threading import Event, RLock
 from time import monotonic
+from uuid import uuid4
 
 from backend.contracts.workflows import TriggerResultContract
 from backend.service.application.errors import InvalidRequestError, ServiceError
@@ -32,6 +33,19 @@ from backend.service.domain.workflows.workflow_trigger_source_records import (
 )
 
 
+@dataclass(frozen=True)
+class _Listener:
+    """一轮监听持有一个不可替换的代次，旧适配器无法投递给重新启用的入口。"""
+
+    supervisor: TriggerSourceSupervisor
+    listener_id: str
+
+    def handle_trigger_event(self, *, trigger_source, raw_event):
+        return self.supervisor.handle_trigger_event(
+            trigger_source=trigger_source, raw_event=raw_event, listener_id=self.listener_id,
+        )
+
+
 @dataclass
 class _ManagedTriggerSourceState:
     """描述一个已交给 supervisor 管理的 TriggerSource 运行状态。
@@ -51,6 +65,7 @@ class _ManagedTriggerSourceState:
     trigger_source: WorkflowTriggerSource
     adapter_kind: str
     adapter: WorkflowTriggerProtocolAdapter
+    listener_id: str | None = None
     request_count: SafeCounterState = field(default_factory=SafeCounterState)
     success_count: SafeCounterState = field(default_factory=SafeCounterState)
     error_count: SafeCounterState = field(default_factory=SafeCounterState)
@@ -111,17 +126,27 @@ class TriggerSourceSupervisor(WorkflowTriggerEventHandler):
                     "TriggerSource 已由 supervisor 管理",
                     details={"trigger_source_id": trigger_source.trigger_source_id},
                 )
-            self._states[trigger_source.trigger_source_id] = _ManagedTriggerSourceState(
+            listener_id = uuid4().hex
+            state = _ManagedTriggerSourceState(
                 trigger_source=trigger_source,
                 adapter_kind=adapter.adapter_kind,
                 adapter=adapter,
+                listener_id=listener_id,
             )
+            self._states[trigger_source.trigger_source_id] = state
         try:
-            adapter.start(trigger_source=trigger_source, event_handler=self)
+            adapter.start(trigger_source=trigger_source, event_handler=_Listener(self, listener_id))
         except Exception:
             with self._lock:
-                self._states.pop(trigger_source.trigger_source_id, None)
+                if self._states.get(trigger_source.trigger_source_id) is state:
+                    self._states.pop(trigger_source.trigger_source_id, None)
             raise
+
+    def listener_identity(self, source_id: str) -> str | None:
+        """只读当前监听代次。停用前立即撤销，重新启用不能继承旧就绪。"""
+        with self._lock:
+            state = self._states.get(source_id)
+            return state.listener_id if state else None
 
     def stop_trigger_source(self, trigger_source_id: str) -> None:
         """停止一条 TriggerSource 对应的 adapter 监听。
@@ -135,6 +160,8 @@ class TriggerSourceSupervisor(WorkflowTriggerEventHandler):
         )
         with self._lock:
             state = self._states.get(normalized_trigger_source_id)
+            if state is not None:
+                state.listener_id = None
         if state is None:
             return
         state.adapter.stop(trigger_source_id=normalized_trigger_source_id)
@@ -189,6 +216,7 @@ class TriggerSourceSupervisor(WorkflowTriggerEventHandler):
         *,
         trigger_source: WorkflowTriggerSource,
         raw_event: RawTriggerEvent,
+        listener_id: str | None = None,
     ) -> WorkflowTriggerDispatchResult:
         """处理协议 adapter 送入的原始事件。
 
@@ -201,7 +229,10 @@ class TriggerSourceSupervisor(WorkflowTriggerEventHandler):
         """
 
         trigger_event = self.event_normalizer.normalize(trigger_source, raw_event)
-        state = self._get_or_create_state(trigger_source)
+        with self._lock:
+            if listener_id is not None and self.listener_identity(trigger_source.trigger_source_id) != listener_id:
+                raise InvalidRequestError("触发监听已经停止或更换，拒绝迟到的事件")
+            state = self._get_or_create_state(trigger_source)
         increment_safe_counter(state.request_count)
         with self._lock:
             state.last_triggered_at = trigger_event.occurred_at

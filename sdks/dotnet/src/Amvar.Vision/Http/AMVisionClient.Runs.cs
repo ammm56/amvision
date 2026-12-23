@@ -9,6 +9,22 @@ namespace Amvar.Vision
 
     public sealed partial class AMVisionClient
     {
+        /// <summary>向图中指定的 SDK 事件入口发送 JSON 值。每个实例和入口使用独立的递增序号。</summary>
+        public AMVisionApiResponse SendWorkflowEvent(string runtimeId, string entryId, long sequence,
+            object? value, CancellationToken cancellationToken = default) =>
+            SendWorkflowEventAsync(runtimeId, entryId, sequence, value, cancellationToken).GetAwaiter().GetResult();
+
+        /// <summary>重发时沿用原序号。已受理的序号返回 409，不重放工作流。</summary>
+        public Task<AMVisionApiResponse> SendWorkflowEventAsync(string runtimeId, string entryId, long sequence,
+            object? value, CancellationToken cancellationToken = default)
+        {
+            if (sequence < 1) throw new ArgumentOutOfRangeException(nameof(sequence));
+            var path = WorkflowApiPrefix + "/app-runtimes/" + EncodePathSegment(RequireId(runtimeId, nameof(runtimeId)))
+                + "/entries/" + EncodePathSegment(RequireId(entryId, nameof(entryId))) + "/events";
+            var content = Newtonsoft.Json.JsonConvert.SerializeObject(new { sequence, value });
+            return SendAsync(HttpMethod.Post, path, content, cancellationToken);
+        }
+
         /// <summary>
         /// 创建一条异步 WorkflowRun。
         /// </summary>

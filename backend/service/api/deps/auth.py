@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, Request, WebSocket
+from starlette.concurrency import run_in_threadpool
 
 from backend.service.application.auth.local_auth_service import LocalAuthService
 from backend.service.application.auth.permissions import scope_granted
@@ -79,6 +81,38 @@ def resolve_request_principal(request: Request) -> AuthenticatedPrincipal | None
                 auth_source="bearer-token",
             )
     return None
+
+
+async def require_polling_principal(request: Request) -> AuthenticatedPrincipal:
+    """合并同一轮已到达的只读状态查询。开始查库之前移除登记，不缓存鉴权结果。
+
+    后到的请求始终重新查库，退出登录、撤权和令牌过期没有额外生效窗口。
+    仅用于按同一 HTTP Bearer 凭据解析的只读查询，项目和 scope 仍逐次检查。
+    """
+    bearer = request.headers.get("authorization")
+    if not bearer:
+        raise AuthenticationRequiredError()
+    state = request.app.state
+    if not hasattr(state, "pending_status_readers"):
+        state.pending_status_readers = {}
+    pending = state.pending_status_readers
+    key = (asyncio.get_running_loop(), bearer)
+
+    async def read():
+        # 包括启用 eager_task_factory 的事件循环，先确保请求已完成登记。
+        await asyncio.sleep(0)
+        pending.pop(key, None)
+        return await run_in_threadpool(resolve_request_principal, request)
+
+    task = pending.get(key)
+    if task is None or task.done():
+        task = asyncio.create_task(read())
+        pending[key] = task
+    principal = await asyncio.shield(task)
+    if principal is None:
+        raise AuthenticationRequiredError()
+    request.state.principal = principal
+    return principal
 
 
 def resolve_socket_principal(socket: WebSocket) -> AuthenticatedPrincipal | None:

@@ -84,7 +84,7 @@ BACKEND_MODULES: tuple[str, ...] = (
     "backend.nodes.core_nodes.io.directory.directory_poll_window",
     "backend.nodes.core_nodes.io.directory.directory_scan",
     "backend.nodes.core_nodes.vision.regions.detections_to_regions",
-    "backend.nodes.core_nodes.video.windows.frame_window_preview",
+    "backend.service.application.workflows.host_operations.video.windows.frame_window_preview",
     "backend.nodes.core_nodes.io.local.image_load_local",
     "backend.nodes.core_nodes.io.local.image_list_local",
     "backend.nodes.core_nodes.io.local.json_load_local",

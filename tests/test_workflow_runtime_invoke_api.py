@@ -1407,7 +1407,7 @@ def _create_and_start_runtime(
         f"/api/v1/workflows/app-runtimes/{workflow_runtime_id}/start",
         headers=headers,
     )
-    assert start_response.status_code == 200
+    assert start_response.status_code == 200, start_response.text[:1200]
     return workflow_runtime_id
 
 

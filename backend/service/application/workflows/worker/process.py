@@ -144,6 +144,7 @@ def run_workflow_runtime_worker_process(
     request_queue: Queue[Any],
     response_queue: Queue[Any],
     run_cancellation_event: Any,
+    project_pipe: Any = None,
     preview_socket: socket.socket | None = None,
     preview_observed: Any = None,
     local_buffer_broker_event_channel: LocalBufferBrokerEventChannel | None = None,
@@ -407,7 +408,19 @@ def run_workflow_runtime_worker_process(
             snapshot_fingerprint=snapshot_fingerprint,
             worker_instance_id=runtime_instance_id,
         )
+        project_worker = None
+        if project_pipe is not None:
+            from ..project_runtime.worker import ProjectWorker
+
+            project_worker = ProjectWorker(project_pipe, local_buffer_reader)
+            package_scope.callback(project_worker.close)
+        from functools import partial
+
+        from backend.service.application.workflows.service_runtime.access import authorize_service
+
         runtime_context = WorkflowServiceNodeRuntimeContext(
+            service_authorizer=partial(authorize_service, settings, session_factory),
+            project_worker=project_worker,
             worker_identity=worker_identity,
             node_pack_root=Path(managed_root) if managed_root else None,
             session_factory=session_factory,
@@ -452,6 +465,7 @@ def run_workflow_runtime_worker_process(
                         "runtime_generation": runtime_generation,
                         "snapshot_fingerprint": snapshot_fingerprint,
                         "worker_instance_id": runtime_instance_id,
+                        "group_id": group_id,
                     }
                 )
             except Exception:
@@ -475,12 +489,16 @@ def run_workflow_runtime_worker_process(
         )
         model_session_scope_id = f"runtime:{workflow_runtime_id}"
         startup_execution_metadata = {
+            "created_by": runtime_payload.get("runtime_owner"),
+            "project_id": snapshot_project_id,
             WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY: model_session_scope_id,
             "workflow_runtime_id": workflow_runtime_id,
         }
         from dataclasses import replace
 
-        from backend.contracts.workflows.entries import ROUTE_KEY
+        from backend.contracts.workflows.entries import ROUTE_KEY, startup_scope
+
+        group_id = runtime_payload.get("group_id", "default")
 
         startup_request = WorkflowSnapshotExecutionRequest(
             project_id=snapshot_project_id,
@@ -489,21 +507,33 @@ def run_workflow_runtime_worker_process(
             template_snapshot_object_key=template_snapshot_object_key,
             contract_snapshot_object_key=contract_snapshot_object_key,
             execution_metadata=startup_execution_metadata,
+            execution_group_id=group_id,
+            instance_snapshot=dict(runtime_payload.get("instance_snapshot") or {}),
         )
+        if project_worker is not None:
+            project_worker.prepare(startup_scope(snapshot_template, group_id), runtime_registry_loader.get_runtime_registry(),
+                                   snapshot_project_id, worker_identity)
         entries = snapshot_execution_service.prepare_worker_resources(startup_request)
         timers = [
             {"key": entry.key, "interval_ms": entry.interval_ms, "mode": entry.mode}
             for entry in entries if entry.kind == "interval"
+        ] + [
+            {"key": entry.key, "interval_ms": 1000, "mode": "daily",
+             "minute": entry.minute, "offset_minutes": entry.offset_minutes}
+            for entry in entries if entry.kind == "daily"
         ]
 
-        def execute_lifecycle(key: str) -> None:
+        def execute_lifecycle(key: str) -> dict[str, object]:
             """在同一 Worker 资源作用域执行生命周期分支，不在崩溃时补跑。"""
             if any(entry.kind == key for entry in entries):
-                snapshot_execution_service.execute(replace(startup_request, entry_key=key))
+                return snapshot_execution_service.execute(replace(startup_request, entry_key=key)).instance_changes
+            return {}
 
         if managed_root:
             require_selected(Path(managed_root), package_digests)
-        execute_lifecycle("start")
+        startup_changes = {} if runtime_payload.get("recovering_group") else execute_lifecycle("start")
+        enabled_keys = {entry.key for entry in entries} if entries else {"invoke", "trigger"}
+        enabled_keys.difference_update({"start", "stop"})
         worker_started_at = now_isoformat()
         current_observed_state = "running"
         current_last_error: str | None = None
@@ -547,6 +577,7 @@ def run_workflow_runtime_worker_process(
                 "runtime_generation": runtime_generation,
                 "snapshot_fingerprint": snapshot_fingerprint,
                 "worker_instance_id": runtime_instance_id,
+                "group_id": group_id,
             }
             if request_ipc_ms is not None:
                 response["timings"]["worker_request_ipc_ms"] = request_ipc_ms
@@ -588,7 +619,7 @@ def run_workflow_runtime_worker_process(
             daemon=True,
         )
         heartbeat_thread.start()
-        response_queue.put(build_state_message(message_type="runtime-state"))
+        response_queue.put({**build_state_message(message_type="runtime-state"), "instance_changes": startup_changes})
         startup_completed = True
         while not supervisor_lost_event.is_set():
             try:
@@ -613,6 +644,7 @@ def run_workflow_runtime_worker_process(
                 continue
             if message_type == "stop-runtime":
                 # 所有退出动作完成后才应答，不能在 finally 前向父进程报告已停止。
+                startup_request = replace(startup_request, instance_snapshot=dict(command.get("instance_snapshot") or {}))
                 stop_request_id = require_payload_str(command, "message_id")
                 break
             if message_type == "device-action":
@@ -688,7 +720,16 @@ def run_workflow_runtime_worker_process(
             public_response_only = command.get("public_response_only") is True
             input_bindings = require_payload_dict(command, "input_bindings")
             execution_metadata = require_payload_dict(command, "execution_metadata")
-            execution_metadata.setdefault("workflow_run_id", workflow_run_id)
+            execution_metadata["project_id"] = snapshot_project_id
+            execution_metadata.pop("_task_origin", None)
+            if command.get("task_routes"):
+                from backend.service.domain.tasks.workflow_link import TaskOrigin
+
+                execution_metadata["_task_origin"] = TaskOrigin(
+                    workflow_runtime_id, snapshot_project_id, workflow_app_version_id, workflow_run_id,
+                    group_id, command["task_routes"],
+                )
+            execution_metadata["workflow_run_id"] = workflow_run_id
             execution_metadata[WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY] = (
                 model_session_scope_id
             )
@@ -703,8 +744,11 @@ def run_workflow_runtime_worker_process(
             execution_metadata[PREVIEW_CAPTURE_KEY] = preview_capture or RUNTIME_PREVIEW_IDLE
             preview_state = "failed"
             preview_error: dict[str, object] | None = None
+            entry_key = execution_metadata.pop(ROUTE_KEY, "invoke")
             try:
                 require_healthy_resources()
+                if entry_key not in enabled_keys:
+                    raise InvalidRequestError("当前执行组无权执行该入口")
                 worker_execute_started_at = perf_counter()
                 execution_result = snapshot_execution_service.execute(
                     WorkflowSnapshotExecutionRequest(
@@ -714,7 +758,10 @@ def run_workflow_runtime_worker_process(
                         template_snapshot_object_key=template_snapshot_object_key,
                         contract_snapshot_object_key=contract_snapshot_object_key,
                         input_bindings=input_bindings,
-                        entry_key=execution_metadata.pop(ROUTE_KEY, "invoke"),
+                        entry_key=entry_key,
+                        execution_group_id=group_id,
+                        instance_snapshot=dict(command.get("instance_snapshot") or {}),
+                        project_snapshot=dict(command.get("project_snapshot") or {}),
                         execution_metadata=execution_metadata,
                     )
                 )
@@ -734,6 +781,9 @@ def run_workflow_runtime_worker_process(
                             "workflow_run_id": workflow_run_id,
                             "state": "succeeded",
                             "outputs": dict(execution_result.outputs),
+                            "instance_changes": execution_result.instance_changes,
+                            "project_changes": execution_result.project_changes,
+                            "task_receipts": execution_result.task_receipts,
                             "template_outputs": {} if public_response_only else dict(execution_result.template_outputs),
                             "node_records": [
                                 dict(item)
@@ -895,6 +945,8 @@ def run_workflow_runtime_worker_process(
                             "application_id": application_id,
                             "workflow_run_id": workflow_run_id,
                             "sequence": preview_sequence,
+                            "group_id": group_id,
+                            "entry_key": entry_key,
                             "state": preview_state,
                             "error": preview_error,
                             "finished_at": now_isoformat(),
@@ -906,6 +958,7 @@ def run_workflow_runtime_worker_process(
     except Exception as error:
         if not startup_completed:
             startup_failure = build_startup_failure(error, runtime_payload)
+            startup_failure["group_id"] = runtime_payload.get("group_id", "default")
         raise
     finally:
         # 先停心跳，父进程失联看门狗仍覆盖整个释放窗口。

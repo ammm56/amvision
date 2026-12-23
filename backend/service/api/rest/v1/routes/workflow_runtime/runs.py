@@ -7,7 +7,7 @@ from datetime import UTC, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
 from pydantic_core import to_json
 from starlette.concurrency import run_in_threadpool
 
@@ -57,6 +57,57 @@ from backend.service.application.workflows.runtime.invokes import (
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowRun
 
 workflow_runtime_runs_router = APIRouter()
+
+
+@workflow_runtime_runs_router.get("/app-runtimes/{workflow_runtime_id}/continuations")
+def list_continuations(
+    workflow_runtime_id: str, request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:read", "tasks:read"))],
+) -> dict:
+    """查看需要等待、确认或核对的批次。"""
+    service = _build_workflow_runtime_service(request)
+    service.get_visible_workflow_app_runtime(workflow_runtime_id, visible_project_ids=principal.project_ids)
+    return {"steps": service.worker_manager.continuations.list_steps(workflow_runtime_id)}
+
+
+@workflow_runtime_runs_router.post("/app-runtimes/{workflow_runtime_id}/continuations/{step_id}/confirm")
+def confirm_continuation(
+    workflow_runtime_id: str, step_id: str, request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:write", "tasks:read"))],
+) -> dict:
+    """人工确认只执行原任务后续分支，不重新提交原任务。"""
+    service = _build_workflow_runtime_service(request)
+    service.get_visible_workflow_app_runtime(workflow_runtime_id, visible_project_ids=principal.project_ids)
+    return service.worker_manager.continuations.advance(workflow_runtime_id, step_id, actor=principal.principal_id)
+
+
+class SdkEventBody(BaseModel):
+    """每个图入口独立递增的正整数序号，事件值为 JSON。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    sequence: int = Field(ge=1, le=9223372036854775807)
+    value: JsonValue
+
+
+@workflow_runtime_runs_router.post("/app-runtimes/{workflow_runtime_id}/entries/{entry_id}/events")
+def send_sdk_event(
+    workflow_runtime_id: str,
+    entry_id: str,
+    body: SdkEventBody,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_workflow_invoke)],
+    preconditions: Annotated[dict, Depends(runtime_preconditions)],
+) -> object:
+    """仅允许向发布图中的 SDK 事件入口发送自定义值。"""
+    from backend.service.application.workflows.sdk_events import dispatch_event
+
+    service = _build_workflow_runtime_service(request)
+    service.get_visible_workflow_app_runtime(workflow_runtime_id, visible_project_ids=principal.project_ids)
+    if len(to_json(body.value)) > 65536:
+        raise InvalidRequestError("SDK 事件内容超过 64 KiB")
+    result = dispatch_event(service, workflow_runtime_id, entry_id, body.sequence, body.value,
+                            principal.principal_id, preconditions)
+    return _build_sync_invoke_response(result, response_mode="run")
 
 
 def _resolve_input_bindings(body: WorkflowRuntimeInvokeRequestBody) -> dict[str, object]:

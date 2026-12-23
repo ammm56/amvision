@@ -8,7 +8,34 @@ import {
   writeWorkflowAppModeConfig,
 } from './workflow-app-mode'
 
+import { isLegacyOperation } from '../node-roles'
+
 describe('workflow app mode metadata', () => {
+  it('第三方节点通过显示声明选择输出，不要求官方类型标识', () => {
+    const id = 'custom.example.reading'
+    const node: WorkflowGraphNode = {
+      node_id: 'screen', node_type_id: id, enabled: true, parameters: { title: '温度' }, metadata: {}, ui_state: {},
+    }
+    const definition: NodeDefinition = {
+      format_id: 'amvision.node-definition.v1', category: 'example.measure', description: '',
+      implementation_kind: 'custom-node', runtime_kind: 'python-callable', runtime_requirements: {},
+      input_ports: [], parameter_schema: {}, parameter_ui_schema: null,
+      node_type_id: id, display_name: '读数', capability_tags: ['ui.preview'],
+      metadata: { display_v1: { renderer: 'value-preview', output: 'reading' } },
+      output_ports: ['raw', 'reading'].map(name => ({
+        name, display_name: name, payload_type_id: 'response-body.v1', description: '',
+        required: true, multiple: false, metadata: {},
+      })),
+    }
+    const items = buildWorkflowAppModeDisplayCandidates([node], new Map([[id, definition]]))
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ title: '温度', output_port: 'reading', renderer: 'value-preview' })
+    expect(isLegacyOperation(id)).toBe(false)
+    expect(isLegacyOperation('custom.amvar.system.task.result')).toBe(false)
+    expect(isLegacyOperation('core.service.task.result')).toBe(true)
+    expect(isLegacyOperation('core.io.image-preview')).toBe(true)
+  })
+
   it('使用配置标题区分同类节点，并完整派生一对多和已禁用图片关联', () => {
     const nodes: WorkflowGraphNode[] = [
       { node_id: 'values', node_type_id: 'core.io.value-display', parameters: { title: '治具检测' }, ui_state: {}, metadata: {}, enabled: true },

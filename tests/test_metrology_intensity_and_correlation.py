@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from amvar_node_sdk.metrology.sampling import prepare_gray
-from amvar_node_sdk.metrology.localization import (
+from amvar_metrology.localization import (
     _masked_correlation,
     _variant,
 )

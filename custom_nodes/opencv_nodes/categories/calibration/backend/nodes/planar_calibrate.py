@@ -12,7 +12,7 @@ from amvar_node_sdk.metrology.contracts import (
 )
 from amvar_node_sdk.values import build_value_payload
 from amvar_node_sdk.values import NodeError
-from amvar_node_sdk.metrology import fit_planar_calibration
+from .....shared.metrology import fit_planar_calibration
 
 NODE_TYPE_ID = "custom.opencv.planar-calibrate"
 

@@ -216,17 +216,18 @@ function computeLocalContractDiff(
   const breakingChanges: WorkflowJsonObject[] = []
 
   function entryLayout(contract: WorkflowJsonObject) {
-    if (!Array.isArray(contract.entry_routes_v1)) return null
-    return contract.entry_routes_v1.map(route => {
+    if (!Array.isArray(contract.entry_routes_v2)) return null
+    return contract.entry_routes_v2.map(route => {
       const item = route as WorkflowJsonObject
-      return [item.key, item.inputs, item.outputs]
+      return [item.entry_id, item.kind, item.inputs, item.outputs, item.group_id, item.required,
+        item.allow_when_degraded, item.protocol, item.devices]
     }).sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   }
   const before = entryLayout(sourceContract)
   const after = entryLayout(targetContract)
   if (!stableEqual(before, after)) {
     breakingChanges.push({ kind: 'changed', direction: 'inputs', binding_id: '工作流入口',
-      field: 'entry_routes_v1', from: before, to: after })
+      field: 'entry_routes_v2', from: before, to: after })
   }
 
   for (const direction of ['inputs', 'outputs'] as const) {

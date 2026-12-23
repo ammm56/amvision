@@ -1,4 +1,4 @@
-"""完整应用包 v1。包内使用局部编号，目标项目重新分配资源身份。"""
+"""完整应用包 v2。包内使用局部编号，目标项目重新分配资源身份。"""
 
 from typing import Any, Literal, Self
 
@@ -40,6 +40,7 @@ class PackageTrigger(PackageModel):
 
     key: str
     runtime: str
+    entry_id: str | None = Field(min_length=1, max_length=256)
     display_name: str
     trigger_kind: str
     submit_mode: Literal["sync", "async"]

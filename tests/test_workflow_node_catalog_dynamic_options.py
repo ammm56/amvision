@@ -9,6 +9,15 @@ from backend.contracts.workflows.workflow_graph import NodeDefinition, NodeParam
 from backend.service.api.rest.v1.routes.workflows import node_catalog_helpers
 
 
+def test_empty_optional_enum_has_a_visible_label() -> None:
+    """可选协议允许留空，不能因此让整个节点目录拒绝加载。"""
+    options = node_catalog_helpers._build_parameter_ui_enum_options(
+        {"enum": ["", "abc"]}, {}, dynamic_options={}
+    )
+    assert [option.value for option in options] == ["", "abc"]
+    assert options[0].label == "未设置"
+
+
 def test_catalog_reuses_dynamic_sources_only_within_one_response(monkeypatch) -> None:
     """同次响应只探测一次，后续请求重新探测且不改写原始定义。"""
     calls: list[object] = []
@@ -127,26 +136,24 @@ def test_dynamic_torch_options_expose_real_cuda_capabilities(monkeypatch) -> Non
     ]
 
 
-def test_dynamic_sam3_options_only_expose_installed_assets(monkeypatch) -> None:
-    """验证 SAM3 模型选项来自已安装资产扫描结果。"""
+def test_dynamic_sam3_options_only_expose_installed_assets(monkeypatch, tmp_path) -> None:
+    """动态选项读取本地预训练清单，忽略只拷贝了清单的缺失模型。"""
+    import json
 
-    fake_module = SimpleNamespace(
-        list_sam3_pretrained_variants=lambda: (
-            SimpleNamespace(
-                model_asset_id="sam3/default",
-                model_name="sam3",
-            ),
-            SimpleNamespace(
-                model_asset_id="sam3/industrial-a",
-                model_name="sam3-industrial",
-            ),
-        )
-    )
-    monkeypatch.setattr(
-        node_catalog_helpers.importlib,
-        "import_module",
-        lambda _module_name: fake_module,
-    )
+    monkeypatch.setattr("amvar_node_sdk.model_tools.pretrained_root", lambda: tmp_path)
+    for index, (asset, name) in enumerate((
+        ("sam3/default", "sam3"),
+        ("sam3/industrial-a", "sam3-industrial"),
+        ("sam3/uninstalled", "uninstalled"),
+    )):
+        folder = tmp_path / "sam3" / "segmentation" / str(index)
+        folder.mkdir(parents=True)
+        if index < 2:
+            (folder / "model.pt").write_bytes(b"test")
+        (folder / "manifest.json").write_text(json.dumps({
+            "model_asset_id": asset, "model_name": name, "checkpoint_path": "model.pt",
+            "architecture_id": "sam3",
+        }), encoding="utf-8")
 
     options = node_catalog_helpers._build_sam3_model_asset_options()
 

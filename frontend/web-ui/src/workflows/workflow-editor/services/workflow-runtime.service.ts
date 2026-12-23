@@ -58,6 +58,7 @@ export function performRuntimeDeviceAction(
 
 export type WorkflowPreviewExecutionScope =
   | { kind: 'application' }
+  | { kind: 'entry-v1'; entryId: string }
   | { kind: 'node'; targetNodeId: string }
   | { kind: 'node-input'; targetNodeId: string; inputPort: string; inputDisplay?: WorkflowPreviewInputDisplay }
 
@@ -224,6 +225,44 @@ export async function restartWorkflowAppRuntime(workflowRuntimeId: string): Prom
 
 export async function getWorkflowAppRuntimeHealth(workflowRuntimeId: string, signal?: AbortSignal): Promise<WorkflowAppRuntime> {
   return apiRequest<WorkflowAppRuntime>(`/workflows/app-runtimes/${encodePathPart(workflowRuntimeId)}/health`, { signal })
+}
+
+export interface EntryAdmission {
+  entry_id: string
+  display_name: string
+  group_id: string
+  group_name: string
+  required: boolean
+  kind: string
+  ready: boolean
+  busy: boolean
+  can_accept: boolean
+  allow_when_degraded: boolean
+  reason?: string | null
+  worker_instance_id?: string | null
+  bindings: Array<{ trigger_source_id: string; trigger_kind: string; ready: boolean }>
+}
+
+export interface RuntimeAdmission {
+  format_id: 'amvar.workflow-status.v1'
+  project_id: string
+  workflow_runtime_id: string
+  workflow_runtime_revision_id: string | null
+  runtime_generation: number
+  ready: boolean
+  checked_at: string | null
+  failed_groups: string[]
+  reason?: string | null
+  entries: EntryAdmission[]
+}
+
+export async function getWorkflowRuntimeStatus(project: string, runtime: string, signal: AbortSignal) {
+  const result = await apiRequest<RuntimeAdmission>(`/workflows/app-runtimes/${encodePathPart(runtime)}/status`, {
+    signal, query: { project_id: project }, acceptStatus: [503], retryTransientRead: false,
+  })
+  if (result.format_id !== 'amvar.workflow-status.v1' || result.project_id !== project
+    || result.workflow_runtime_id !== runtime || !Array.isArray(result.entries)) throw new Error('Invalid runtime status')
+  return result
 }
 
 export async function listWorkflowRuntimeRevisions(workflowRuntimeId: string): Promise<WorkflowRuntimeRevision[]> {

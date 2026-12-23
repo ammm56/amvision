@@ -51,6 +51,32 @@ describe('WorkflowRuntimeDetailsDrawer', () => {
     wrapper.unmount()
   })
 
+  it('完整展示 48 个点位及本地设备，过期后不再显示已连接', async () => {
+    vi.useFakeTimers()
+    const devices = Array.from({ length: 48 }, (_, index) => ({
+      format_id: 'amvar.runtime-device-status.v1', provider: 'sdk', serial_number: String(index), state: 'idle',
+    }))
+    const project_devices = Object.fromEntries(devices.map((_, i) => ['read-' + i, {
+      resource_id: 'line', channel: 'ch-' + i, driver: 'modbus-tcp', action: 'read', available: true,
+      sample: [i + 1, Date.now() / 1000],
+    }]))
+    const active = { ...runtime, heartbeat_at: new Date().toISOString(),
+      health_summary: { worker_resources: { devices }, project_devices } }
+    const wrapper = mount(WorkflowRuntimeDetailsDrawer, {
+      attachTo: document.body, global: { plugins: [i18n], stubs: { StartupPolicyField: true } },
+      props: { open: true, runtime: active, versionLabel: 'v2', triggerSourceCount: 0, initialTab: 'diagnostics' },
+    })
+    await flushPromises()
+    const panel = document.querySelector('[aria-label="项目设备"]')
+    expect(panel?.querySelectorAll('details')).toHaveLength(48)
+    expect(panel?.textContent).toContain('已连接')
+    expect(panel?.textContent).toContain('ch-47')
+    expect(document.querySelectorAll('[aria-label="设备状态"] article')).toHaveLength(48)
+    await vi.advanceTimersByTimeAsync(21000)
+    expect(panel?.textContent).not.toContain('已连接')
+    wrapper.unmount()
+  })
+
   it('只在详情抽屉中显示 Runtime ID、generation 和健康详情', async () => {
     const wrapper = mount(WorkflowRuntimeDetailsDrawer, {
       attachTo: document.body,

@@ -106,7 +106,7 @@ def execute_write_result_signals_node(
                 config=write_config, node_name=f"{node_name}.{mapping.signal_name}"
             )
 
-    with _open_modbus_client(config.connection, node_name=node_name) as client:
+    with _open_modbus_client(config.connection, request=request, node_name=node_name) as client:
         for mapping, resolved_value, write_config in zip(
             config.mappings, resolved_values, write_configs
         ):
@@ -140,6 +140,17 @@ def execute_write_result_signals_node(
                     "error_code": exc.code,
                 }
                 failed_items.append(failed_item)
+                if exc.code == "modbus_write_unconfirmed":
+                    # 本项已经可能生效，不能继续置位完成信号，也不能从头重做。
+                    exc.details.update(
+                        confirmed_signals=[item["signal_name"] for item in written_items],
+                        unknown_signal=mapping.signal_name,
+                        pending_signals=[
+                            item.signal_name
+                            for item in config.mappings[config.mappings.index(mapping) + 1:]
+                        ],
+                    )
+                    raise
                 if not config.continue_on_error:
                     raise
                 continue

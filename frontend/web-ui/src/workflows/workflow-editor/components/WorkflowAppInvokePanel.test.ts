@@ -70,13 +70,13 @@ describe('WorkflowAppInvokePanel', () => {
   it('多入口调用面板仅展示调用分支的输入，纯定时应用禁止手动提交', async () => {
     const { wrapper } = mountInputs()
     try {
-      const contract = { ...wrapper.props('contract'), entry_routes_v1: [
-        { key: 'invoke', inputs: ['notes'] }, { key: 'trigger:source', inputs: ['parameters'] },
+      const contract = { ...wrapper.props('contract'), entry_routes_v2: [
+        { kind: 'invoke', entry_id: 'call', inputs: ['notes'] }, { kind: 'trigger', entry_id: 'source', inputs: ['parameters'] },
       ] }
       await wrapper.setProps({ contract })
       expect(wrapper.find('[aria-label="notes"]').exists()).toBe(true)
       expect(wrapper.find('[aria-label="parameters"]').exists()).toBe(false)
-      await wrapper.setProps({ contract: { ...contract, entry_routes_v1: [{ key: 'interval:timer', inputs: [] }] } })
+      await wrapper.setProps({ contract: { ...contract, entry_routes_v2: [{ kind: 'interval', entry_id: 'timer', inputs: [] }] } })
       expect(wrapper.find('[data-invoke-submit-btn]').exists()).toBe(false)
     } finally { wrapper.unmount() }
   })

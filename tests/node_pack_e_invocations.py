@@ -30,6 +30,8 @@ from backend.service.application.workflows.runtime_registry_loader import (
 )
 
 _NODES = {
+    "amvar.system-nodes": "custom.amvar.system.task.result",
+    "amvar.ui-nodes": "custom.amvar.ui.value-preview",
     "barcode.nodes": "custom.barcode.qr-code-decode",
     "camera.nodes": "custom.camera.usb.enumerate-devices",
     "connector.nodes": "custom.connector.pin-array-locate",
@@ -95,7 +97,29 @@ def _execute(pack_id, prefix, handler, request, root, patch):
     """使用安装模块前缀 prefix 和临时目录 root 配置请求，断言处理器输出。"""
     params = request.parameters
     inputs = request.input_values
-    if pack_id == "hello.world-nodes":
+    if pack_id == "amvar.system-nodes":
+        from backend.service.application.workflows.service_runtime.context import (
+            WorkflowServiceNodeRuntimeContext,
+        )
+
+        task = SimpleNamespace(
+            project_id="test", state="succeeded", current_attempt_no=1,
+            result={"model_build_id": "build"}, task_spec={},
+        )
+        service = SimpleNamespace(get_task=lambda *a, **kw: SimpleNamespace(task=task))
+        patch.setattr(
+            WorkflowServiceNodeRuntimeContext, "build_task_service", lambda self: service
+        )
+        inputs["request"] = {"value": {"task_id": "train", "attempt": 1}}
+        ctx = WorkflowServiceNodeRuntimeContext(None, None)
+        assert handler(replace(request, runtime_context=ctx))["value"]["value"] == task.result
+    elif pack_id == "amvar.ui-nodes":
+        inputs["value"] = {"value": 42}
+        params["title"] = "读数"
+        assert handler(request)["body"] == {
+            "type": "value-preview", "value": 42, "title": "读数",
+        }
+    elif pack_id == "hello.world-nodes":
         inputs["name"] = {"value": "amvar"}
         assert handler(request)["greeting"]["value"] == "Hello, amvar!"
     elif pack_id == "locateanything.nodes":

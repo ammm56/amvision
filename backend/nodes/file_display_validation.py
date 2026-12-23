@@ -2,6 +2,8 @@
 
 from jsonschema import Draft202012Validator
 
+from backend.contracts.workflows.node_roles import operation
+
 from backend.nodes.core_nodes.support.file_summary import validate_reducers
 from backend.nodes.core_nodes.support.rule_counting import (
     count_by_rules,
@@ -13,7 +15,6 @@ NODE_TYPES = frozenset(
     {
         "core.logic.count-by-rules",
         "core.io.file-summary",
-        "core.io.value-display",
         "core.io.jsonl-load-local",
         "core.output.jsonl-append-local",
     }
@@ -22,7 +23,7 @@ NODE_TYPES = frozenset(
 
 def validate_file_display_parameters(template, definitions) -> None:
     """校验本期节点，保持已有节点参数保存行为不变。"""
-    selected = [n for n in template.nodes if n.enabled and n.node_type_id in NODE_TYPES]
+    selected = [n for n in template.nodes if n.enabled and (n.node_type_id in NODE_TYPES or operation(n.node_type_id) == "display.value-display")]
     if not selected:
         return
     index = {d.node_type_id: d for d in definitions}

@@ -68,9 +68,12 @@ class SqlAlchemyDatasetExportDeliveryService:
         rebuild: bool = False,
         package_object_key: str | None = None,
         persist_package_metadata: bool = True,
+        expected_project_id: str | None = None,
     ) -> DatasetExportPackage:
         """打包期间持有 Project 操作权，排除删除和同一导出的重复打包。"""
         export = self._require_dataset_export(dataset_export_id)
+        if expected_project_id is not None and export.project_id != expected_project_id:
+            raise InvalidRequestError("数据集导出不属于当前工作流项目")
         with ProjectMutationAdmissionService(self.session_factory).operation(
             project_id=export.project_id,
             mutation_kind="dataset-export-package",

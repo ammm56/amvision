@@ -37,7 +37,13 @@
           :title="readParameterInputSourceTitle(node, field)"
         >{{ t('workflowEditor.feedback.parameterFromConnection') }}</small>
       </div>
-      <WorkflowNodeExtension :node="node" :field="field">
+      <button v-if="groups && node.node.node_type_id.startsWith('core.event.') && field.parameter_name === 'group_id'"
+        type="button" class="workflow-binding-button" :disabled="isParameterEditorDisabled(node, field)"
+        @click="groups.edit(node.node.node_id)">{{ groups.label(String(node.node.parameters.group_id || 'default')) }}</button>
+      <DeviceNodeEditor compact v-else-if="devices && (node.definition?.metadata?.device_resource_v1 || node.definition?.metadata?.device_operation_v1)"
+        :key="devices.project() + ':' + devices.application() + ':' + node.node.node_id" :node-id="node.node.node_id"
+        :disabled="isParameterEditorDisabled(node, field)" />
+      <WorkflowNodeExtension v-else :node="node" :field="field">
       <component
         :is="builtinEditor(node.definition, field.parameter_name)"
         v-if="builtinEditor(node.definition, field.parameter_name)"
@@ -153,7 +159,9 @@
 </template>
 
 <script setup lang="ts">
-import { inject, provide, ref, watchPostEffect } from 'vue'
+import { defineAsyncComponent, inject, provide, ref, watchPostEffect } from 'vue'
+import { bindingKey } from '../project/devices'
+import { groupEditorKey } from '../project/entries'
 import { widgetMeasurementKey } from '../geometry/extension-widget-layout'
 import { parameterEditorSourcesKey, parameterDraftIssuesKey,parameterNodeContextKey } from '../parameters/editor-context'
 import { ListFilter } from '@lucide/vue'
@@ -178,6 +186,9 @@ import type { PreviewNodeDisplay } from '../preview/useWorkflowPreviewDisplays'
 type SelectValue = string | number | boolean | null
 
 const { t } = useI18n()
+const devices = inject(bindingKey, undefined)
+const groups = inject(groupEditorKey, undefined)
+const DeviceNodeEditor = defineAsyncComponent(() => import('../project/DeviceNodeEditor.vue'))
 const editorSources=inject(parameterEditorSourcesKey,undefined)
 const draftIssues=inject(parameterDraftIssuesKey,undefined)
 
@@ -285,6 +296,29 @@ function readColorMapSchemaTitle(
 </script>
 
 <style>
+.workflow-binding-button {
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 7px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: inherit;
+  border: 1px solid var(--graph-line, var(--am-border));
+  background: var(--graph-panel-soft, var(--am-surface-soft));
+  border-radius: 6px;
+  color: var(--graph-text, var(--am-text));
+  cursor: pointer;
+}
+.workflow-binding-button:hover { border-color: var(--am-brand-primary); }
+.workflow-graph-node-widget:has(> .device-node) {
+  display: block;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.workflow-graph-node-widget:has(> .device-node) > .workflow-graph-node-widget__label {
+  display: none;
+}
 /* 扩展负责表单标签。保留宿主的接线端口及连接来源，失败时恢复字段名称。 */
 .workflow-graph-node-widgets:has(.workflow-extension-field),
 .workflow-graph-node-widget:has(> .workflow-extension-field) {

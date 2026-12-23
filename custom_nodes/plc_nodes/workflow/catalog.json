@@ -330,7 +330,7 @@
       "node_type_id": "custom.plc.modbus.write-result-signals",
       "display_name": "Write Modbus Result Signals",
       "category": "plc.modbus_tcp.write",
-      "description": "将三态判定的显式状态码、放行位与报警映射到 Modbus 点位；无法判定不等于 NG。",
+      "description": "把 result-record/alarm-record 中的 OK/NG、报警位和结果码映射到 Modbus TCP coils 或 holding registers，适合现场结果回写。",
       "implementation_kind": "custom-node",
       "runtime_kind": "python-callable",
       "version": "0.1.10",
@@ -501,17 +501,6 @@
                 "false_value": {
                   "title": "False Value"
                 },
-                "state_values": {
-                  "type": "object",
-                  "title": "Decision State Codes",
-                  "properties": {
-                    "ok": {"type": "integer", "title": "OK Code"},
-                    "ng": {"type": "integer", "title": "NG Code"},
-                    "invalid": {"type": "integer", "title": "INVALID Code"}
-                  },
-                  "required": ["ok", "ng", "invalid"],
-                  "additionalProperties": false
-                },
                 "word_order": {
                   "type": "string",
                   "title": "Word Order",
@@ -568,7 +557,7 @@
       },
       "node_pack_id": "plc.nodes",
       "node_pack_version": "0.1.10",
-      "metadata": {"requires_execution_review": true}
+      "metadata": {}
     },
     {
       "format_id": "amvision.node-definition.v1",
@@ -712,6 +701,408 @@
       "node_pack_id": "plc.nodes",
       "node_pack_version": "0.1.10",
       "metadata": {}
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.device.modbus-tcp",
+      "display_name": "Modbus TCP 连接",
+      "category": "plc.modbus_tcp.connection",
+      "description": "在节点中配置独立设备或选择本项目的共享连接，将设备输出连接到操作节点。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [],
+      "output_ports": [
+        {
+          "name": "device",
+          "display_name": "设备",
+          "payload_type_id": "device-ref.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string",
+            "title": "设备类型",
+            "const": "modbus-tcp",
+            "default": "modbus-tcp"
+          },
+          "device_id": {
+            "type": "string",
+            "title": "共享设备"
+          },
+          "connection": {
+            "type": "object",
+            "title": "连接参数"
+          },
+          "channels": {
+            "type": "array",
+            "title": "通道与测点",
+            "items": {
+              "type": "object"
+            }
+          },
+          "owner_group": {
+            "type": "string",
+            "title": "持有组",
+            "default": "default"
+          }
+        },
+        "required": [
+          "driver"
+        ],
+        "additionalProperties": false
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "pipeline.node",
+        "device.runtime",
+        "device.provider",
+        "integration.plc",
+        "integration.plc.modbus-tcp",
+        "integration.report"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "plc.nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "device_resource_v1": {
+          "driver": "modbus-tcp"
+        },
+        "device_schema_v1": {
+          "title": "Modbus TCP",
+          "connection": {
+            "type": "object",
+            "required": [
+              "host"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "host": {
+                "type": "string",
+                "title": "设备 IP",
+                "format": "device-ip"
+              },
+              "port": {
+                "type": "integer",
+                "title": "端口",
+                "minimum": 1,
+                "maximum": 65535,
+                "default": 502
+              },
+              "timeout_seconds": {
+                "title": "通信超时（秒）",
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 60,
+                "default": 3
+              },
+              "retries": {
+                "type": "integer",
+                "title": "读取重试次数",
+                "minimum": 0,
+                "maximum": 5,
+                "default": 1
+              }
+            }
+          },
+          "channel": {
+            "type": "object",
+            "required": [
+              "address"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "unit_id": {
+                "type": "integer",
+                "title": "站号",
+                "minimum": 1,
+                "maximum": 255,
+                "default": 1
+              },
+              "area": {
+                "type": "string",
+                "title": "地址区",
+                "default": "holding_register",
+                "enum": [
+                  "holding_register",
+                  "input_register",
+                  "coil",
+                  "discrete_input"
+                ],
+                "enum_titles": [
+                  "保持寄存器",
+                  "输入寄存器",
+                  "线圈",
+                  "离散输入"
+                ]
+              },
+              "address": {
+                "type": "integer",
+                "title": "起始地址（从 0 开始）",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              "count": {
+                "type": "integer",
+                "title": "连续点数",
+                "minimum": 1,
+                "maximum": 2000,
+                "default": 1
+              }
+            }
+          },
+          "span": {
+            "start": "address",
+            "length": "count",
+            "end": 65536
+          },
+          "actions": {
+            "read": {
+              "if": {
+                "required": [
+                  "area"
+                ],
+                "properties": {
+                  "area": {
+                    "enum": [
+                      "coil",
+                      "discrete_input"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "count": {
+                    "maximum": 2000
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "count": {
+                    "maximum": 125
+                  }
+                }
+              }
+            },
+            "write": {
+              "properties": {
+                "area": {
+                  "enum": [
+                    "coil",
+                    "holding_register"
+                  ]
+                },
+                "count": {
+                  "maximum": 123
+                }
+              },
+              "if": {
+                "required": [
+                  "area"
+                ],
+                "properties": {
+                  "area": {
+                    "enum": [
+                      "coil"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "count": {
+                    "maximum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.plc.modbus.read-point",
+      "display_name": "读取 PLC 测点",
+      "category": "plc.modbus_tcp.read",
+      "description": "读取设备指定通道。复用时长为零时每次读取，正值不得超过通道有效期。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "device",
+          "display_name": "设备",
+          "payload_type_id": "device-ref.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "after",
+          "display_name": "前置",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "result",
+          "display_name": "结果",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "title": "通道标识",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "wait_ms": {
+            "type": "integer",
+            "title": "设备忙时最多等待（毫秒）",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 0
+          },
+          "sample_ms": {
+            "type": "integer",
+            "title": "复用读数时长（毫秒）",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 0
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "additionalProperties": false
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "pipeline.node",
+        "device.runtime",
+        "device.provider",
+        "integration.plc",
+        "integration.plc.modbus-tcp",
+        "integration.report"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "plc.nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "device_operation_v1": {
+          "driver": "modbus-tcp",
+          "action": "read"
+        },
+        "requires_execution_review": true,
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.plc.modbus.write-point",
+      "display_name": "写入 PLC 测点",
+      "category": "plc.modbus_tcp.write",
+      "description": "按授权写入一个或一组值。回执不确定时停止，禁止自动重发。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "device",
+          "display_name": "设备",
+          "payload_type_id": "device-ref.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "value",
+          "display_name": "写入值",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "result",
+          "display_name": "结果",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "title": "通道标识",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "wait_ms": {
+            "type": "integer",
+            "title": "设备忙时最多等待（毫秒）",
+            "minimum": 0,
+            "maximum": 60000,
+            "default": 0
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "additionalProperties": false
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "pipeline.node",
+        "device.runtime",
+        "device.provider",
+        "integration.plc",
+        "integration.plc.modbus-tcp",
+        "integration.report"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "plc.nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "device_operation_v1": {
+          "driver": "modbus-tcp",
+          "action": "write"
+        },
+        "requires_execution_review": true,
+        "requires_preview_review": true
+      }
     }
   ],
   "metadata": {

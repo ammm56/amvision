@@ -55,6 +55,30 @@ class WorkflowTriggerSubmitRequest:
     created_by: str | None = None
 
 
+def build_trigger_invoke_request(
+    request: WorkflowTriggerSubmitRequest,
+    input_bindings: dict[str, object],
+    *,
+    timeout_seconds: int | None = None,
+) -> WorkflowRuntimeInvokeRequest:
+    """使用服务端触发绑定构造调用，限时通道传入原截止时间的剩余秒数。"""
+
+    source = request.trigger_source
+    plan = _require_current_trigger_response_plan(source)
+    return WorkflowRuntimeInvokeRequest(
+        input_bindings=input_bindings,
+        execution_metadata=build_trigger_execution_metadata(request, plan),
+        expected_app_version_id=plan.workflow_app_version_id,
+        expected_runtime_generation=plan.workflow_runtime_generation,
+        expected_revision_id=plan.workflow_runtime_revision_id,
+        expected_snapshot_fingerprint=plan.expected_snapshot_fingerprint,
+        entry_key="trigger:" + source.entry_id if source.entry_id else "trigger",
+        timeout_seconds=(
+            source.reply_timeout_seconds if timeout_seconds is None else timeout_seconds
+        ),
+    )
+
+
 class WorkflowSubmitter:
     """把标准化触发事件提交到 WorkflowRuntime。"""
 
@@ -98,12 +122,7 @@ class WorkflowSubmitter:
         timings: dict[str, object] = {
             "trigger_map_input_bindings_ms": _elapsed_ms(mapping_started_at),
         }
-        execution_request = WorkflowRuntimeInvokeRequest(
-            input_bindings=input_bindings,
-            execution_metadata=build_trigger_execution_metadata(request),
-            entry_key="trigger:" + request.trigger_source.display_name.strip(),
-            timeout_seconds=request.trigger_source.reply_timeout_seconds,
-        )
+        execution_request = build_trigger_invoke_request(request, input_bindings)
         response_outputs: dict[str, object] | None = None
         try:
             if request.trigger_source.submit_mode == "sync":
@@ -204,6 +223,7 @@ class WorkflowSubmitter:
 
 def build_trigger_execution_metadata(
     request: WorkflowTriggerSubmitRequest,
+    response_plan: TriggerResponsePlan,
 ) -> dict[str, object]:
     """构造传入 WorkflowRuntime 的执行元数据。"""
 
@@ -232,7 +252,6 @@ def build_trigger_execution_metadata(
             "trigger_event_id": request.trigger_event.event_id,
         }
     )
-    response_plan = _require_current_trigger_response_plan(request.trigger_source)
     if response_plan.attachment_delivery_kind == "zeromq-frame":
         reply_seconds = float(response_plan.reply_timeout_seconds or 30)
         metadata[WORKFLOW_OUTPUT_DELIVERY_PLAN_METADATA_KEY] = (

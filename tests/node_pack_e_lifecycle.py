@@ -17,6 +17,8 @@ from tests.node_pack_change_support import apply_change as _apply
 
 # 固定验收范围，缺包时必须失败，新增包需显式补充可执行的业务断言。
 PACKS = {
+    "amvar.system-nodes": "amvar_system_nodes",
+    "amvar.ui-nodes": "amvar_ui_nodes",
     "barcode.nodes": "barcode_nodes",
     "camera.nodes": "camera_nodes",
     "connector.nodes": "connector_nodes",
@@ -171,7 +173,7 @@ def test_existing_pack_ui_pairing(tmp_path, key):
     if key == "hikrobot.mvs.nodes":
         from custom_nodes.hikrobot_mvs_nodes.frontend.package_ui import package
 
-        builder = Path("amvar_node_sdk/examples/vue_workbench/build.mjs")
+        builder = Path("sdks/node/python/src/amvar_node_sdk/examples/vue_workbench/build.mjs")
         subprocess.run(
             [
                 "node",

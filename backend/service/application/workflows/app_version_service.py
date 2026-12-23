@@ -432,6 +432,9 @@ class WorkflowAppVersionService:
             template=snapshot.template,
             node_definitions=self.node_catalog_registry.get_workflow_node_definitions(),
         )
+        from .project_runtime.catalog import validate_bindings
+
+        validate_bindings(self, project_id, application_id, snapshot.template)
         resources = MeasurementResourceService(self.dataset_storage,
             cloud_policy=self.point_cloud_policy.assets() if self.point_cloud_policy is not None else None)
         references = collect_measurement_references(snapshot.template)
@@ -1835,20 +1838,22 @@ def _compare_contracts(
     )
     changes: list[dict[str, object]] = []
     breaking_changes: list[dict[str, object]] = []
-    # 节点重命名不改变接口。入口绑定变化可能使调用落到不同流程，要求重新核对。
-    if "entry_routes_v1" in source_contract or "entry_routes_v1" in target_contract:
+    # 仅改显示名不触发重新绑定。稳定身份、协议、执行策略和设备等待变更必须可见。
+    if "entry_routes_v2" in source_contract or "entry_routes_v2" in target_contract:
         def routes(contract):
-            """对比调用方可见的入口与端口，不比较图内节点 ID 或绘图顺序。"""
+            """对比入口的执行和接单契约，不比较画布布局。"""
             return {
-                r["key"]: [sorted(r["inputs"]), sorted(r["outputs"])]
-                for r in contract.get("entry_routes_v1", [])
+                r["entry_id"]: {k: r.get(k) for k in (
+                    "kind", "inputs", "outputs", "group_id", "required", "allow_when_degraded", "protocol", "devices",
+                )}
+                for r in contract.get("entry_routes_v2", [])
             }
 
         source_routes, target_routes = routes(source_contract), routes(target_contract)
-        if source_routes != target_routes or ("entry_routes_v1" in source_contract) != ("entry_routes_v1" in target_contract):
+        if source_routes != target_routes or ("entry_routes_v2" in source_contract) != ("entry_routes_v2" in target_contract):
             breaking_changes.append({
                 "kind": "changed", "direction": "inputs", "binding_id": "工作流入口",
-                "field": "entry_routes_v1", "from": source_routes, "to": target_routes,
+                "field": "entry_routes_v2", "from": source_routes, "to": target_routes,
             })
     for direction in ("inputs", "outputs"):
         source_items = _contract_item_index(

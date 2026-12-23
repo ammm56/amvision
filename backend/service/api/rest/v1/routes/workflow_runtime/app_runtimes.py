@@ -16,7 +16,8 @@ from backend.contracts.workflows.device_status import (
     RuntimeDeviceAction,
     RuntimeDeviceStatus,
 )
-from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
+from backend.contracts.workflows.readiness import WorkflowEntryStatus, WorkflowRuntimeStatus
+from backend.service.api.deps.auth import AuthenticatedPrincipal, require_polling_principal, require_scopes
 from backend.service.api.rest.v1.pagination import (
     DEFAULT_LIST_LIMIT,
     MAX_LIST_LIMIT,
@@ -37,6 +38,7 @@ from backend.service.api.rest.v1.routes.workflow_runtime_support.services import
     build_workflow_json_service_from_request as _build_workflow_json_service_from_request,
     build_workflow_runtime_service as _build_workflow_runtime_service,
     ensure_project_visible as _ensure_project_visible,
+    require_workflow_runtime_worker_manager,
 )
 from backend.service.application.workflows.runtime.app_runtimes import (
     WorkflowAppRuntimeConfigUpdateRequest,
@@ -46,6 +48,45 @@ from backend.service.application.workflows.runtime.app_runtimes import (
 
 
 workflow_app_runtimes_router = APIRouter()
+_status_reader = require_scopes("workflows:read")
+
+
+def _workflow_status(request, response, principal, project_id, runtime_id, entry_id=None):
+    """只读后台采样和当前执行权。项目可见性与资源归属分别检查。"""
+    _status_reader(principal)
+    _ensure_project_visible(principal=principal, project_id=project_id)
+    manager = require_workflow_runtime_worker_manager(request)
+    item = manager.readiness.query(project_id, runtime_id, entry_id)
+    response.headers["Cache-Control"] = "no-store"
+    if not item["ready"]:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return item
+
+
+@workflow_app_runtimes_router.get(
+    "/app-runtimes/{workflow_runtime_id}/status",
+    response_model=WorkflowRuntimeStatus, responses={503: {"model": WorkflowRuntimeStatus}},
+)
+def get_workflow_runtime_status(
+    workflow_runtime_id: str, request: Request, response: Response,
+    project_id: Annotated[str, Query(min_length=1)],
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_polling_principal)],
+):
+    """核对当前运行版本、执行组和入口，不触发业务或设备探测。"""
+    return _workflow_status(request, response, principal, project_id, workflow_runtime_id)
+
+
+@workflow_app_runtimes_router.get(
+    "/app-runtimes/{workflow_runtime_id}/entries/{entry_id}/status",
+    response_model=WorkflowEntryStatus, responses={503: {"model": WorkflowEntryStatus}},
+)
+def get_workflow_entry_status(
+    workflow_runtime_id: str, entry_id: str, request: Request, response: Response,
+    project_id: Annotated[str, Query(min_length=1)],
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_polling_principal)],
+):
+    """检查指定入口能否接单。查询结果不预留执行权。"""
+    return _workflow_status(request, response, principal, project_id, workflow_runtime_id, entry_id)
 
 
 @workflow_app_runtimes_router.get("/app-runtimes/{workflow_runtime_id}/preview-snapshot")

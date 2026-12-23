@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from backend.nodes.core_nodes.io.preview.value_display import CORE_NODE_SPEC as DISPLAY
+from backend.service.application.workflows.host_operations.io.preview.value_display import CORE_NODE_SPEC as DISPLAY
 from backend.nodes.core_nodes.io.output.storage.jsonl_append_local import (
     CORE_NODE_SPEC as APPEND,
 )

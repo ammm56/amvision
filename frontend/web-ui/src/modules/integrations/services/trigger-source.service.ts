@@ -16,6 +16,7 @@ export interface TriggerResultMapping {
 }
 
 export interface WorkflowTriggerSource {
+  entry_id?: string | null
   format_id: string
   trigger_source_id: string
   project_id: string
@@ -86,6 +87,7 @@ export interface WorkflowTriggerSourceHealth {
 }
 
 export interface WorkflowTriggerSourceCreateInput {
+  entryId?: string | null
   projectId: string
   triggerSourceId: string
   displayName: string
@@ -108,6 +110,7 @@ export interface WorkflowTriggerSourceCreateInput {
 }
 
 export interface TriggerConfigurationUpdate {
+  entry_id?: string | null
   expected_updated_at: string
   expected_runtime_revision_id: string
   workflow_runtime_id?: string
@@ -262,6 +265,7 @@ export async function createWorkflowTriggerSource(input: WorkflowTriggerSourceCr
       trigger_source_id: input.triggerSourceId,
       project_id: input.projectId,
       display_name: input.displayName,
+      entry_id: input.entryId ?? null,
       trigger_kind: input.triggerKind,
       workflow_runtime_id: input.workflowRuntimeId,
       expected_runtime_revision_id: input.expectedRuntimeRevisionId,

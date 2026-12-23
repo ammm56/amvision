@@ -288,7 +288,7 @@ def test_drawing_rejects_unchecked_measurement_records(req):
 
 def test_value_preview_projects_explicit_nested_columns_without_changing_input(req):
     """表格列显式读取嵌套测量字段，缺失路径显示空值，不修改业务数据。"""
-    from backend.nodes.core_nodes.io.preview.value_preview import _value_preview_handler
+    from backend.service.application.workflows.host_operations.io.preview.value_preview import _value_preview_handler
 
     payload = {
         "value": {

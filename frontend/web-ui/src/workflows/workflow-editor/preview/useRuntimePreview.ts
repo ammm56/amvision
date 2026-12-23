@@ -25,6 +25,8 @@ export interface RuntimePreviewFrame {
   workflow_app_version_id: string
   runtime_generation: number
   worker_instance_id: string
+  group_id?: string
+  entry_key?: string
   snapshot_fingerprint: string
   workflow_run_id: string
   sequence: number
@@ -70,6 +72,7 @@ function shouldRetrySnapshot(error: unknown): boolean {
 export function useRuntimePreview() {
   const session = useSessionStore()
   const snapshot = shallowRef<RuntimePreviewSnapshot | null>(null)
+  const groupId = ref('')
   const status = ref('disconnected')
   const error = ref('')
   const loading = ref(false)
@@ -141,6 +144,7 @@ export function useRuntimePreview() {
   function close() {
     disconnectSocket()
     monitoredRuntimeId = ''
+    groupId.value = ''
     reconnectAttempt = 0
     snapshot.value = null
     error.value = ''
@@ -151,8 +155,15 @@ export function useRuntimePreview() {
     if (generation !== requestGeneration || monitoredRuntimeId !== runtimeId) return
     loading.value = true
     try {
-      const next = await getWorkflowRuntimePreviewSnapshot(runtimeId)
+      let next = await getWorkflowRuntimePreviewSnapshot(runtimeId)
       if (generation !== requestGeneration || monitoredRuntimeId !== runtimeId) return
+      const groups = next.execution_groups ?? []
+      const selected = groups.find(group => group.group_id === groupId.value)
+        ?? groups.find(group => group.invoke)
+        ?? groups.find(group => group.worker_instance_id)
+        ?? groups[0]
+      groupId.value = selected?.group_id ?? ''
+      if (selected) next = { ...next, worker_instance_id: selected.worker_instance_id }
       if (snapshot.value && !matchesRuntimeWorker(snapshot.value, next)) clearDisplay()
       snapshot.value = next
       error.value = ''
@@ -189,7 +200,11 @@ export function useRuntimePreview() {
             status.value = 'waiting'
             return
           }
-          if (!matchesRuntimePreview(next, frame, sequence)) return
+          if (!matchesRuntimePreview(next, frame, sequence) || (selected && frame.group_id !== selected.group_id)) {
+            // 切版或组进程更换后，旧连接不得继续占用预览容量。
+            activeSocket.close()
+            return
+          }
           receivedDisplay = true
           const nodes = new Map(next.template.nodes.map((node) => [node.node_id, node.node_type_id]))
           if (frame.displays.some((item) => nodes.get(item.node_id) !== item.node_type_id)) return
@@ -256,6 +271,7 @@ export function useRuntimePreview() {
     reconnectAttempt = 0
     error.value = ''
     if (!preserveDisplay) {
+      groupId.value = ''
       snapshot.value = null
       clearDisplay()
     }
@@ -264,6 +280,13 @@ export function useRuntimePreview() {
     await connect(normalizedRuntimeId, generation)
   }
 
+  function switchGroup(id: string) {
+    if (groupId.value === id || !snapshot.value?.execution_groups?.some(g => g.group_id === id)) return
+    groupId.value = id
+    clearDisplay()
+    return load(monitoredRuntimeId)
+  }
+
   onBeforeUnmount(close)
-  return { snapshot, status, error, loading, lastRun, invocations, displays, load, close }
+  return { snapshot, status, error, loading, lastRun, invocations, displays, groupId, switchGroup, load, close }
 }

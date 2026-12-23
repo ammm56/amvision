@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from backend.contracts.workflows.app_package import AppPackage
 from backend.service.application.errors import InvalidRequestError
 
-FORMAT = "amvision.workflow-app-package.v1"
+FORMAT = "amvision.workflow-app-package.v2"
 MAX_BYTES = 64 * 1024 * 1024
 MAX_MEMBER = 16 * 1024 * 1024
 MAX_FILES = 4096
@@ -165,8 +165,8 @@ def _validate_members(package: AppPackage):
                 raise ValueError("节点依赖")
 
 
-def unpack(content: bytes) -> AppPackage:
-    """校验归档、成员、摘要、文档格式及实例引用。"""
+def read_members(content: bytes, expected_format: str) -> dict:
+    """核对安全边界、文件摘要和指定版本。一次性迁移和正常导入分别指定唯一格式。"""
     if len(content) > MAX_BYTES:
         raise InvalidRequestError("应用包超过 64 MiB")
     try:
@@ -194,7 +194,7 @@ def unpack(content: bytes) -> AppPackage:
             )
             if (
                 not isinstance(manifest, dict)
-                or manifest.get("format_id") != FORMAT
+                or manifest.get("format_id") != expected_format
                 or set(manifest) != {"format_id", "files"}
             ):
                 raise ValueError("格式")
@@ -218,9 +218,7 @@ def unpack(content: bytes) -> AppPackage:
             if hashes:
                 raise ValueError("未知文件")
             check_config(data)
-            package = AppPackage.model_validate_json(encode(data))
-            _validate_members(package)
-            return package
+            return data
     except (
         BadZipFile,
         KeyError,
@@ -231,4 +229,18 @@ def unpack(content: bytes) -> AppPackage:
         RuntimeError,
         EOFError,
     ) as exc:
+        raise InvalidRequestError("应用包损坏、版本不支持或成员引用不完整") from exc
+
+
+def unpack(content: bytes) -> AppPackage:
+    """正常导入只接受当前格式。禁止将旧契约或损坏包当成无显式入口的应用。"""
+    data = read_members(content, FORMAT)
+    try:
+        package = AppPackage.model_validate_json(encode(data))
+        _validate_members(package)
+        for version in package.versions:
+            if "entry_routes_v1" in version.contract:
+                raise ValueError("旧入口契约")
+        return package
+    except (ValueError, TypeError, KeyError, RecursionError) as exc:
         raise InvalidRequestError("应用包损坏、版本不支持或成员引用不完整") from exc

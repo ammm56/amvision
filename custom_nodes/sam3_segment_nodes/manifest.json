@@ -68,194 +68,199 @@
   },
   "files": [
     {
+      "file": "backend/clip.py",
+      "size": 6539,
+      "sha256": "d3311ea12db7b0b47fec61f6d4d4fed3be85fa859fc4ab9c499897dc4f21c9ba"
+    },
+    {
       "file": "backend/core/__init__.py",
-      "sha256": "80267296ef1f3b4aafcd1e47cf7d606421c4c86bc0f9b4e46467a24852e4dfe5",
-      "size": 2271
+      "size": 2271,
+      "sha256": "80267296ef1f3b4aafcd1e47cf7d606421c4c86bc0f9b4e46467a24852e4dfe5"
     },
     {
       "file": "backend/core/checkpoint/__init__.py",
-      "sha256": "bcc711adc9431227e04f5d814f815dff467b72dd50223f650dbfe17739ec5d56",
-      "size": 53
+      "size": 53,
+      "sha256": "bcc711adc9431227e04f5d814f815dff467b72dd50223f650dbfe17739ec5d56"
     },
     {
       "file": "backend/core/checkpoint/loader.py",
-      "sha256": "fd819cc42c8ab9229a820769a823d1e3c43d1b1bd1447484fda7b4c482fb294b",
-      "size": 9079
+      "size": 9079,
+      "sha256": "fd819cc42c8ab9229a820769a823d1e3c43d1b1bd1447484fda7b4c482fb294b"
     },
     {
       "file": "backend/core/models/__init__.py",
-      "sha256": "eda56ffab118974ae435a66acaf2787ecb121651e23e0d53f2e8b7411b85c5a4",
-      "size": 719
+      "size": 719,
+      "sha256": "eda56ffab118974ae435a66acaf2787ecb121651e23e0d53f2e8b7411b85c5a4"
     },
     {
       "file": "backend/core/models/interactive.py",
-      "sha256": "d1c6bea0e13b16170d2857f8aa48b1c4c2c3c42d6f844063362b6a2e37799f2d",
-      "size": 41361
+      "size": 41361,
+      "sha256": "d1c6bea0e13b16170d2857f8aa48b1c4c2c3c42d6f844063362b6a2e37799f2d"
     },
     {
       "file": "backend/core/models/multiplex_video.py",
-      "sha256": "309d1ce272b3b9733c8210dbf72a127f2a5290b185bd3a64254383d1071d0ab9",
-      "size": 23581
+      "size": 23581,
+      "sha256": "309d1ce272b3b9733c8210dbf72a127f2a5290b185bd3a64254383d1071d0ab9"
     },
     {
       "file": "backend/core/models/semantic.py",
-      "sha256": "ccc7d1841246c4a72b3c3876b44704b7439e2fc818316d0075266baf22536b9b",
-      "size": 37906
+      "size": 37894,
+      "sha256": "48f78941dff6a4a753e6ef92b8969e252ac1ab3e2976bff3a90b995ce3673441"
     },
     {
       "file": "backend/core/models/shared_owner.py",
-      "sha256": "bd5ebdc7b7ed6b93daa8dfaffb907f377b7999942c1ae5a807b9818da4f1998c",
-      "size": 8727
+      "size": 8727,
+      "sha256": "bd5ebdc7b7ed6b93daa8dfaffb907f377b7999942c1ae5a807b9818da4f1998c"
     },
     {
       "file": "backend/core/nn/__init__.py",
-      "sha256": "d81ad3d3a3308854f6d4f17c705ae529f3f3d72bdd091aed0ea230a4b1194a47",
-      "size": 39
+      "size": 39,
+      "sha256": "d81ad3d3a3308854f6d4f17c705ae529f3f3d72bdd091aed0ea230a4b1194a47"
     },
     {
       "file": "backend/core/nn/common.py",
-      "sha256": "11daccc91c4265f1a60e298276d5fab86a479175749bb45a53b4dc34cb463f2f",
-      "size": 5146
+      "size": 5146,
+      "sha256": "11daccc91c4265f1a60e298276d5fab86a479175749bb45a53b4dc34cb463f2f"
     },
     {
       "file": "backend/core/nn/multiplex_mask_decoder.py",
-      "sha256": "d30fd5b6841a1efbb50dcedded184e3d620ec4c3535d60adbf605dd0c34f224e",
-      "size": 11421
+      "size": 11421,
+      "sha256": "d30fd5b6841a1efbb50dcedded184e3d620ec4c3535d60adbf605dd0c34f224e"
     },
     {
       "file": "backend/core/nn/multiplex_memory.py",
-      "sha256": "5ad9016d71a1ee7e50e1b5a5a68a41f455640d6aee522c204fe099f4929e2853",
-      "size": 6371
+      "size": 6371,
+      "sha256": "5ad9016d71a1ee7e50e1b5a5a68a41f455640d6aee522c204fe099f4929e2853"
     },
     {
       "file": "backend/core/nn/multiplex_transformer.py",
-      "sha256": "b0a494c7e0a110b425c4062d4359e9d510a0dd595211f47ec50fdc38eee54523",
-      "size": 9970
+      "size": 9970,
+      "sha256": "b0a494c7e0a110b425c4062d4359e9d510a0dd595211f47ec50fdc38eee54523"
     },
     {
       "file": "backend/core/nn/prompt_mask_modules.py",
-      "sha256": "bc1229707341a2c8a453fbb0313cda3e7c3533d80e0806c950e08d8f2c49e05e",
-      "size": 24585
+      "size": 24585,
+      "sha256": "bc1229707341a2c8a453fbb0313cda3e7c3533d80e0806c950e08d8f2c49e05e"
     },
     {
       "file": "backend/core/nn/vision_backbone.py",
-      "sha256": "1b8d5b738c8f1e285bf0cd89a6b0b15a98ee2d4276f971ad27140fc95eb0a884",
-      "size": 29096
+      "size": 29096,
+      "sha256": "1b8d5b738c8f1e285bf0cd89a6b0b15a98ee2d4276f971ad27140fc95eb0a884"
     },
     {
       "file": "backend/core/postprocess/__init__.py",
-      "sha256": "fd441cb2a04d14124beaf0568c2392c11b4edb9ddccfdb563e72b7e0daee398a",
-      "size": 30
+      "size": 30,
+      "sha256": "fd441cb2a04d14124beaf0568c2392c11b4edb9ddccfdb563e72b7e0daee398a"
     },
     {
       "file": "backend/core/postprocess/masks.py",
-      "sha256": "80ec3934e770b8925307946cc63b33deb3a4f6911d5d6545ef1f66a354a06ede",
-      "size": 11555
+      "size": 11555,
+      "sha256": "80ec3934e770b8925307946cc63b33deb3a4f6911d5d6545ef1f66a354a06ede"
     },
     {
       "file": "backend/core/preprocess/__init__.py",
-      "sha256": "0ca0ada37efb641d6d89c1535a2521758092852713905e87618af4c8703c637e",
-      "size": 36
+      "size": 36,
+      "sha256": "0ca0ada37efb641d6d89c1535a2521758092852713905e87618af4c8703c637e"
     },
     {
       "file": "backend/core/preprocess/image.py",
-      "sha256": "3484d19c4af978ddb839db4a1d87559516926c9a75618646bbe71122c1bfc543",
-      "size": 2810
+      "size": 2810,
+      "sha256": "3484d19c4af978ddb839db4a1d87559516926c9a75618646bbe71122c1bfc543"
     },
     {
       "file": "backend/core/prompts/__init__.py",
-      "sha256": "4e8215a8eaad4ba2300adc935ba7c9c68d081f4605aa4719fe7632dd4943440f",
-      "size": 34
+      "size": 34,
+      "sha256": "4e8215a8eaad4ba2300adc935ba7c9c68d081f4605aa4719fe7632dd4943440f"
     },
     {
       "file": "backend/core/prompts/encoding.py",
-      "sha256": "89b1efec0da1f3b7e61c6ae8d2abaa2338df4e9dbe040db5c6c761eacf7b4a48",
-      "size": 7199
+      "size": 7199,
+      "sha256": "89b1efec0da1f3b7e61c6ae8d2abaa2338df4e9dbe040db5c6c761eacf7b4a48"
     },
     {
       "file": "backend/core/state/__init__.py",
-      "sha256": "68fde01283e8ee16db741eb92e07426723a95fb89b0eef878b2d4b676d135ebc",
-      "size": 250
+      "size": 250,
+      "sha256": "68fde01283e8ee16db741eb92e07426723a95fb89b0eef878b2d4b676d135ebc"
     },
     {
       "file": "backend/core/state/multiplex.py",
-      "sha256": "ea77dac9d91a978bb6fed8d3be65d72622ae315c489aa977495e244b46528532",
-      "size": 5337
+      "size": 5337,
+      "sha256": "ea77dac9d91a978bb6fed8d3be65d72622ae315c489aa977495e244b46528532"
     },
     {
       "file": "backend/entry.py",
-      "sha256": "28d8bd7ed0c8e60a0e4a6c4159c268adda4bf64b1b977df87e46ed6f20ac1070",
-      "size": 2348
+      "size": 2348,
+      "sha256": "28d8bd7ed0c8e60a0e4a6c4159c268adda4bf64b1b977df87e46ed6f20ac1070"
     },
     {
       "file": "backend/nodes/__init__.py",
-      "sha256": "3cf861e4aeacfcf71cf7c3169fa222ae1b671da9da57237b7b7ec2cc204b26e6",
-      "size": 55
+      "size": 55,
+      "sha256": "3cf861e4aeacfcf71cf7c3169fa222ae1b671da9da57237b7b7ec2cc204b26e6"
     },
     {
       "file": "backend/nodes/interactive_segment.py",
-      "sha256": "e26ba61f1b5b604936a1d466bc815b575ac4d43cecf0b60cabf42f34168212fd",
-      "size": 3859
+      "size": 3859,
+      "sha256": "e26ba61f1b5b604936a1d466bc815b575ac4d43cecf0b60cabf42f34168212fd"
     },
     {
       "file": "backend/nodes/semantic_segment.py",
-      "sha256": "3f1b7b9520d1ff5e344b340a67210942c1a551157687862c99620b08501d3276",
-      "size": 2597
+      "size": 2597,
+      "sha256": "3f1b7b9520d1ff5e344b340a67210942c1a551157687862c99620b08501d3276"
     },
     {
       "file": "backend/nodes/video_interactive_segment.py",
-      "sha256": "4de55f5681c154ec4ac52d6118156d4e0cf557b4291d734bcfe31f8b1c90e58e",
-      "size": 8879
+      "size": 8879,
+      "sha256": "4de55f5681c154ec4ac52d6118156d4e0cf557b4291d734bcfe31f8b1c90e58e"
     },
     {
       "file": "backend/nodes/video_semantic_segment.py",
-      "sha256": "d44991439de901c3847a5c23cfcb01f1b9121776231802f670baf6ae9ede6cfc",
-      "size": 8947
+      "size": 8947,
+      "sha256": "d44991439de901c3847a5c23cfcb01f1b9121776231802f670baf6ae9ede6cfc"
     },
     {
       "file": "backend/payloads/__init__.py",
-      "sha256": "736239f38d36f1bebbdbf49301a94e6961f1eecf71e082ba0e82fc316d92096b",
-      "size": 127
+      "size": 127,
+      "sha256": "736239f38d36f1bebbdbf49301a94e6961f1eecf71e082ba0e82fc316d92096b"
     },
     {
       "file": "backend/payloads/inputs.py",
-      "sha256": "6aee6bed7f77f23c3a5e5a203511d7fda4a5b794ec136638a2a5b4cab8fcc79c",
-      "size": 22300
+      "size": 22300,
+      "sha256": "6aee6bed7f77f23c3a5e5a203511d7fda4a5b794ec136638a2a5b4cab8fcc79c"
     },
     {
       "file": "backend/payloads/postprocess.py",
-      "sha256": "5f1d188700600bd6a881f2dcd7606c3936767b78ff13e2d9879a5d9969a0640f",
-      "size": 3010
+      "size": 3010,
+      "sha256": "5f1d188700600bd6a881f2dcd7606c3936767b78ff13e2d9879a5d9969a0640f"
     },
     {
       "file": "backend/payloads/pretrained.py",
-      "sha256": "771afbf39a6e93adf713f31595e7b742fbc536d6a3904c883a5a64054340bd62",
-      "size": 7931
+      "size": 7931,
+      "sha256": "771afbf39a6e93adf713f31595e7b742fbc536d6a3904c883a5a64054340bd62"
     },
     {
       "file": "backend/payloads/results.py",
-      "sha256": "519104080a3384aeb272ec06a688b96d5d9006cd9df5c3570bc7ffcca067977c",
-      "size": 11364
+      "size": 11364,
+      "sha256": "519104080a3384aeb272ec06a688b96d5d9006cd9df5c3570bc7ffcca067977c"
     },
     {
       "file": "backend/payloads/types.py",
-      "sha256": "35d086acd8bd566663e0a313c8b60ab5a7ec1d3fd18206db15e7e10525fe97d4",
-      "size": 2661
+      "size": 2661,
+      "sha256": "35d086acd8bd566663e0a313c8b60ab5a7ec1d3fd18206db15e7e10525fe97d4"
     },
     {
       "file": "backend/runtime/__init__.py",
-      "sha256": "9bc46184489ddcde0d9a85a83da9c8de7828724521010b26fae90849aa1332a1",
-      "size": 45
+      "size": 45,
+      "sha256": "9bc46184489ddcde0d9a85a83da9c8de7828724521010b26fae90849aa1332a1"
     },
     {
       "file": "backend/runtime/workflow_session.py",
-      "sha256": "f937943ea81f5cd2a69171023d1e0e148a78246226abcbb78ab639af11dc6675",
-      "size": 21908
+      "size": 21908,
+      "sha256": "f937943ea81f5cd2a69171023d1e0e148a78246226abcbb78ab639af11dc6675"
     },
     {
       "file": "workflow/catalog.json",
-      "sha256": "79ae3a2a6826a3c1f3077c5865f5505bdff53fdd99480a954f9cbe90cdc17966",
-      "size": 17095
+      "size": 17095,
+      "sha256": "79ae3a2a6826a3c1f3077c5865f5505bdff53fdd99480a954f9cbe90cdc17966"
     }
   ]
 }

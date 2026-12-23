@@ -23,6 +23,16 @@ function setup() {
   return { nodes, edges, groups, options, clipboard: useWorkflowNodeClipboard(options) }
 }
 describe('fragment clipboard', () => {
+  it('任务完成入口只引用同时复制的来源，不监听原图任务', () => {
+    const { nodes, clipboard } = setup()
+    Object.assign(nodes.value[0]!.node, { node_type_id: 'core.event.task', parameters: { task_node_id: 'b' } })
+    clipboard.copy(['a', 'b'])
+    clipboard.paste()
+    expect(nodes.value[3]!.node.parameters.task_node_id).toBe('same_2')
+    clipboard.copy(['a'])
+    clipboard.paste()
+    expect(nodes.value[5]!.node.parameters.task_node_id).toBeUndefined()
+  })
   it('复制入口重定向到新节点，并保持停用直到完成核对', () => {
     const { nodes, clipboard } = setup()
     Object.assign(nodes.value[0]!.node, { node_type_id: 'core.event.interval', parameters: { target_node_id: 'b' } })

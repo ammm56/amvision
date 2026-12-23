@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.nodes.core_nodes.service.deployment import (
+from backend.service.application.workflows.host_operations.service.deployment import (
     model_deployment_create as deployment_create_node,
 )
-from backend.nodes.core_nodes.service.model_tasks import (
+from backend.service.application.workflows.host_operations.service.model_tasks import (
     model_conversion_submit as conversion_node,
     model_evaluation_submit as evaluation_node,
     model_inference_submit as inference_node,
@@ -560,10 +560,10 @@ def test_validation_service_node_routes_to_platform_validation_service(
     request = WorkflowNodeExecutionRequest(
         node_id="validation-node",
         node_definition=validation_node.CORE_NODE_SPEC.node_definition,
+        execution_metadata={"project_id": "project-1"},
         parameters={
             "task_type": "pose",
             "model_type": "yolo26",
-            "project_id": "project-1",
             "model_version_id": "model-version-1",
             "score_threshold": 0.4,
             "keypoint_confidence_threshold": 0.5,
@@ -580,6 +580,7 @@ def test_validation_service_node_routes_to_platform_validation_service(
     assert result["body"]["session_id"] == "validation-session-1"
     assert captured["service_kwargs"] == {"task_type": "pose"}
     assert isinstance(captured["request"], PoseValidationSessionCreateRequest)
+    assert captured["request"].project_id == "project-1"
     assert captured["request"].model_type == "yolo26"
     assert captured["request"].keypoint_confidence_threshold == 0.5
 
@@ -730,9 +731,9 @@ def test_inference_submit_node_uses_task_native_request(
     request = WorkflowNodeExecutionRequest(
         node_id="inference-node",
         node_definition=inference_node.CORE_NODE_SPEC.node_definition,
+        execution_metadata={"project_id": "project-1"},
         parameters={
             "task_type": "segmentation",
-            "project_id": "project-1",
             "deployment_instance_id": "deployment-1",
             "model_type": "yolo11",
             "input_uri": "inputs/source.jpg",
@@ -750,5 +751,6 @@ def test_inference_submit_node_uses_task_native_request(
 
     assert result["body"]["task_id"] == "task-inference-1"
     assert isinstance(captured["request"], SegmentationInferenceTaskRequest)
+    assert captured["request"].project_id == "project-1"
     assert captured["request"].model_type == "yolo11"
     assert captured["request"].mask_threshold == 0.45

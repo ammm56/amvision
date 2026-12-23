@@ -8,7 +8,7 @@ from backend.nodes.core_nodes.logic.value.payload_to_value import _payload_to_va
 from backend.nodes.core_nodes.logic.value.value_to_image_ref import _value_to_image_ref_handler
 from backend.nodes.core_nodes.logic.value.value_to_roi import _value_to_roi_handler
 from backend.nodes.core_nodes.io.image.image_refs_to_value_list import _image_refs_to_value_list_handler
-from backend.nodes.core_nodes.io.preview.value_preview import _value_preview_handler
+from backend.service.application.workflows.host_operations.io.preview.value_preview import _value_preview_handler
 from backend.nodes.core_nodes.model.deployment.classification_results_summary import (
     _classification_results_summary_handler,
 )

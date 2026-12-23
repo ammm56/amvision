@@ -1,5 +1,5 @@
 import { inject, type InjectionKey } from 'vue'
-import type { Context } from '../../../../amvar_node_sdk/workbench'
+import type { Context } from '../../../../sdks/node/python/src/amvar_node_sdk/workbench'
 
 export const contextKey: InjectionKey<Context> = Symbol('connector-context')
 

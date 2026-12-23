@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from backend.service.application.errors import (
     InvalidRequestError,
@@ -47,6 +48,10 @@ class WorkflowRuntimeInvokeRequest:
     expected_app_version_id: str | None = None
     expected_runtime_generation: int | None = None
     expected_worker_instance_id: str | None = None
+    # 仅内部事件使用，回调不能跨执行组重建边界。
+    expected_group_worker_id: str | None = None
+    expected_revision_id: str | None = None
+    expected_snapshot_fingerprint: str | None = None
     public_response_only: bool = False
     # 内部调度或协议适配器选择的入口，公开请求不能覆盖。
     entry_key: str = "invoke"
@@ -77,6 +82,9 @@ def normalize_runtime_invoke_request(
         expected_app_version_id=request.expected_app_version_id,
         expected_runtime_generation=request.expected_runtime_generation,
         expected_worker_instance_id=request.expected_worker_instance_id,
+        expected_group_worker_id=request.expected_group_worker_id,
+        expected_revision_id=request.expected_revision_id,
+        expected_snapshot_fingerprint=request.expected_snapshot_fingerprint,
         public_response_only=request.public_response_only,
         entry_key=request.entry_key,
     )
@@ -95,6 +103,12 @@ def require_runtime_preconditions(
     ) or (
         request.expected_worker_instance_id is not None
         and request.expected_worker_instance_id != worker_instance_id
+    ) or (
+        request.expected_revision_id is not None
+        and request.expected_revision_id != active_revision.workflow_runtime_revision_id
+    ) or (
+        request.expected_snapshot_fingerprint is not None
+        and request.expected_snapshot_fingerprint != active_revision.expected_snapshot_fingerprint
     ):
         raise ResourceConflictError(
             "Workflow 来源版本或运行代次已变化，请重新选择来源并试跑",
@@ -108,3 +122,33 @@ def require_runtime_preconditions(
                 "actual_worker_instance_id": worker_instance_id,
             },
         )
+
+
+@lru_cache(maxsize=256)
+def _entry_inputs(storage, key: str, fingerprint: str) -> dict[str, frozenset[str]] | None:
+    """按不可变发布指纹缓存准入所需的小型索引，避免每次请求加载整个图。"""
+    contract = storage.read_json(key)
+    if not isinstance(contract, dict):
+        raise ResourceConflictError("应用版本输入输出契约无效")
+    from ..entry_contracts import published_routes
+    routes = published_routes(contract)
+    if routes is None:
+        return None
+    return {key: frozenset(row["inputs"]) for key, row in routes.items()}
+
+
+def require_invocation_entry(storage, runtime, revision, request: WorkflowRuntimeInvokeRequest) -> None:
+    """在受理、落库和转交资源前拒绝无有效入口或混入相邻分支输入的请求。"""
+    key = runtime.metadata.get("contract_snapshot_object_key")
+    if not key or runtime.metadata.get("workflow_app_version_id") != revision.workflow_app_version_id:
+        raise ResourceConflictError("运行实例缺少当前版本的输入输出契约")
+    routes = _entry_inputs(storage, key, revision.expected_snapshot_fingerprint)
+    if routes is None:
+        if request.entry_key not in ("trigger", "invoke"):
+            raise InvalidRequestError("工作流不接受该入口")
+        return
+    if request.entry_key not in routes:
+        raise InvalidRequestError(f"工作流没有启用的匹配入口 {request.entry_key}")
+    extra = set(request.input_bindings or ()) - routes[request.entry_key]
+    if extra:
+        raise InvalidRequestError("输入不属于当前工作流入口", details={"binding_ids": sorted(extra)})

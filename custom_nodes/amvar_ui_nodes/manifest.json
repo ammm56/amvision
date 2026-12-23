@@ -1,0 +1,41 @@
+{
+  "format_id": "amvision.node-pack-manifest.v1",
+  "id": "amvar.ui-nodes",
+  "version": "0.1.10",
+  "displayName": "工作台界面节点",
+  "description": "在图编辑和应用模式中显示结果",
+  "category": "custom-node-pack",
+  "capabilities": [
+    "pipeline.node",
+    "operation.v1"
+  ],
+  "entrypoints": {
+    "backend": "custom_nodes.amvar_ui_nodes.backend.entry:register"
+  },
+  "compatibility": {
+    "api": ">=0.1 <1.0",
+    "runtime": ">=3.12"
+  },
+  "timeout": {
+    "defaultSeconds": 30,
+    "maxSeconds": 30,
+    "killGraceSeconds": 2
+  },
+  "enabledByDefault": true,
+  "customNodeCatalogPath": "workflow/catalog.json",
+  "metadata": {},
+  "module": "amvar_ui_nodes",
+  "sdk": ">=1.2,<2",
+  "files": [
+    {
+      "file": "backend/entry.py",
+      "size": 599,
+      "sha256": "3402b39a571949b109c1a3f70c33be68d839ca88f0fb21ef43699967b1d58bf0"
+    },
+    {
+      "file": "workflow/catalog.json",
+      "size": 18932,
+      "sha256": "6d780a2eabfc03889ad0bc0efa7d10cb5289963e5e02e84a1f3c92eadbd57d27"
+    }
+  ]
+}

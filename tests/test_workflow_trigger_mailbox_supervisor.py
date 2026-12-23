@@ -118,6 +118,7 @@ class _FakeRuntimeService:
         self.admitted_count = 0
         self.failed_admission_count = 0
         self.admitted_input_bindings: list[dict[str, object]] = []
+        self.admitted_entry_keys: list[str] = []
 
     def admit_sync_workflow_run(self, workflow_runtime_id, request, **_kwargs):
         """创建稳定 Run identity，或注入 Runtime busy。"""
@@ -125,6 +126,7 @@ class _FakeRuntimeService:
         if self.busy:
             raise WorkflowRuntimeBusyError()
         self.admitted_count += 1
+        self.admitted_entry_keys.append(request.entry_key)
         self.admitted_input_bindings.append(dict(request.input_bindings or {}))
         run_id = f"workflow-run-{self.admitted_count}"
         return _FakeAdmission(
@@ -373,6 +375,7 @@ def test_full_prepare_request_runtime_response_ack_chain(tmp_path: Path) -> None
                 result = TriggerResultContract.model_validate_json(response.payload)
                 assert result.state == "succeeded"
                 assert result.workflow_run_id == "workflow-run-1"
+                assert runtime.admitted_entry_keys == ["trigger"]
                 assert result.response_payload["results"] == {
                     "workflow_result": {"code": 200}
                 }
@@ -421,6 +424,7 @@ def test_event_only_v1_runtime_chain_has_no_input_local_buffer_lease(
                 assert runtime.admitted_input_bindings == [
                     {"request_json": {"value": {"station": 2}}}
                 ]
+                assert runtime.admitted_entry_keys == ["trigger"]
                 assert pool.build_status()["active_lease_count"] == 0
                 client.acknowledge(identity=identity)
                 supervisor.process_once()

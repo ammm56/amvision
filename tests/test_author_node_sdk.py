@@ -288,7 +288,7 @@ def test_algorithm_contract_and_direct_grants(tmp_path, mode):
 
 def test_independent_install(tmp_path):
     """隔离解释器从独立工程离线安装，移除宿主及第三方包路径后生成两个发布物。"""
-    source = Path(__file__).resolve().parents[1] / "amvar_node_sdk"
+    source = Path(__file__).resolve().parents[1] / "sdks/node/python"
     shutil.copytree(
         source, tmp_path / "sdk", ignore=shutil.ignore_patterns("__pycache__")
     )

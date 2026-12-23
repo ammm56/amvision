@@ -146,5 +146,5 @@ def with_created_by(metadata: dict[str, object], created_by: str) -> dict[str, o
     """把 created_by 写入执行元数据。"""
 
     payload = dict(metadata)
-    payload.setdefault("created_by", created_by)
+    payload["created_by"] = created_by
     return payload

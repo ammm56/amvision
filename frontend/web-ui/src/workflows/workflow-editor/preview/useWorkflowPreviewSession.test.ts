@@ -48,6 +48,22 @@ beforeEach(() => {
   })
 })
 
+it('simulates only the selected entry, its downstream and required shared upstream', async () => {
+  const session = useWorkflowPreviewSession()
+  const nodes = ['detect', 'count', 'shared', 'left', 'right'].map(node_id => ({
+    node_id, node_type_id: ['detect', 'count'].includes(node_id) ? 'core.event.trigger' : 'core.logic.delay',
+    enabled: true, parameters: node_id === 'detect' ? { target_node_id: 'left' } : {},
+  }))
+  const edges = [['count', 'right'], ['shared', 'left'], ['shared', 'right']]
+    .map(([source_node_id, target_node_id]) => ({ source_node_id, target_node_id }))
+  const template = { ...input.template, nodes, edges } as WorkflowPreviewRunActionInput['template']
+  await session.execute({ ...input, template, executionScope: { kind: 'entry-v1', entryId: 'detect' } },
+    session.begin({ projectId: 'p', applicationId: 'a' }))
+  expect(io.submit.mock.calls[0]![1].execution_scope).toEqual({ kind: 'entry-v1', entry_id: 'detect' })
+  expect(nodes.filter(node => session.inScope(node.node_id)).map(node => node.node_id)).toEqual(['detect', 'shared', 'left'])
+  session.reset()
+})
+
 it('clears old values and marks old displays stale on HTTP acceptance before WebSocket delivery', async () => {
   const session = useWorkflowPreviewSession(), feedback = vi.fn()
   const begin = () => session.begin({ projectId: 'p', applicationId: 'a' })

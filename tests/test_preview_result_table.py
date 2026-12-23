@@ -6,7 +6,7 @@ import pytest
 from backend.nodes import ExecutionImageRegistry
 from backend.nodes.runtime_support import register_image_matrix
 from backend.nodes.core_nodes.support.preview_results import validate_result_image
-from backend.nodes.core_nodes.io.preview.value_preview import CORE_NODE_SPEC as PREVIEW
+from backend.service.application.workflows.host_operations.io.preview.value_preview import CORE_NODE_SPEC as PREVIEW
 from backend.nodes.core_nodes.logic.rules.check_limits import CORE_NODE_SPEC as LIMITS
 from backend.service.application.errors import InvalidRequestError
 from tests.test_connector_nodes import source, request, dimensions, locate, measure

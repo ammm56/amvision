@@ -8,7 +8,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from amvar_node_sdk.detection import YoloLetterboxTransform
+from ...detection import YoloLetterboxTransform
 from amvar_node_sdk.values import NodeError
 
 

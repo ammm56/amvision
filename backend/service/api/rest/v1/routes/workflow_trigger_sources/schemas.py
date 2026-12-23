@@ -35,6 +35,7 @@ class WorkflowTriggerSourceCreateRequestBody(BaseModel):
 
     trigger_source_id: str = Field(description="触发源 id")
     project_id: str = Field(description="所属 Project id")
+    entry_id: str | None = Field(default=None, min_length=1, max_length=256, description="发布图的目标入口标识，普通图留空")
     display_name: str = Field(description="展示名称")
     trigger_kind: str = Field(description="触发类型")
     workflow_runtime_id: str = Field(description="绑定的 WorkflowAppRuntime id")
@@ -124,6 +125,7 @@ class WorkflowTriggerConfigurationUpdateBody(BaseModel):
     operation_id: str = Field(
         min_length=1, max_length=100, description="本次写入标识，用于结果回查"
     )
+    entry_id: str | None = Field(default=None, min_length=1, max_length=256, description="发布图的目标入口标识，普通图留空")
     display_name: str = Field(min_length=1, max_length=120, description="展示名称")
     transport_config: dict[str, object] = Field(description="协议连接配置")
     input_binding_mapping: dict[str, object] = Field(description="输入绑定映射")

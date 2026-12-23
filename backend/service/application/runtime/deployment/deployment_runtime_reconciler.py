@@ -291,7 +291,9 @@ class DeploymentRuntimeReconciler:
                     if view.project_id != plan.project_id:
                         continue
                     views[deployment_id] = view
-                    if getattr(plan, "required", True):
+                    if getattr(plan, "required", True) and (
+                        getattr(plan, "priority", None) is None or key in plan.priority
+                    ):
                         priority.add(key)
                     if auto and key not in targets and deployment_id not in self.settings.manual_deployments:
                         state = self.state_service.get_runtime_state(

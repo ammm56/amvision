@@ -1,4 +1,6 @@
+import { displayRole } from '../node-roles'
 import type { FlowApplication, NodeDefinition, WorkflowGraphNode, WorkflowGraphEdge, WorkflowJsonObject } from '../types'
+
 
 export const WORKFLOW_APP_MODE_FORMAT = 'amvision.workflow-app-mode.v1' as const
 export const WORKFLOW_APP_MODE_METADATA_KEY = 'app_mode'
@@ -19,6 +21,7 @@ export interface WorkflowAppModeConfig {
 }
 
 export interface WorkflowAppModeDisplayCandidate extends WorkflowAppModeDisplay {
+  renderer?: string
   presentationSource?: { nodeId: string; title: string; enabled: boolean }
   resultSource?: {nodeId:string;title:string;enabled:boolean}
   connectedImages?: Array<{ nodeId: string; title: string; enabled: boolean }>
@@ -45,6 +48,9 @@ export interface WorkflowAppContractInput {
 }
 
 export interface WorkflowAppContract {
+  entry_routes_v2?: Array<{
+    entry_id: string; kind: string; display_name: string; group_id: string; inputs: string[]; node_ids: string[]
+  }>
   format_id: 'amvision.workflow-app-contract.v1'
   application_id: string
   inputs: WorkflowAppContractInput[]
@@ -151,21 +157,25 @@ export function buildWorkflowAppModeDisplayCandidates(
     if (node.enabled === false) continue
     const definition = definitionsById.get(node.node_type_id)
     if (!definition?.capability_tags?.includes('ui.preview')) continue
+    const renderer = displayRole(node.node_type_id, definition)
+    const display = definition.metadata?.display_v1
     for (const output of definition.output_ports) {
-      const edge = node.node_type_id === 'core.io.image-preview'
+      if (display && typeof display === 'object' && 'output' in display && display.output !== output.name) continue
+      const edge = renderer === 'image-preview'
         ? edges.find(item => item.target_node_id === node.node_id && item.target_port === 'presentation') : undefined
       const source = edge ? nodesById.get(edge.source_node_id) : undefined
-      const resultEdge=node.node_type_id==='core.io.image-preview'?edges.find(item=>item.target_node_id===node.node_id&&item.target_port==='results'):undefined
+      const resultEdge=renderer === 'image-preview'?edges.find(item=>item.target_node_id===node.node_id&&item.target_port==='results'):undefined
       const resultSource=resultEdge?nodesById.get(resultEdge.source_node_id):undefined
-      const connectedImages = ['core.io.value-display','core.io.value-preview'].includes(node.node_type_id) ? edges
+      const connectedImages = ['value-display', 'value-preview'].includes(renderer) ? edges
         .filter(item => item.source_node_id === node.node_id && item.source_port === output.name && (item.target_port === 'presentation'||item.target_port==='results'))
         .map(item => nodesById.get(item.target_node_id))
-        .filter((item): item is WorkflowGraphNode => item?.node_type_id === 'core.io.image-preview')
+        .filter((item): item is WorkflowGraphNode => !!item && displayRole(item.node_type_id, definitionsById.get(item.node_type_id)) === 'image-preview')
         .map(item => ({ nodeId: item.node_id, title: nodeTitle(item), enabled: item.enabled !== false })) : undefined
       candidates.push({
         ...(resultEdge?{resultSource:{nodeId:resultEdge.source_node_id,title:resultSource?nodeTitle(resultSource):resultEdge.source_node_id,enabled:Boolean(resultSource&&resultSource.enabled!==false)}}:{}),
         ...(edge ? { presentationSource: { nodeId: edge.source_node_id, title: source ? nodeTitle(source) : edge.source_node_id, enabled: Boolean(source && source.enabled !== false) } } : {}),
         ...(connectedImages ? { connectedImages } : {}),
+        ...(renderer ? { renderer } : {}),
         node_type_id: node.node_type_id,
         node_id: node.node_id,
         output_port: output.name,

@@ -141,6 +141,7 @@ def create_workflow_trigger_source(
             trigger_source_id=body.trigger_source_id,
             project_id=body.project_id,
             display_name=body.display_name,
+            entry_id=body.entry_id,
             trigger_kind=body.trigger_kind,
             workflow_runtime_id=body.workflow_runtime_id,
             expected_runtime_revision_id=body.expected_runtime_revision_id,

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.contracts.workflows.node_roles import system_action
+
 from pydantic import ValidationError
 
 from backend.service.application.errors import ServiceError
@@ -23,6 +25,17 @@ def missing_cuda_for_snapshot(runtime: Any, storage: Any, session_factory: Any) 
     nodes = snapshot.get("nodes") if isinstance(snapshot, dict) else None
     if not isinstance(nodes, list):
         return False
+    if any(isinstance(node, dict) and str(node.get("node_type_id", "")).startswith("core.event.")
+           for node in nodes):
+        # 可选组的 GPU 缺失不能阻止独立 CPU 组启动。单组仍须有一个可用执行组。
+        from backend.contracts.workflows.entries import execution_groups, graph_entries
+        from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
+
+        template = WorkflowGraphTemplate.model_validate(snapshot)
+        groups, entries = execution_groups(template), graph_entries(template)
+        single = len({item.group_id for item in entries}) <= 1
+        active = {key for entry in entries if single or groups[entry.group_id].required for key in entry.scope}
+        nodes = [node for node in nodes if node["node_id"] in active]
     deployment_ids: set[str] = set()
     for node in nodes:
         if not isinstance(node, dict) or node.get("enabled") is False:
@@ -37,7 +50,7 @@ def missing_cuda_for_snapshot(runtime: Any, storage: Any, session_factory: Any) 
             if device == "cuda" or device.startswith("cuda:") or precision == "nf4":
                 return not has_nvidia_cuda_device()
         # 仅查询状态、健康检查、停止等管理操作本身不需要运行模型。
-        if node_type.startswith("core.service.model-deployment.") and not node_type.endswith((".warmup", ".start")):
+        if system_action(node_type).startswith("model-deployment.") and not node_type.endswith((".warmup", ".start")):
             continue
         identity = params.get("deployment_instance_id")
         if isinstance(identity, str) and identity.strip():
@@ -115,7 +128,12 @@ def recovery_blocked(runtime: Any) -> bool:
 
 def build_recovery_failure(error: Exception, runtime: Any) -> dict[str, Any]:
     """确定错误立即停止；其他故障最多三次，保留人工启动和切版入口。"""
-    previous = recovery_record(runtime).get("attempt", 0)
+    return recovery_failure(error, runtime, recovery_record(runtime))
+
+
+def recovery_failure(error: Exception, runtime: Any, record: dict) -> dict[str, Any]:
+    """实例与执行组使用相同的重试上限和错误分类，分别计次。"""
+    previous = record.get("attempt", 0)
     attempt = (previous if type(previous) is int and previous >= 0 else 0) + 1
     payload = startup_error_payload(error)
     details = payload["details"]

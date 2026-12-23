@@ -3,6 +3,7 @@
     v-for="node in visibleNodes"
     :key="node.node.node_id"
     v-bind="nodeProps"
+    :style="entryScope && !entryScope.has(node.node.node_id) ? {opacity: 0.4} : undefined"
     :node="node"
     :selected="selectedNodeIds ? selectedNodeIds.has(node.node.node_id) : selectedNodeId === node.node.node_id"
     :runtime-failed="lastPreviewFailureNodeId === node.node.node_id"
@@ -22,6 +23,7 @@ import { visibleWorkflowNodes, type WorkflowVisibleRect } from '../canvas/workfl
 const props = defineProps<Omit<WorkflowGraphNodeProps, 'node'> & {
   nodes: WorkflowGraphNodeView[]
   viewport?: WorkflowVisibleRect | null
+  entryScope?: Set<string>
   connectionNodeId?: string | null
 }>()
 const emit = defineEmits<WorkflowGraphNodeEvents>()
@@ -41,7 +43,7 @@ const visibleNodes = computed<WorkflowGraphNodeView[]>((previous) => {
 })
 // 全局选中集合不下传；选中或错误状态变化时仅更新对应节点。
 const nodeProps = computed(() => {
-  const { nodes: _nodes, viewport: _viewport, connectionNodeId: _connection, selectedNodeIds: _ids, selectedNodeId: _id, lastPreviewFailureNodeId: _failure, ...rest } = props
+  const { nodes: _nodes, entryScope: _scope, viewport: _viewport, connectionNodeId: _connection, selectedNodeIds: _ids, selectedNodeId: _id, lastPreviewFailureNodeId: _failure, ...rest } = props
   return { ...rest, selectedNodeId: null, lastPreviewFailureNodeId: null }
 })
 // 避免在 v-for 每次执行时创建新回调，导致无关节点更新。

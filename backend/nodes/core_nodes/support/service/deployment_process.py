@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from backend.nodes.core_nodes.support.service.builders import build_service_node_deployment_service
 from backend.nodes.core_nodes.support.service.context import require_workflow_service_node_runtime
 from backend.nodes.core_nodes.support.service.parameters import (
+    check_resource_project,
     overlay_parameters_from_object_input,
     require_runtime_mode_parameter,
     require_service_task_type_parameter,
@@ -96,6 +97,7 @@ def run_deployment_process_status_action(
     deployment_instance_id = require_str_parameter(request, "deployment_instance_id")
     runtime_mode = require_runtime_mode_parameter(request)
     deployment_view = deployment_service.get_deployment_instance(deployment_instance_id)
+    check_resource_project(request, deployment_view.project_id)
     process_config = deployment_service.resolve_process_config(deployment_instance_id)
     deployment_process_supervisor = runtime_context.require_deployment_process_supervisor(
         task_type=task_type,
@@ -138,6 +140,7 @@ def run_deployment_process_health_action(
     deployment_instance_id = require_str_parameter(request, "deployment_instance_id")
     runtime_mode = require_runtime_mode_parameter(request)
     deployment_view = deployment_service.get_deployment_instance(deployment_instance_id)
+    check_resource_project(request, deployment_view.project_id)
     process_config = deployment_service.resolve_process_config(deployment_instance_id)
     deployment_process_supervisor = runtime_context.require_deployment_process_supervisor(
         task_type=task_type,

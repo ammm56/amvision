@@ -1,0 +1,41 @@
+{
+  "format_id": "amvision.node-pack-manifest.v1",
+  "id": "amvar.system-nodes",
+  "version": "0.1.10",
+  "displayName": "系统业务节点",
+  "description": "调用项目授权的系统能力",
+  "category": "custom-node-pack",
+  "capabilities": [
+    "pipeline.node",
+    "operation.v1"
+  ],
+  "entrypoints": {
+    "backend": "custom_nodes.amvar_system_nodes.backend.entry:register"
+  },
+  "compatibility": {
+    "api": ">=0.1 <1.0",
+    "runtime": ">=3.12"
+  },
+  "timeout": {
+    "defaultSeconds": 30,
+    "maxSeconds": 30,
+    "killGraceSeconds": 2
+  },
+  "enabledByDefault": true,
+  "customNodeCatalogPath": "workflow/catalog.json",
+  "metadata": {},
+  "module": "amvar_system_nodes",
+  "sdk": ">=1.2,<2",
+  "files": [
+    {
+      "file": "backend/entry.py",
+      "size": 2104,
+      "sha256": "9f7cbd3255503a6e47c687635f0c6ade696d13a54e95acbd4e25f23b5ccf0af2"
+    },
+    {
+      "file": "workflow/catalog.json",
+      "size": 72404,
+      "sha256": "805674526686950f578880eb52d56074f23f0e45df9eb75212430ee3d5c7125f"
+    }
+  ]
+}

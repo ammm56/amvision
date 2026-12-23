@@ -34,8 +34,10 @@ from backend.service.infrastructure.queue.local_file import (
 )
 from backend.service.settings import (
     BackendServiceCustomNodesConfig,
+    BackendServiceDatabaseConfig,
     BackendServiceDatasetStorageConfig,
     BackendServiceInferenceDaemonConfig,
+    BackendServiceQueueConfig,
     BackendServiceQueueOutboxConfig,
     BackendServiceSettings,
     BackendServiceZeroMqTriggerConfig,
@@ -137,6 +139,9 @@ def create_api_test_context(
         database_name=database_name,
     )
     settings = BackendServiceSettings(
+        # 派生 Worker 从可序列化设置重建连接，必须与父进程注入的测试库、队列一致。
+        database=BackendServiceDatabaseConfig(url=session_factory.settings.url),
+        queue=BackendServiceQueueConfig(root_dir=str(queue_backend.root_dir)),
         # API 单元测试在同一进程内替换 supervisor/registry；正式发布配置
         # 使用 daemon，但测试必须显式选择 embedded，不能隐式读取现场 JSON。
         inference_daemon=BackendServiceInferenceDaemonConfig(runtime_owner="embedded"),

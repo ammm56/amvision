@@ -41,6 +41,14 @@ function encodePathPart(value: string): string {
   return encodeURIComponent(value)
 }
 
+export async function checkWorkflowEntries(
+  projectId: string, application: FlowApplication, template: WorkflowGraphTemplate, signal: AbortSignal,
+) {
+  return apiRequest<{ entry_routes_v2: unknown[] }>('/workflows/applications/entry-check', {
+    method: 'POST', signal, body: { project_id: projectId, application, template },
+  })
+}
+
 export async function validateWorkflowApplication(
   projectId: string,
   application: FlowApplication,

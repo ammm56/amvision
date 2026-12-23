@@ -12,9 +12,9 @@ from amvar_node_sdk.metrology.contracts import (
 )
 from amvar_node_sdk.values import build_value_payload
 from amvar_node_sdk.values import NodeError
-from amvar_node_sdk.metrology import prepare_gray
+from .....shared.metrology import prepare_gray
 from amvar_node_sdk.metrology.identity import image_identity
-from amvar_node_sdk.metrology.localization import (
+from .....shared.metrology.localization import (
     RigidLocateSettings,
     locate_rigid,
 )

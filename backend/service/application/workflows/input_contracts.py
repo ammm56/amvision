@@ -441,22 +441,17 @@ def build_workflow_app_public_contract(
                 "payload_schema": _closed_outer_schema(payload_contract.json_schema),
             }
         )
-    from backend.contracts.workflows.entries import ENTRY_PREFIX, graph_entries
+    from backend.contracts.workflows.entries import ENTRY_PREFIX, ROUTES
+    from .entry_contracts import build_routes
 
     extensions = {}
     if any(n.node_type_id.startswith(ENTRY_PREFIX) for n in template.nodes):
-        routes = []
-        for entry in graph_entries(template):
-            active_inputs = [i for i in inputs if input_index[i["template_port_id"]].target_node_id in entry.scope]
-            if entry.kind in ("interval", "start", "stop") and any(i["required"] for i in active_inputs):
-                raise InvalidRequestError(f"入口 {entry.node_id} 无法提供外部必填输入")
-            routes.append({
-                "key": entry.key,
-                "node_id": entry.node_id,
-                "inputs": [i["binding_id"] for i in active_inputs],
-                "outputs": [o["binding_id"] for o in outputs if output_index[o["template_port_id"]].source_node_id in entry.scope],
-            })
-        extensions["entry_routes_v1"] = routes
+        nodes = (node_catalog_registry.node_definitions if isinstance(node_catalog_registry, NodeCatalogSnapshot)
+                 else node_catalog_registry.get_workflow_node_definitions())
+        try:
+            extensions[ROUTES] = build_routes(template, {n.node_type_id: n for n in nodes}, inputs, outputs)
+        except (KeyError, ValueError) as exc:
+            raise InvalidRequestError(f"无法生成工作流入口契约 {exc}") from exc
     return {
         **extensions,
         "format_id": WORKFLOW_APP_CONTRACT_FORMAT,
@@ -471,7 +466,7 @@ def normalize_contract_for_compatibility(
 ) -> dict[str, object]:
     """把公开契约映射到稳定的兼容性比较 profile。"""
     normalized = {
-        **({"entry_routes_v1": contract["entry_routes_v1"]} if "entry_routes_v1" in contract else {}),
+        **({"entry_routes_v2": contract["entry_routes_v2"]} if "entry_routes_v2" in contract else {}),
         "application_id": contract.get("application_id"),
         "inputs": [],
         "outputs": [],
@@ -816,13 +811,22 @@ __all__ = [
     "normalize_contract_for_compatibility",
 ]
 
-def contract_for_entry(contract: dict, key: str) -> dict:
-    """仅向指定入口开放本分支的输入和输出。"""
-    if "entry_routes_v1" not in contract:
+def contract_for_entry(contract: dict, entry_id: str | None, protocol: str) -> dict:
+    """触发器只能绑定外部入口。普通图不接受悬空的显式入口引用。"""
+    from .entry_contracts import published_routes
+
+    index = published_routes(contract)
+    if index is None:
+        if entry_id is not None:
+            raise InvalidRequestError("整图调用不能绑定不存在的入口，请重新选择目标")
         return contract
-    route = next((r for r in contract["entry_routes_v1"] if r["key"] == key), None)
+    if not entry_id:
+        raise InvalidRequestError("请从运行版本中选择目标入口")
+    route = index.get("trigger:" + entry_id)
     if route is None:
-        raise InvalidRequestError(f"工作流没有启用的匹配入口 {key}")
+        raise InvalidRequestError(f"工作流没有启用的匹配入口 {entry_id}")
+    if route.get("protocol") and route["protocol"] != protocol:
+        raise InvalidRequestError(f"入口 {entry_id} 与协议 {protocol} 不匹配")
     return {
         **contract,
         **{d: [item for item in contract[d] if item["binding_id"] in route[d]] for d in ("inputs", "outputs")},

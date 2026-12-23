@@ -76,6 +76,8 @@ class AnomalyConversionTaskRequest:
     workspace_gib: int = 2
     runtime_profile_id: str | None = None
     display_name: str = ""
+    # 工作流可指定预期算法，按版本查询后在入队前核对。
+    expected_model_type: str | None = None
 
 
 class SqlAlchemyAnomalyConversionTaskService:
@@ -134,6 +136,8 @@ class SqlAlchemyAnomalyConversionTaskService:
                 raise ResourceNotFoundError("找不到当前项目的异常检测模型版本")
             if model.task_type != ANOMALY_TASK_TYPE:
                 raise InvalidRequestError("所选模型版本不属于 anomaly 任务")
+            if request.expected_model_type and request.expected_model_type != model.model_type:
+                raise InvalidRequestError("节点选择的算法与模型版本不一致")
             self._validate_model_supports_target_format(
                 model_type=model.model_type,
                 target_format=request.target_format,
@@ -198,6 +202,8 @@ class SqlAlchemyAnomalyConversionTaskService:
                 raise ResourceNotFoundError("找不到当前项目的异常检测模型版本")
             if model.task_type != ANOMALY_TASK_TYPE:
                 raise InvalidRequestError("所选模型版本不属于 anomaly 任务")
+            if request.expected_model_type and request.expected_model_type != model.model_type:
+                raise InvalidRequestError("节点选择的算法与模型版本不一致")
             self._validate_model_supports_target_format(
                 model_type=model.model_type,
                 target_format=request.target_format,

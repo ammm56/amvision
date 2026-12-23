@@ -169,6 +169,31 @@ def _build_app_version_detail_response(
     )
 
 
+@workflow_applications_router.post("/applications/entry-check")
+def check_workflow_entries(
+    body: WorkflowApplicationValidateRequestBody, request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:read"))],
+) -> dict:
+    """预览待发布草稿的入口契约。仅读目录和登记信息，不保存、不启动、不连接设备。"""
+    from backend.contracts.workflows.entries import ROUTES
+    from backend.service.application.workflows.input_contracts import build_workflow_app_public_contract
+    from backend.service.application.workflows.project_runtime.catalog import validate_bindings
+
+    _ensure_project_visible(principal=principal, project_id=body.project_id)
+    if body.template is None:
+        raise InvalidRequestError("检查入口需要当前图模板")
+    service = _build_app_version_service(request)
+    documents = service.workflow_json_service
+    documents.validate_application(
+        project_id=body.project_id, application=body.application, template_override=body.template,
+    )
+    validate_bindings(service, body.project_id, body.application.application_id, body.template)
+    contract = build_workflow_app_public_contract(
+        application=body.application, template=body.template, node_catalog_registry=documents.execution_snapshot[0],
+    )
+    return {"format_id": "amvar.workflow-entry-check.v1", ROUTES: contract.get(ROUTES, [])}
+
+
 @workflow_applications_router.post(
     "/applications/validate", response_model=WorkflowApplicationValidationResponse
 )

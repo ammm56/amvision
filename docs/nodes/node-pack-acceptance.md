@@ -35,7 +35,7 @@
 conda activate amvision
 Push-Location frontend/web-ui
 npm run build -- --outDir ../../.tmp/workbench-dist
-Get-Content -Raw ../../amvar_node_sdk/examples/vue_workbench/build.mjs | node --input-type=module - ../../.tmp/vue-workbench/dist ../../amvar_node_sdk/examples/vue_workbench
+Get-Content -Raw ../../sdks/node/python/src/amvar_node_sdk/examples/vue_workbench/build.mjs | node --input-type=module - ../../.tmp/vue-workbench/dist ../../sdks/node/python/src/amvar_node_sdk/examples/vue_workbench
 Pop-Location
 python -m amvar_node_sdk.examples.vue_workbench.package_ui .tmp/vue-workbench/dist .tmp/vue-workbench/packages
 python -m tests.node_pack_workbench_smoke --dist .tmp/workbench-dist --vue-zip .tmp/vue-workbench/packages/station-vue-1.3.0.zip

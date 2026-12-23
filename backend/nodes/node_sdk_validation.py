@@ -470,6 +470,12 @@ def validate_sdk_catalog(
         if node.runtime_kind != "python-callable":
             raise ValueError("受管节点仅支持 python-callable")
         _validate_schema(node.parameter_schema)
+        # 受控操作直接由宿主处理上传引用，不向作者回调开放 multipart 数据。
+        bound = node.metadata.get("operation_v1")
+        if bound is not None:
+            from backend.service.application.workflows.node_operations import bind_operation
+
+            bind_operation(node, bound, manifest.capabilities)
         templates = node.metadata.get("resources", [])
         if not isinstance(templates, list) or not all(
             isinstance(t, str) for t in templates
@@ -478,7 +484,7 @@ def validate_sdk_catalog(
         for template in templates:
             validate_resource_template(template)
         for port in (*node.input_ports, *node.output_ports):
-            if port.payload_type_id not in data:
+            if port.payload_type_id not in data and bound is None:
                 raise ValueError(f"端口类型未声明或未授权 {port.payload_type_id}")
             if type(port.metadata.get("nullable", False)) is not bool:
                 raise ValueError("端口 nullable 必须为布尔值")

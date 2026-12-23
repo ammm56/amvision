@@ -9,6 +9,8 @@
   "implementationLayout": "protocols",
   "capabilities": [
     "pipeline.node",
+    "device.runtime",
+    "device.provider",
     "integration.plc",
     "integration.plc.modbus-tcp",
     "integration.report"
@@ -29,6 +31,9 @@
   "enabledByDefault": true,
   "customNodeCatalogPath": "workflow/catalog.json",
   "metadata": {
+    "inputErrors": {
+      "modbus_write_unconfirmed": "PLC 回写结果未知，已停止后续回写。请核对设备状态，勿直接重复执行。"
+    },
     "categoryRoot": "plc",
     "protocolLayout": "protocols/<protocol>",
     "implementedProtocols": [
@@ -40,134 +45,149 @@
   "imports": {},
   "files": [
     {
+      "file": "backend/__init__.py",
+      "size": 28,
+      "sha256": "36b5e6667647113ed997beda965f252e48137cc7c35f7f368cc193d8ece79b1b"
+    },
+    {
+      "file": "backend/device.py",
+      "size": 6512,
+      "sha256": "580e07e427ae40ca9cde49635c5f35886f8a264d5ea7a6442f0e664465d018b6"
+    },
+    {
       "file": "backend/entry.py",
-      "sha256": "e4a31262b7d85c07247b6f443bf5b67a831b087101dcbe922727081e3e50afac",
-      "size": 367
+      "size": 742,
+      "sha256": "47d391e2fe5dabb9f9ee08fb70b0c02c275b5de5907cd6e18e6e4bf228abf414"
+    },
+    {
+      "file": "backend/modbus/__init__.py",
+      "size": 18856,
+      "sha256": "9d5bfc950b0cc099e6434178d73c927259588ce3ff5a615d9ce066b2f5522026"
     },
     {
       "file": "protocols/modbus_tcp/backend/__init__.py",
-      "sha256": "f60a09143b89206673dc45fec63bcc088d3169e2bc2198106911d2ef45561f6e",
-      "size": 36
+      "size": 36,
+      "sha256": "f60a09143b89206673dc45fec63bcc088d3169e2bc2198106911d2ef45561f6e"
     },
     {
       "file": "protocols/modbus_tcp/backend/entry.py",
-      "sha256": "82cc30cfc2c262955b7c1103f30d64fbc055017f15003c63e22fb98210774f2c",
-      "size": 409
+      "size": 409,
+      "sha256": "82cc30cfc2c262955b7c1103f30d64fbc055017f15003c63e22fb98210774f2c"
     },
     {
       "file": "protocols/modbus_tcp/backend/nodes/__init__.py",
-      "sha256": "8c1dd62b2bfe437f86ebb738b8f3770f96ba6f55c317452863f81e2f19adc59b",
-      "size": 278
+      "size": 278,
+      "sha256": "8c1dd62b2bfe437f86ebb738b8f3770f96ba6f55c317452863f81e2f19adc59b"
     },
     {
       "file": "protocols/modbus_tcp/backend/nodes/read_value.py",
-      "sha256": "63b7710cec92cf323617d40495f2a5582cc302314e2eb9cdfc75a86d50e4852e",
-      "size": 444
+      "size": 444,
+      "sha256": "63b7710cec92cf323617d40495f2a5582cc302314e2eb9cdfc75a86d50e4852e"
     },
     {
       "file": "protocols/modbus_tcp/backend/nodes/wait_condition.py",
-      "sha256": "dc5330003b971bbfb22784e9046dce364c0d9aefc8df4356eafadd7a1afeb654",
-      "size": 477
+      "size": 477,
+      "sha256": "dc5330003b971bbfb22784e9046dce364c0d9aefc8df4356eafadd7a1afeb654"
     },
     {
       "file": "protocols/modbus_tcp/backend/nodes/write_result_signals.py",
-      "sha256": "f1e622138c439f2beacb0a13d53f57ba11acfd4bb5ab6691c2b20485cf859256",
-      "size": 502
+      "size": 502,
+      "sha256": "f1e622138c439f2beacb0a13d53f57ba11acfd4bb5ab6691c2b20485cf859256"
     },
     {
       "file": "protocols/modbus_tcp/backend/nodes/write_value.py",
-      "sha256": "2a29a0d6918500c287901acde88c2058be2ac7fa463b071c738bc56e36de9064",
-      "size": 449
+      "size": 449,
+      "sha256": "2a29a0d6918500c287901acde88c2058be2ac7fa463b071c738bc56e36de9064"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/__init__.py",
-      "sha256": "64c688f9472f7851e87aa6931f54addad2947654258dae1336f0d2704727ae71",
-      "size": 429
+      "size": 429,
+      "sha256": "64c688f9472f7851e87aa6931f54addad2947654258dae1336f0d2704727ae71"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/addresses.py",
-      "sha256": "61b06af0249753384f824f1721f9c28696f1591955594f39fb9ef9afe45bdad9",
-      "size": 8941
+      "size": 8941,
+      "sha256": "61b06af0249753384f824f1721f9c28696f1591955594f39fb9ef9afe45bdad9"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/client.py",
-      "sha256": "1e456e84c89dd9dfc7d20d88906450632b7b41dc9732eb9122497128f850f728",
-      "size": 5551
+      "size": 6274,
+      "sha256": "43b7b9908d4a40ebe2edfd580ba1a6aa2d3f5460659a3d7315a4fbe2bbbeca2b"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/codec.py",
-      "sha256": "3ac001fbc5f734c6282de4b6dc09a6634c7c37260ebf94e2c942360d71d5aec3",
-      "size": 10601
+      "size": 10601,
+      "sha256": "3ac001fbc5f734c6282de4b6dc09a6634c7c37260ebf94e2c942360d71d5aec3"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/comparison.py",
-      "sha256": "ca2b8f4863d82edb137f0be096055587fdfb3951fb5e6e4bcc5f27ce4fb3bf32",
-      "size": 902
+      "size": 902,
+      "sha256": "ca2b8f4863d82edb137f0be096055587fdfb3951fb5e6e4bcc5f27ce4fb3bf32"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/config.py",
-      "sha256": "2b2542d598bdb9a94f33d2c3acf6d121a1aa8636896af3d56c4f9bc8d1e1885b",
-      "size": 6467
+      "size": 6467,
+      "sha256": "2b2542d598bdb9a94f33d2c3acf6d121a1aa8636896af3d56c4f9bc8d1e1885b"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/errors.py",
-      "sha256": "b9ef2735c7dc1758766c2d9cf8e5212e6a43a36c3f5fcfd0fecdf7b269858776",
-      "size": 619
+      "size": 619,
+      "sha256": "b9ef2735c7dc1758766c2d9cf8e5212e6a43a36c3f5fcfd0fecdf7b269858776"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/parameters.py",
-      "sha256": "79779a54942c7c94375eac17c5d5497b04c658023781812b7894ec9340028775",
-      "size": 13943
+      "size": 13943,
+      "sha256": "79779a54942c7c94375eac17c5d5497b04c658023781812b7894ec9340028775"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/read_write.py",
-      "sha256": "6160d9eb7471ee093a81a9efe33d43fd10ba90035b4e50d9f5bface97a7018ac",
-      "size": 6962
+      "size": 6996,
+      "sha256": "fdc80420db58ab5a2cb83951a7b86bc60fd8cb51864d8f2359ff92beae7203d4"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/result_signals/__init__.py",
-      "sha256": "e58f98b1ac349bb0bba0a65c8f5dd4fc56d3e6d7ede87b628feb1a1fe5435674",
-      "size": 165
+      "size": 165,
+      "sha256": "e58f98b1ac349bb0bba0a65c8f5dd4fc56d3e6d7ede87b628feb1a1fe5435674"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/result_signals/config.py",
-      "sha256": "2368c5032a98e4ff1ac599d3f2796f8cfff652fb9396668d44b3d85a7fefca0a",
-      "size": 10114
+      "size": 10114,
+      "sha256": "2368c5032a98e4ff1ac599d3f2796f8cfff652fb9396668d44b3d85a7fefca0a"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/result_signals/execution.py",
-      "sha256": "f5e2fbd2b167220e5d49b8adf05fbb0cb5ba329cb87a989ca79e146eff8c1f5d",
-      "size": 6667
+      "size": 7296,
+      "sha256": "6e6678caac23c8c43ba1465a2d7a62a5d1011bd4bfa20730284dd866c9823556"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/result_signals/payloads.py",
-      "sha256": "b24bb70647dd1631f38e84ae7018f66248dce4e8db9a28f721e2d3e2acd1e0f6",
-      "size": 1998
+      "size": 1998,
+      "sha256": "b24bb70647dd1631f38e84ae7018f66248dce4e8db9a28f721e2d3e2acd1e0f6"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/result_signals/sources.py",
-      "sha256": "364f5f88d518b4d23fa7a419af3b588271508dc9d14f74eb7e33e823736771d8",
-      "size": 5995
+      "size": 5995,
+      "sha256": "364f5f88d518b4d23fa7a419af3b588271508dc9d14f74eb7e33e823736771d8"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/types.py",
-      "sha256": "904dcee8538e566cf770869402b1415024fefb8808c6c4285f775211a8a7dc07",
-      "size": 3242
+      "size": 3242,
+      "sha256": "904dcee8538e566cf770869402b1415024fefb8808c6c4285f775211a8a7dc07"
     },
     {
       "file": "protocols/modbus_tcp/backend/runtime/wait_condition.py",
-      "sha256": "a81aeed630ec4e4eebe1d937418d7dd9fd0b68afe501b3e294b3429f66c56ede",
-      "size": 9156
+      "size": 9173,
+      "sha256": "9931d3cd7d81857f239eaf758ad9b90c0009688d7aaba372bbc6a5e93f8ed8e2"
     },
     {
       "file": "protocols/modbus_tcp/specs.py",
-      "sha256": "81f0c2c0e847f13c0eecf114b4d7fabda7fedb6624ec853a86213d82787c8f7c",
-      "size": 571
+      "size": 571,
+      "sha256": "81f0c2c0e847f13c0eecf114b4d7fabda7fedb6624ec853a86213d82787c8f7c"
     },
     {
       "file": "workflow/catalog.json",
-      "sha256": "e036c60a376b49d6837906ba9a9c9a7c10471a957c4b079caf9e316bd5e0f72a",
-      "size": 20646
+      "size": 31719,
+      "sha256": "dbaee66831c01d6b5faef33368f5ad10b54afd0ac12525acfe923cfa8d6a1e8d"
     }
   ]
 }

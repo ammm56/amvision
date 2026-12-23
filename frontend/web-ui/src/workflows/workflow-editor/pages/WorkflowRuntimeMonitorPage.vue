@@ -5,6 +5,7 @@
       <span role="status">{{ t(`workflowEditor.runtimePreview.${status}`) }}</span>
       <span v-if="lastRun">{{ lastRun.state }} · {{ lastRun.finished_at }}</span>
       <div class="runtime-monitor__actions">
+        <PreviewGroupSelect :groups="snapshot?.execution_groups" :model-value="groupId" @select="switchGroup" />
         <Button variant="secondary" :disabled="loading" @click="load(runtimeId)">{{ t('common.refresh') }}</Button>
         <Button variant="secondary" @click="zoom = Math.max(.2, +(zoom - .1).toFixed(1))">−</Button><span>{{ Math.round(zoom * 100) }}%</span>
         <Button variant="secondary" @click="zoom = Math.min(2, +(zoom + .1).toFixed(1))">+</Button>
@@ -30,11 +31,12 @@ import { useTranslation } from '@/platform/i18n'
 import Button from '@/shared/ui/components/Button.vue'
 import WorkflowRuntimeCanvas from '../components/WorkflowRuntimeCanvas.vue'
 import WorkflowPreviewViewers from '../components/WorkflowPreviewViewers.vue'
+import PreviewGroupSelect from '../project/PreviewGroupSelect.vue'
 import { useRuntimePreview } from '../preview/useRuntimePreview'
 
 const route = useRoute(), router = useRouter(), { t } = useTranslation()
 const runtimeId = computed(() => String(route.params.workflowRuntimeId || ''))
-const { snapshot, status, error, loading, lastRun, invocations, displays, load } = useRuntimePreview()
+const { snapshot, status, error, loading, lastRun, invocations, displays, load, groupId, switchGroup } = useRuntimePreview()
 const definitions = computed(() => snapshot.value?.node_definitions ?? [])
 const nodeDefinitionWarning = computed(() => (snapshot.value?.node_definition_warnings ?? []).length
   ? t('workflowEditor.runtimePreview.nodeDefinitionWarning')

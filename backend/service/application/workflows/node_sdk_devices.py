@@ -45,6 +45,11 @@ def device_failure(manifest, error, node_type_id=None, invocation_id=None):
     if node_type_id:
         details.update(node_type_id=node_type_id, invocation_id=invocation_id)
     message = "受管设备操作失败，请核对设备状态"
+    from amvar_node_sdk.devices import DeviceOutcomeUnknown
+
+    if isinstance(error, DeviceOutcomeUnknown):
+        return kind("设备动作结果未知，请核对设备状态，禁止直接重复执行",
+                    details={**details, "action_status": "unknown"})
     if "device.runtime" in manifest.capabilities:
         for cls, mapped in (
             (DeviceInputError, InvalidRequestError),

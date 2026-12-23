@@ -1,12 +1,12 @@
 # 节点包作者 SDK 与工作流执行设计
 
-**已实现范围见 [Python 作者 SDK v1](author-sdk-v1.md)。** SDK 1.2.0 已接入图像集合、运行资源、模型会话、三维计量输入检查、设备启动与交互预览。本文保留设计目标，具体可调用接口以 [SDK 定义](../../amvar_node_sdk/__init__.py)和[宿主适配](../../backend/service/application/workflows/node_sdk_adapter.py)为准。现有[工作流调用 SDK](../api/workflow-sdks.md)与[连接配置包](../api/sdk-config-packages.md)面向应用调用者，继续各自管理。相关设计见[管理与市场](node-pack-marketplace.md)、[制品契约](node-pack-extension-contracts.md)和[工作台接口](node-pack-workbench.md)。
+**已实现范围见 [Python 作者 SDK v1](author-sdk-v1.md)。** SDK 1.2.0 已接入图像集合、运行资源、模型会话、三维计量输入检查、设备启动与交互预览。本文保留设计目标，具体可调用接口以 [SDK 定义](../../sdks/node/python/src/amvar_node_sdk/__init__.py)和[宿主适配](../../backend/service/application/workflows/node_sdk_adapter.py)为准。现有[工作流调用 SDK](../api/workflow-sdks.md)与[连接配置包](../api/sdk-config-packages.md)面向应用调用者，继续各自管理。相关设计见[管理与市场](node-pack-marketplace.md)、[制品契约](node-pack-extension-contracts.md)和[工作台接口](node-pack-workbench.md)。
 
 ## 1. 从现有依赖确定迁移范围
 
 ### SDK 1.2.0 迁移结果
 
-按 `custom_nodes/*/manifest.json` 的 `customNodeCatalogPath` 汇总，13 个包均已声明 `sdk: ">=1.2,<2"`，共 326 个节点定义和 34 条包内 payload 声明。各包版本与实测范围见[实施进度](node-pack-progress.md)。迁移时按各包 `files` 逐项扫描 589 个登记的 Python 文件，未发现行首直接写出的 `import backend` 或 `from backend`。源码树中仍有依赖宿主的目录生成脚本，扫描不覆盖动态导入。此统计反映源码迁移，不代表现场已切版。
+以下为 E1 阶段记录，当前包清单见[逐包验收](node-pack-progress.md)。当时按 `custom_nodes/*/manifest.json` 的 `customNodeCatalogPath` 汇总，13 个包均已声明 `sdk: ">=1.2,<2"`，共 326 个节点定义和 34 条包内 payload 声明。各包版本与实测范围见[实施进度](node-pack-progress.md)。迁移时按各包 `files` 逐项扫描 589 个登记的 Python 文件，未发现行首直接写出的 `import backend` 或 `from backend`。源码树中仍有依赖宿主的目录生成脚本，扫描不覆盖动态导入。此统计反映源码迁移，不代表现场已切版。
 
 | 用途 | 包目录与节点数 |
 | --- | --- |
@@ -44,7 +44,7 @@
 
 当前作者 wheel 提供 Python 接口、工作台 TypeScript 声明、构建器和离线样例。单包 CLI 负责核对登记文件和生成后端 ZIP，SDK 版本兼容性和依赖检查由宿主执行。可独立分发的版本化 schema、能力目录和仓库外通用模拟宿主仍属规划。作者工具和宿主需共用契约样例。
 
-以下为设计要求。当前可用登记项以 [Registrar](../../amvar_node_sdk/__init__.py) 为准，尚无通用的能力版本协商接口。
+以下为设计要求。当前可用登记项以 [Registrar](../../sdks/node/python/src/amvar_node_sdk/__init__.py) 为准，尚无通用的能力版本协商接口。
 
 - 包声明后端 API、工作台 API、各可选能力和公开数据类型的支持范围。宿主返回精确协商结果。缺必需能力时拒绝启用对应部件。可选能力只能停用已声明且可独立关闭的功能，禁止把缺项解释成默认允许。
 - 外部格式、基础 API、能力、节点类型及参数 schema 各自定版。增加可忽略的返回字段可升次版本。改变默认行为、单位、所有权、错误或副作用语义时升级主版本。未知必需字段拒绝。格式升级使用显式转换与结果对照，禁止在加载生产图时原地改写数据。
@@ -58,7 +58,7 @@
 | `register_worker_task`（预留） | 明确任务种类、输入、结果与取消协议 | SDK 1.2.0 未提供该入口 |
 | `register_input_inspector` | 节点类型、输入端口名和接收 Invocation 的检查处理器，返回结构化检查结果 | 同时声明 `cloud.process` 和 `cloud.preview`。三维计量已有两个登记。仅检查输入时目标不执行，上游仍按真实副作用复核 |
 | `register_model` | 提供者键、能力和 load / warmup / validate / close | SAM3、LocateAnything 已使用。适配器在宿主内部调用 `register_model_session_provider`。YOLOE 使用会话池 |
-| `register_interactive_preview` | 节点类型和根据参数返回布尔值的选择函数 | 登记时仅提供判断逻辑。运行中的预览操作见[设备接口](../../amvar_node_sdk/devices.py) |
+| `register_interactive_preview` | 节点类型和根据参数返回布尔值的选择函数 | 登记时仅提供判断逻辑。运行中的预览操作见[设备接口](../../sdks/node/python/src/amvar_node_sdk/devices.py) |
 | `register_worker_startup` | 节点类型元组和启动回调。回调接收 StartupNode 元组和 DeviceWorker | 包决定是否预连接以及连接哪些设备。运行实例停止时释放 |
 | `load_driver` | 无参数，返回宿主授权的本机驱动绑定 | 需声明 `device.driver`，不能自行传入模块名或路径 |
 
@@ -99,9 +99,9 @@
 
 ## 5. 包之间怎样复用
 
-13 个源码包中仅[连接器清单](../../custom_nodes/connector_nodes/manifest.json)声明包间依赖，要求 `opencv.nodes` 版本 `>=0.1.10 <0.2` 提供 `image-pose.v1` 和 `geometric-features.v1`。图像身份、定位和测量复用 [SDK 量测模块](../../amvar_node_sdk/metrology/)。[目录生成脚本](../../custom_nodes/connector_nodes/workflow/catalog_builder.py)仍引用 OpenCV 包的类型定义，未列入交付文件。宿主加载已登记的 JSON 目录。
+13 个源码包中仅[连接器清单](../../custom_nodes/connector_nodes/manifest.json)声明包间依赖，要求 `opencv.nodes` 版本 `>=0.1.10 <0.2` 提供 `image-pose.v1` 和 `geometric-features.v1`。图像身份、定位和测量复用 [SDK 量测模块](../../sdks/node/python/src/amvar_node_sdk/metrology/)。[目录生成脚本](../../custom_nodes/connector_nodes/workflow/catalog_builder.py)仍引用 OpenCV 包的类型定义，未列入交付文件。宿主加载已登记的 JSON 目录。
 
-这批包没有声明跨包算法。[两个独立样例](../../amvar_node_sdk/examples/build.py)演示 `example.double` 的提供和消费，[契约测试](../../tests/test_author_node_sdk.py)覆盖直接授权与输入输出校验。当前算法只传 JSON，不传图像缓冲或设备句柄。以下为扩展设计。
+这批包没有声明跨包算法。[两个独立样例](../../sdks/node/python/src/amvar_node_sdk/examples/build.py)演示 `example.double` 的提供和消费，[契约测试](../../tests/test_author_node_sdk.py)覆盖直接授权与输入输出校验。当前算法只传 JSON，不传图像缓冲或设备句柄。以下为扩展设计。
 
 已确认允许调用其他节点包明确发布并标版本的算法和数据类型。建议以一项公开能力为最小单位。每项导出声明提供包、稳定 ID、主版本、输入与输出 schema、单位、所有权、错误、并发与副作用范围。消费者明确声明依赖版本范围、能力及所需类型。构建期校验声明，安装期解析无环依赖，发布时固定提供者、实际版本、内容和接口摘要。数据类型重复定义、同名冒用、缺项、未授权或双方版本无交集时给出完整依赖路径。
 

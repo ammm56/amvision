@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from amvar_node_sdk.detection import (
+from ...detection import (
     YoloLetterboxTransform,
     batched_nms_indices,
     scale_yolo_box_from_letterbox,

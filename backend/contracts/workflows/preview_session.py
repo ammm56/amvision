@@ -41,7 +41,8 @@ class PreviewSessionCreate(PreviewContract):
 class PreviewExecutionScope(PreviewContract):
     """显式指定整图或目标节点，避免把界面选择误作执行范围。"""
 
-    kind: Literal["application", "node", "node-input"] = "application"
+    kind: Literal["application", "entry-v1", "node", "node-input"] = "application"
+    entry_id: str | None = Field(default=None, min_length=1, max_length=256)
     target_node_id: str | None = Field(default=None, max_length=256)
     input_port: str | None = Field(default=None, min_length=1, max_length=128)
     input_display: CloudInputDisplayOptions | None = None
@@ -54,8 +55,12 @@ class PreviewExecutionScope(PreviewContract):
             and not (self.target_node_id or "").strip()
         ):
             raise ValueError("node scope requires target_node_id")
-        if self.kind == "application" and self.target_node_id is not None:
-            raise ValueError("application scope cannot have target_node_id")
+        if self.kind in {"application", "entry-v1"} and self.target_node_id is not None:
+            raise ValueError("application or entry scope cannot have target_node_id")
+        if (self.kind == "entry-v1") != (self.entry_id is not None):
+            raise ValueError("only entry-v1 scope requires entry_id")
+        if self.entry_id is not None and not self.entry_id.strip():
+            raise ValueError("entry_id cannot be blank")
         if (self.kind == "node-input") != (self.input_port is not None):
             raise ValueError("only node-input scope requires input_port")
         if self.input_port is not None and not self.input_port.strip():

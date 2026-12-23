@@ -3,8 +3,10 @@
 import json
 from pathlib import Path
 
+from amvar_node_sdk.device_catalog import connection_node, operation_node
+
 from ..backend.live import TUNABLE
-from ..spec import NODE_SPECS, PREFIX, SESSION, schema
+from ..spec import CONNECTION, DEVICE, NODE_SPECS, PREFIX, SESSION, SHOT, schema
 
 # 画布上保留一个可信编辑器入口。曝光输入的连线锚点须单独显示。
 EDITORS = {
@@ -104,6 +106,25 @@ def build_custom_node_catalog_document() -> dict:
                 "capability_tags": manifest["capabilities"],
             }
         )
+    fixed = set(DEVICE) | set(CONNECTION) | {"device_mode", "ready_mode", "overrides"}
+    camera = {
+        "title": "Hikrobot MVS",
+        "connection": schema({
+            **DEVICE, "serial_number": {**DEVICE["serial_number"], "not": {"const": "SET_CAMERA_SN"}},
+        }, "serial_number"),
+        "channel": schema({key: field for key, field in SHOT.items() if key not in fixed}),
+    }
+    nodes.append(connection_node(
+        manifest, title="海康相机连接", driver="hikrobot-mvs", category="hikrobot.camera.connection", schema=camera,
+    ))
+    for name, title, action in (
+        ("acquire", "项目相机采图", "capture"),
+        ("latest-frame", "读取相机最近帧", "latest"),
+    ):
+        nodes.append(operation_node(
+            manifest, node_type=PREFIX + name, title=title, driver="hikrobot-mvs",
+            category="hikrobot.camera.capture", action=action,
+        ))
     return {
         "payload_contracts": [
             {

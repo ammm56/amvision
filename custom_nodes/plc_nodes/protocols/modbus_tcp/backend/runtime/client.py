@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from amvar_node_sdk.modbus_tcp import (
+from .....backend.modbus import (
+    modbus_resource,
     ModbusBitsReadResponse,
     ModbusRegistersReadResponse,
     ModbusTcpConnectionError,
@@ -10,6 +11,7 @@ from amvar_node_sdk.modbus_tcp import (
     ModbusTcpError,
     ModbusTcpProtocolError,
     ModbusTcpTimeoutError,
+    ModbusTcpWriteUnconfirmed,
     ModbusWriteResponse,
     ProjectModbusTcpClient,
 )
@@ -23,10 +25,14 @@ from .types import (
 def _open_modbus_client(
     connection: ModbusConnectionConfig,
     *,
+    request,
     node_name: str,
 ) -> _ModbusClientContext:
     """创建并连接一个同步 Modbus TCP client。"""
 
+    if request.reserve_device is None:
+        raise DeviceError("调用上下文缺少设备互斥能力", code="device_scope_required", details={})
+    request.reserve_device(modbus_resource(connection.host, connection.port))
     client = ProjectModbusTcpClient(
         connection.host,
         port=connection.port,
@@ -78,6 +84,18 @@ def _raise_as_service_error(
     """把底层异常翻译为项目内错误。"""
 
     message = str(exc).strip() or exc.__class__.__name__
+    if isinstance(exc, ModbusTcpWriteUnconfirmed):
+        raise DeviceError(
+            message,
+            code="modbus_write_unconfirmed",
+            details={
+                "node_name": node_name,
+                "unit_id": connection.unit_id,
+                "transaction_id": exc.transaction_id,
+                "function_code": exc.function_code,
+                "write_status": "unknown",
+            },
+        ) from exc
     if isinstance(exc, ModbusTcpTimeoutError):
         raise ModbusTimeout(
             "Modbus TCP 设备响应超时",

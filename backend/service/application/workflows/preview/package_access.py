@@ -60,6 +60,10 @@ def resolve_scope(catalog, body: PreviewSessionRunCreate):
     definitions = {item.node_type_id: item for item in snapshot.node_definitions}
     scope = body.execution_scope
     template = body.template
+    if scope.entry_id is not None:
+        from .entry_scope import checked_entry_template
+
+        template = checked_entry_template(template, scope.entry_id, definitions.get)
     nodes = {item.node_id: item for item in template.nodes if item.enabled}
     targets = set()
     inspectors = set()
@@ -74,7 +78,7 @@ def resolve_scope(catalog, body: PreviewSessionRunCreate):
             targets.add(scope.target_node_id)
     try:
         required = set(inspectors)
-        if targets or scope.kind == "application":
+        if targets or scope.kind in {"application", "entry-v1"}:
             required.update(build_required_node_ids(
                 template=template,
                 node_definitions_by_node_id={
@@ -85,6 +89,13 @@ def resolve_scope(catalog, body: PreviewSessionRunCreate):
         selected = {key: definitions[nodes[key].node_type_id] for key in sorted(required)}
     except KeyError as exc:
         raise ResourceConflictError("预览引用的节点不可用，请检查已启用的节点包") from exc
+    blocked = [key for key, node in selected.items()
+               if "device_resource_v1" in node.metadata or "device_operation_v1" in node.metadata]
+    if blocked:
+        raise InvalidRequestError(
+            "预览不连接正式设备，请替换所选分支中的设备节点",
+            details={"node_ids": blocked},
+        )
     lock = execution_lock(snapshot, digests, {node.node_type_id for node in selected.values()})
     return lock, {
         key: node for key, node in selected.items()

@@ -19,7 +19,8 @@ from backend.service.application.errors import (
 )
 
 # 仅保存每台设备最近一份快照，限制 Worker 心跳和数据库健康摘要体积。
-MAX_DEVICE_STATUSES = 32
+# 每个连接一条状态。逻辑通道及使用者明细走项目设备接口，不向心跳复制每个点位。
+MAX_DEVICE_STATUSES = 256
 
 
 @dataclass(frozen=True, slots=True)

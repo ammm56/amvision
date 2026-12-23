@@ -99,10 +99,13 @@ def test_manifest_and_staged_registration_no_sdk(monkeypatch):
     for node in generated.node_definitions:
         node.metadata["author_sdk"] = True
     assert catalog == generated
-    assert len(catalog.node_definitions) == 15
+    expected_nodes = {PREFIX + k for k in NODE_SPECS} | {
+        "custom.device.hikrobot-mvs", PREFIX + "acquire", PREFIX + "latest-frame",
+    }
+    assert {d.node_type_id for d in catalog.node_definitions} == expected_nodes
     loader.refresh()
     assert not any(
-        d.node_type_id.startswith(PREFIX)
+        d.node_type_id in expected_nodes
         for d in loader.get_workflow_node_definitions()
     )
     ids = validate_staged_node_pack_runtime(
@@ -112,7 +115,7 @@ def test_manifest_and_staged_registration_no_sdk(monkeypatch):
         expected_node_pack_id=manifest.node_pack_id,
         expected_version=manifest.version,
     )
-    assert set(ids) == {PREFIX + k for k in NODE_SPECS}
+    assert set(ids) == expected_nodes
 
 
 def test_diagnose_enumerate_and_exact_identity(rig):
@@ -555,7 +558,9 @@ def test_toggle_isolated_pack_without_driver(tmp_path, monkeypatch):
     copytree(ROOT / "hikrobot_mvs_nodes", root / "hikrobot_mvs_nodes")
     loader = LocalNodePackLoader(root)
     loader.set_node_pack_enabled("hikrobot.mvs.nodes", True)
-    assert len(loader.get_workflow_node_definitions()) == 15
+    assert {d.node_type_id for d in loader.get_workflow_node_definitions()} == {
+        d.node_type_id for d in build_custom_node_catalog_document().node_definitions
+    }
     loader.set_node_pack_enabled("hikrobot.mvs.nodes", False)
     assert not loader.get_workflow_node_definitions()
 
@@ -928,7 +933,7 @@ def test_importable_camera_documents(rig, monkeypatch, mode, apply_defaults):
     import json
     from contextlib import nullcontext
 
-    from backend.nodes.core_nodes.io.image.image_preview import (
+    from backend.service.application.workflows.host_operations.io.image.image_preview import (
         CORE_NODE_SPEC as preview,
     )
     from backend.nodes.core_nodes.logic.objects.object_pick import (
@@ -980,7 +985,7 @@ def test_importable_camera_documents(rig, monkeypatch, mode, apply_defaults):
         response.registers = [writes[-1]]
         return response
 
-    def connect(connection, *, node_name):
+    def connect(connection, *, request, node_name):
         """禁止使用真实网络。"""
         assert connection.host == "light-controller.invalid"
         return nullcontext(

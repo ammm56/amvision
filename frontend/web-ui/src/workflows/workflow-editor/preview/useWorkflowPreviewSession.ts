@@ -244,7 +244,8 @@ export function useWorkflowPreviewSession(options: { transient?: boolean; confir
     const edges = (input.template.edges ?? []).filter(edge => requested?.kind !== 'node-input' ||
       edge.target_node_id !== requested.targetNodeId || edge.target_port === requested.inputPort)
     scope = previewScopeNodeIds({ nodes: input.template.nodes ?? [], edges },
-      requested && requested.kind !== 'application' ? requested.targetNodeId : null)
+      requested && 'targetNodeId' in requested ? requested.targetNodeId : null,
+      requested?.kind === 'entry-v1' ? requested.entryId : undefined)
     if (!connection) await open(await createPreviewSession(input.projectId, input.application.application_id, editorId), token)
     if (!isCurrent(token) || !connection) return null
     const uploadStarted = performance.now()
@@ -268,7 +269,9 @@ export function useWorkflowPreviewSession(options: { transient?: boolean; confir
     const accepted = await submitPreviewSession(active.identity.session_id, {
       request_id: crypto.randomUUID(), document_revision: requestedRevision,
       application: input.application, template: input.template, input_bindings: input.inputBindings, input_ids: inputIds,
-      execution_scope: input.executionScope?.kind === 'node-input'
+      execution_scope: requested?.kind === 'entry-v1'
+        ? { kind: 'entry-v1', entry_id: requested.entryId }
+        : input.executionScope?.kind === 'node-input'
         ? {kind:'node-input',target_node_id:input.executionScope.targetNodeId,input_port:input.executionScope.inputPort,...(input.executionScope.inputDisplay?{input_display:input.executionScope.inputDisplay}:{})}
         : input.executionScope?.kind === 'node' ? { kind: 'node', target_node_id: input.executionScope.targetNodeId } : { kind: 'application' },
     }, {

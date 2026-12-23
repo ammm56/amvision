@@ -165,6 +165,7 @@ class WorkflowTriggerSourceCreateRequest:
     idempotency_key_path: str | None = None
     metadata: dict[str, object] | None = None
     expected_runtime_revision_id: str | None = None
+    entry_id: str | None = None
 
 
 class WorkflowTriggerSourceService:
@@ -334,6 +335,7 @@ class WorkflowTriggerSourceService:
         rescan_confirmed: bool,
         updated_by: str,
         workflow_runtime_id: str | None = None,
+        entry_id: str | None = None,
     ) -> WorkflowTriggerSource:
         """保存已确认停用的入口配置，使用入口更新时间和实例版本防止覆盖。"""
 
@@ -380,6 +382,7 @@ class WorkflowTriggerSourceService:
                     trigger_source_id=source.trigger_source_id,
                     project_id=source.project_id,
                     workflow_runtime_id=target_runtime_id,
+                    entry_id=entry_id,
                     trigger_kind=source.trigger_kind,
                     display_name=display_name,
                     submit_mode=source.submit_mode,
@@ -400,7 +403,7 @@ class WorkflowTriggerSourceService:
             validated = self._validate_runtime_version_contract(
                 unit_of_work=unit_of_work,
                 workflow_runtime=runtime,
-                source_name=configuration.display_name,
+                entry_id=configuration.entry_id,
                 trigger_kind=source.trigger_kind,
                 input_binding_mapping=mappings,
                 result_mapping=results,
@@ -416,6 +419,7 @@ class WorkflowTriggerSourceService:
                 source,
                 workflow_runtime_id=target_runtime_id,
                 display_name=configuration.display_name,
+                entry_id=configuration.entry_id,
                 transport_config=dict(configuration.transport_config or {}),
                 input_binding_mapping=mappings,
                 result_mapping=results,
@@ -693,7 +697,7 @@ class WorkflowTriggerSourceService:
             validated_contract = self._validate_runtime_version_contract(
                 unit_of_work=unit_of_work,
                 workflow_runtime=workflow_runtime,
-                source_name=request.display_name,
+                entry_id=request.entry_id,
                 trigger_kind=request.trigger_kind,
                 input_binding_mapping=input_binding_mapping,
                 result_mapping=request.result_mapping or {},
@@ -712,6 +716,7 @@ class WorkflowTriggerSourceService:
                 trigger_source_id=request.trigger_source_id,
                 project_id=request.project_id,
                 display_name=request.display_name,
+                entry_id=request.entry_id,
                 trigger_kind=request.trigger_kind,
                 workflow_runtime_id=request.workflow_runtime_id,
                 submit_mode=request.submit_mode,
@@ -896,7 +901,7 @@ class WorkflowTriggerSourceService:
             validated_contract = self._validate_runtime_version_contract(
                 unit_of_work=unit_of_work,
                 workflow_runtime=workflow_runtime,
-                source_name=trigger_source.display_name,
+                entry_id=trigger_source.entry_id,
                 trigger_kind=trigger_source.trigger_kind,
                 input_binding_mapping=dict(trigger_source.input_binding_mapping),
                 result_mapping=trigger_source.result_mapping,
@@ -909,6 +914,7 @@ class WorkflowTriggerSourceService:
                     trigger_source_id=trigger_source.trigger_source_id,
                     project_id=trigger_source.project_id,
                     display_name=trigger_source.display_name,
+                    entry_id=trigger_source.entry_id,
                     trigger_kind=trigger_source.trigger_kind,
                     workflow_runtime_id=trigger_source.workflow_runtime_id,
                     submit_mode=trigger_source.submit_mode,
@@ -1308,7 +1314,7 @@ class WorkflowTriggerSourceService:
                     validated_contract = self._validate_runtime_version_contract(
                         unit_of_work=unit_of_work,
                         workflow_runtime=workflow_runtime,
-                        source_name=current.display_name,
+                        entry_id=current.entry_id,
                         trigger_kind=current.trigger_kind,
                         input_binding_mapping=dict(current.input_binding_mapping),
                         result_mapping=current.result_mapping,
@@ -1468,6 +1474,7 @@ class WorkflowTriggerSourceService:
             trigger_source_id=trigger_source_id,
             project_id=project_id,
             display_name=display_name,
+            entry_id=request.entry_id,
             trigger_kind=trigger_kind,
             workflow_runtime_id=workflow_runtime_id,
             submit_mode=submit_mode,
@@ -1726,7 +1733,7 @@ class WorkflowTriggerSourceService:
         *,
         unit_of_work: SqlAlchemyUnitOfWork,
         workflow_runtime: WorkflowAppRuntime,
-        source_name: str,
+        entry_id: str | None,
         trigger_kind: str,
         input_binding_mapping: dict[str, object],
         result_mapping: dict[str, object],
@@ -1853,7 +1860,7 @@ class WorkflowTriggerSourceService:
                     ),
                 },
             )
-        contract = contract_for_entry(contract, "trigger:" + source_name.strip())
+        contract = contract_for_entry(contract, entry_id, trigger_kind)
         _apply_directory_watch_default_mapping(
             contract=contract,
             trigger_kind=trigger_kind,

@@ -17,6 +17,7 @@ conda activate amvision
 python -m pip install --index-url https://download.pytorch.org/whl/cu130 torch==2.12.1+cu130 torchvision==0.27.1+cu130
 python -m pip install --no-deps --force-reinstall .\runtimes\tensorrt_bin\python\tensorrt-10.16.1.11-cp312-none-win_amd64.whl
 python -m pip install -r requirements.txt
+python -m pip install --no-index --no-deps --no-build-isolation -r requirements_nodes.txt
 python -m pip check
 ```
 
@@ -28,6 +29,7 @@ PyTorch 使用自带 cuDNN。独立工具使用 `runtimes/cudnn_dll/bin/13.2/x64
 conda activate amvision_cpu
 python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.12.1+cpu torchvision==0.27.1+cpu
 python -m pip install -r requirements_cpu.txt
+python -m pip install --no-index --no-deps --no-build-isolation -r requirements_nodes.txt
 python -m pip check
 ```
 
@@ -37,6 +39,7 @@ python -m pip check
 
 ```powershell
 python -m pip install --find-links runtimes/third_party/python-io --find-links runtimes/third_party/python-geometry/open3d-candidates/0.20.0+amvision.1 -r custom_nodes/metrology3d_nodes/requirements.txt
+python -m pip install --no-index --no-deps --no-build-isolation -r requirements_nodes.txt
 python -m pip check
 ```
 

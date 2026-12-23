@@ -52,6 +52,7 @@
 
       <InlineError :message="detailError" />
 
+      <EntryDependencies :routes="detail?.contract?.entry_routes_v2" />
       <section class="ver-section">
         <h4>引用实例 {{ referencingRuntimes.length }}</h4>
         <div v-if="referencingRuntimes.length === 0" class="ver-empty-sub">暂无运行实例引用此版本</div>
@@ -113,6 +114,7 @@ import { formatSystemDateTime } from '@/shared/formatters/date-time'
 import Button from '@/shared/ui/components/Button.vue'
 import SideDrawer from '@/shared/ui/components/SideDrawer.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
+import EntryDependencies from '../project/EntryDependencies.vue'
 import { getWorkflowAppVersion, renameWorkflowAppVersion } from '../services/workflow-application.service'
 import type { WorkflowAppRuntime, WorkflowAppVersion, WorkflowAppVersionDetail } from '../types'
 
@@ -155,15 +157,18 @@ const outputCount = computed(() => {
 
 watch(
   () => [props.open, props.version?.workflow_app_version_id] as const,
-  async ([isOpen, versionId]) => {
+  async ([isOpen, versionId], _, onCleanup) => {
+    let abandoned = false
+    onCleanup(() => { abandoned = true })
     detail.value = null
     detailError.value = null
     editingMeta.value = false
     if (!isOpen || !versionId) return
     try {
-      detail.value = await getWorkflowAppVersion(props.projectId, props.applicationId, versionId)
+      const value = await getWorkflowAppVersion(props.projectId, props.applicationId, versionId)
+      if (!abandoned) detail.value = value
     } catch (err) {
-      detailError.value = getErrorMessage(err)
+      if (!abandoned) detailError.value = getErrorMessage(err)
     }
   },
   { immediate: true },

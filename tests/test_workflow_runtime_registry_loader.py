@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import backend.nodes.core_nodes.service.model_tasks.model_inference_submit as model_inference_submit_node
+import backend.service.application.workflows.host_operations.service.model_tasks.model_inference_submit as model_inference_submit_node
 from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphEdge,
     WorkflowGraphInput,
@@ -476,6 +476,7 @@ def test_runtime_registry_loader_registers_core_service_nodes(
     runtime_registry = runtime_registry_loader.get_runtime_registry()
 
     expected_node_type_ids = {
+        "core.service.dataset-version.get",
         "core.service.dataset-export.package",
         "core.service.dataset-export.submit",
         "core.service.model-training.submit",
@@ -681,6 +682,7 @@ def test_core_dataset_export_package_service_node_uses_runtime_context_and_regis
             rebuild: bool = False,
             package_object_key: str | None = None,
             persist_package_metadata: bool = True,
+            expected_project_id: str | None = None,
         ) -> DatasetExportPackage:
             """记录打包调用参数。"""
 
@@ -787,6 +789,7 @@ def test_core_model_evaluation_package_service_node_uses_runtime_context_and_reg
         task_type: str,
         rebuild: bool = False,
         package_object_key: str | None = None,
+        expected_project_id: str | None = None,
     ) -> YoloXEvaluationTaskPackage:
         """记录打包调用参数。"""
 
@@ -4567,6 +4570,7 @@ def _build_fake_deployment_view() -> SimpleNamespace:
     """构造 deployment lifecycle 节点测试使用的最小 deployment view。"""
 
     return SimpleNamespace(
+        project_id="project-1",
         deployment_instance_id="deployment-instance-1",
         display_name="Demo Deployment",
     )

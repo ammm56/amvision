@@ -395,8 +395,8 @@
     },
     {
       "file": "categories/calibration/backend/nodes/planar_calibrate.py",
-      "sha256": "f3596b9cca2f3707edb9ffa18464d047b113b3f853d6160671eaaad950ea8020",
-      "size": 3196
+      "sha256": "c442ede4fbe514e5249f3eec63a303492003a896219b7f012ad321c29e3283fc",
+      "size": 3193
     },
     {
       "file": "categories/calibration/backend/nodes/project_points.py",
@@ -790,8 +790,8 @@
     },
     {
       "file": "categories/matching/backend/nodes/rigid_locate.py",
-      "sha256": "7dcd63d0cbd243c657d0703fc9695ecd4a60578617f6f8dcc0b1491f25425ff3",
-      "size": 2835
+      "sha256": "3a7227676faf57403523c1d35dbdc8660ed1edc6df3e35bf412b8b641a89a247",
+      "size": 2829
     },
     {
       "file": "categories/matching/backend/nodes/rotation_scale_template_match.py",
@@ -1202,6 +1202,26 @@
       "file": "shared/backend/runtime/validators.py",
       "sha256": "26ce7829076e98e1338d413f2128b64b277f4ea4077b8464b7980b59cbf06256",
       "size": 10253
+    },
+    {
+      "file": "shared/metrology/__init__.py",
+      "sha256": "8c8653ab97e793ffe4053547897ca9ed8a1a896ba3137f9b82336518f623eee2",
+      "size": 454
+    },
+    {
+      "file": "shared/metrology/geometry.py",
+      "sha256": "2d060a6bff9309c2aec19c3d058263a3bf8f1f8e3550b712736b004b302f17bd",
+      "size": 8123
+    },
+    {
+      "file": "shared/metrology/localization.py",
+      "sha256": "cc4a2e76c9fabf47f9d6cdeb738218b36fc24b5d779c746ec4607547ffa93d17",
+      "size": 12705
+    },
+    {
+      "file": "shared/metrology/sampling.py",
+      "sha256": "c45563996503b82783f08fb6ff8a8506b5125086629a69d395939060965f2829",
+      "size": 17046
     },
     {
       "file": "workflow/catalog.json",

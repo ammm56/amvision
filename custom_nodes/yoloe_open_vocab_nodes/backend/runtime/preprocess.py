@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from amvar_node_sdk.detection import YoloLetterboxTransform, preprocess_image
+from ..detection import YoloLetterboxTransform, preprocess_image
 
 from ..core.postprocess.segmentation import (
     decode_runtime_image,

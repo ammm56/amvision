@@ -98,6 +98,7 @@ def test_runtime_invocation_cancel_waits_for_cooperative_worker_completion() -> 
         runtime_generation=1,
         expected_snapshot_fingerprint="snapshot-1",
         worker_instance_id="worker-1",
+        routes=None,
     )
     manager._lock = Lock()
     manager._retained_resource_handles = {"run-1": handle, "run-2": handle}

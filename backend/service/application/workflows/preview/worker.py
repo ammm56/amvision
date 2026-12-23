@@ -289,6 +289,7 @@ def run_preview_worker(
                     template=template,
                     session_id=message["session_id"],
                     input_bindings=bindings,
+                    entry_id=scope.get("entry_id") if scope.get("kind") == "entry-v1" else None,
                     execution_metadata={
                         "workflow_run_id": message["run_id"],
                         "retain_node_records_enabled": False,

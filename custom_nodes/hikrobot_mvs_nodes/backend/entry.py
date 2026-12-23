@@ -229,3 +229,6 @@ def register_handlers(context, handler):
     context.register_worker_startup(
         (PREFIX + "open-device", PREFIX + "capture-frame"), handler.prepare_worker
     )
+    from .project_device import register_project_camera
+
+    register_project_camera(context, handler.sdk_factory, parameters)

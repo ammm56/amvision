@@ -20,6 +20,7 @@ class WorkflowTriggerSourceRecord(Base):
     display_name: Mapped[str] = mapped_column(String(256), default="")
     trigger_kind: Mapped[str] = mapped_column(String(64), index=True)
     workflow_runtime_id: Mapped[str] = mapped_column(String(128), index=True)
+    entry_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     submit_mode: Mapped[str] = mapped_column(String(32), index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     desired_state: Mapped[str] = mapped_column(String(32), index=True)

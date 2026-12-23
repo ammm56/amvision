@@ -271,7 +271,7 @@ def test_real_catalog_and_executor_numeric_table_to_display():
         validate_node_definition_catalog,
     )
     from backend.nodes.core_catalog import get_core_workflow_payload_contracts
-    from backend.nodes.core_nodes.io.preview.value_display import (
+    from backend.service.application.workflows.host_operations.io.preview.value_display import (
         CORE_NODE_SPEC as display,
     )
     from backend.nodes.core_nodes.logic.rules.check_limits import (

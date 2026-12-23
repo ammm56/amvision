@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -465,11 +466,27 @@ def _copy_application_sources(
     )
     # 节点作者接口随宿主解释器加载，独立安装时不再修改发行目录。
     shutil.copytree(
-        REPOSITORY_ROOT / "amvar_node_sdk",
+        REPOSITORY_ROOT / "sdks/node/python/src/amvar_node_sdk",
         release_dir / "app" / "amvar_node_sdk",
         dirs_exist_ok=True,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info", "build", "dist", "examples"),
     )
+    # 从与开发安装同一份映射复制公共库，发行启动不导入可编辑安装或节点包源码树。
+    library_root = REPOSITORY_ROOT / "custom_nodes"
+    with (library_root / "pyproject.toml").open("rb") as stream:
+        libraries = tomllib.load(stream)["tool"]["setuptools"]["package-dir"]
+    for name, source in libraries.items():
+        shutil.copytree(
+            library_root / source, release_dir / "app" / name,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+    from amvar_node_sdk.build import build_directory
+    from backend.nodes.official_packages import OFFICIAL_PACKS
+
+    for key, folder in OFFICIAL_PACKS.items():
+        build_directory(
+            library_root / folder, release_dir / "app/official-node-packs" / f"{key}.zip", publisher="amvar",
+        )
     shutil.copytree(SOURCE_CONFIG_DIR, release_dir / "config", dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("*.local.json", "__pycache__", "*.pyc"))
     requirements_source_file = _resolve_requirements_source_file(artifacts_section)
@@ -501,6 +518,7 @@ def _copy_runtime_assets(
         """仅分发当前源码，保留在开发机上的版本库、暂存包、锁及审计不能进入发行包。"""
         skipped = _ignore_python_cache_copy(directory, names)
         skipped.add(".amvision-node-packs")
+        skipped.update(name for name in names if name.endswith(".egg-info") or name == "build")
         return skipped
 
     _copy_directory_tree(

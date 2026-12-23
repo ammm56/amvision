@@ -32,9 +32,16 @@ class PreviewMemoryExecutionRequest:
     input_bindings: dict = field(default_factory=dict)
     execution_metadata: dict = field(default_factory=dict)
     target_node_id: str | None = None
-    entry_key: str = field(default="invoke", init=False)
+    entry_id: str | None = None
     input_port: str | None = None
     input_display: CloudInputDisplayOptions | None = None
+
+    @property
+    def entry_key(self) -> str:
+        """只信任快照中已启用的入口，忽略外部输入中的路由信息。"""
+        from .entry_scope import preview_entry_key
+
+        return preview_entry_key(self.template, self.entry_id)
 
 
 class PreviewMemoryExecutionService(SnapshotExecutionService):
@@ -42,6 +49,12 @@ class PreviewMemoryExecutionService(SnapshotExecutionService):
 
     def execute(self, request: PreviewMemoryExecutionRequest):
         """显式标识编辑器执行，不以是否订阅进度来判断文件副作用策略。"""
+        if request.entry_id is not None:
+            from .entry_scope import checked_entry_template
+
+            checked_entry_template(
+                request.template, request.entry_id, self.runtime_registry.get_node_definition
+            )
         if request.input_display is not None:
             from backend.service.application.errors import InvalidRequestError
 

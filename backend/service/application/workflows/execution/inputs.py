@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from backend.contracts.workflows.workflow_graph import NodeDefinition, WorkflowGraphTemplate
+
+from backend.contracts.workflows.node_roles import is_image_display
 from backend.service.application.errors import InvalidRequestError
 
 
@@ -151,7 +153,7 @@ def resolve_node_inputs(
             resolved_inputs[port.name] = () if port.multiple else None
             continue
 
-        if (node_definition.node_type_id == "core.io.image-preview"
+        if (is_image_display(node_definition.node_type_id)
                 and port.name == "presentation" and resolved_values[0] is None):
             raise InvalidRequestError(
                 "已连接的 Presentation 未返回有效 Body",

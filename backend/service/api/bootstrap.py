@@ -391,7 +391,14 @@ class LoadBackendServiceNodeCatalogStep:
             if getattr(getattr(runtime, "node_catalog_registry", None), "sync_on_read", False):
                 from backend.nodes.node_pack_installation import NodePackInstallation
 
-                NodePackInstallation(runtime.node_pack_loader.custom_nodes_root_dir).initialize()
+                from pathlib import Path
+
+                from backend.nodes.official_packages import initialize_catalog
+
+                initialize_catalog(
+                    NodePackInstallation(runtime.node_pack_loader.custom_nodes_root_dir),
+                    Path(__file__).resolve().parents[3] / "official-node-packs",
+                )
             runtime.node_pack_loader.refresh()
         if not getattr(getattr(runtime, "startup_progress", None), "enabled", False):
             self.load_handlers(runtime)
@@ -958,7 +965,10 @@ class BackendServiceBootstrap(
             "directory-watch": DirectoryWatchTriggerAdapter(
                 dataset_storage_root_dir=str(dataset_storage.root_dir)
             ),
-            "plc-register": PlcRegisterTriggerAdapter(),
+            "plc-register": PlcRegisterTriggerAdapter(
+                bind_reader=workflow_runtime_worker_manager.project_runtime.bind_reader,
+                resource_root=settings.custom_nodes.installation_root or dataset_storage.root_dir,
+            ),
             "zeromq-topic": ZeroMqTriggerAdapter(
                 local_buffer_writer=local_buffer_broker_supervisor,
                 runtime_config=settings.zeromq_trigger.to_runtime_config(),
@@ -974,10 +984,12 @@ class BackendServiceBootstrap(
                 runtime_service=trigger_workflow_runtime_service
             ),
         )
+        workflow_runtime_worker_manager.continuations.service = trigger_workflow_runtime_service
+        workflow_runtime_worker_manager.graph_runtime = trigger_workflow_runtime_service.get_workflow_app_runtime
         workflow_runtime_worker_manager.graph_invoke = (
             trigger_workflow_runtime_service.invoke_workflow_app_runtime_with_response
         )
-        workflow_runtime_worker_manager.trigger_health = trigger_source_supervisor.get_health
+        workflow_runtime_worker_manager.listener_identity = trigger_source_supervisor.listener_identity
         return BackendServiceRuntime(
             settings=settings,
             async_inference_service_id=async_inference_service_id,

@@ -46,6 +46,18 @@ function buildParameters() {
   })
 }
 
+describe('工作流的项目范围', () => {
+  it('服务使用应用项目和调用身份，自定义节点仍显示自己的字段', () => {
+    const { nodeParameterFieldsForNode } = buildParameters()
+    const fields = ['project_id', 'created_by'].map(parameter_name => ({ ...jsonObjectField, parameter_name }))
+    fields.push(jsonObjectField)
+    const definition = { parameter_ui_schema: { groups: [], fields } } as unknown as NodeDefinition
+    const node = { ...graphNode, node_type_id: 'core.service.dataset-export.submit' }
+    expect(nodeParameterFieldsForNode({ node, definition })).toEqual([jsonObjectField])
+    expect(nodeParameterFieldsForNode({ node: graphNode, definition })).toEqual(fields)
+  })
+})
+
 describe('useWorkflowNodeParameters color-map', () => {
   it('容量按 MB 编辑，时间使用整数秒，保存后无损回读', () => {
     const parameters = buildParameters()

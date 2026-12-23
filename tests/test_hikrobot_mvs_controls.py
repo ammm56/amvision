@@ -392,7 +392,7 @@ def test_external_workflow_document(industrial):
     import json
     from pathlib import Path
 
-    from backend.nodes.core_nodes.io.image.image_preview import (
+    from backend.service.application.workflows.host_operations.io.image.image_preview import (
         CORE_NODE_SPEC as preview,
     )
 

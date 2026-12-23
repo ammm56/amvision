@@ -1,0 +1,652 @@
+{
+  "format_id": "amvision.custom-node-catalog.v1",
+  "payload_contracts": [],
+  "node_definitions": [
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.ui.image-preview",
+      "display_name": "Image Preview",
+      "category": "core.ui.preview",
+      "description": "把图片引用转换成可直接进入 HTTP 响应的预览 body。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "results",
+          "display_name": "Results",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "presentation",
+          "display_name": "Display Data",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "presentation_context",
+          "display_name": "Data Context",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "image",
+          "display_name": "Image",
+          "payload_type_id": "image-ref.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "标题",
+            "description": "图片预览卡片显示名称。",
+            "default": "Image Preview"
+          },
+          "response_transport_mode": {
+            "type": "string",
+            "title": "返回方式",
+            "description": "正式响应可返回 inline-base64 或 storage-ref；编辑器预览统一使用内存显示，保存位置单独控制持久化。",
+            "enum": [
+              "inline-base64",
+              "storage-ref"
+            ],
+            "default": "inline-base64"
+          },
+          "save_location": {
+            "type": "string",
+            "title": "保存位置",
+            "description": "可选保存位置；相对路径写入 ObjectStore，绝对路径写入本地磁盘。",
+            "default": ""
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "ui.preview",
+        "response.body"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "display.image-preview",
+        "display_v1": {
+          "renderer": "image-preview",
+          "output": "body"
+        }
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.ui.table-preview",
+      "display_name": "Table Preview",
+      "category": "core.ui.preview",
+      "description": "把对象列表整形成可直接进入 HTTP 响应的表格预览 body。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "items",
+          "display_name": "Items",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "empty_text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "default": [
+              {
+                "key": "class_name",
+                "label": "Class",
+                "path": "class_name"
+              },
+              {
+                "key": "score",
+                "label": "Score",
+                "path": "score"
+              },
+              {
+                "key": "bbox_xyxy",
+                "label": "BBox",
+                "path": "bbox_xyxy"
+              }
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "default_value": {}
+              },
+              "required": [
+                "key"
+              ]
+            }
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "ui.preview",
+        "response.body"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "display.table-preview",
+        "display_v1": {
+          "renderer": "table-preview",
+          "output": "body"
+        }
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.ui.value-display",
+      "display_name": "Value Display",
+      "category": "core.ui.preview",
+      "description": "选择字段、格式和状态颜色，独立显示或与图片组合。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "value",
+          "display_name": "Value",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "context",
+          "display_name": "Context",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Display Data",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "appearance": {
+            "type": "object",
+            "title": "Appearance",
+            "x-ui-widget": "display-appearance",
+            "additionalProperties": false,
+            "properties": {
+              "panel_width": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 100,
+                "maximum": 1600,
+                "default": null
+              },
+              "panel_height": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 80,
+                "maximum": 1200,
+                "default": null
+              },
+              "font_size": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 72,
+                "default": 13
+              },
+              "status_font_size": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 120,
+                "default": 20
+              },
+              "background_opacity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "default": 78
+              },
+              "background_color": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              }
+            }
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": "Value Display",
+            "maxLength": 128
+          },
+          "fields": {
+            "type": "array",
+            "title": "Fields",
+            "x-ui-widget": "object-rows",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "label"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "title": "Path"
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "title": "Label"
+                },
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "integer",
+                    "number",
+                    "percent",
+                    "status"
+                  ],
+                  "default": "text",
+                  "title": "Format"
+                },
+                "precision": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6,
+                  "default": 2,
+                  "title": "Precision"
+                },
+                "states": {
+                  "type": "object",
+                  "title": "State Colors",
+                  "x-ui-widget": "state-colors",
+                  "additionalProperties": {
+                    "type": "string",
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "success",
+                          "danger",
+                          "warning",
+                          "neutral"
+                        ]
+                      },
+                      {
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      }
+                    ]
+                  }
+                },
+                "label_color": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "title": "Label Color",
+                  "x-ui-widget": "display-color",
+                  "pattern": "^#[0-9A-Fa-f]{6}$"
+                },
+                "value_color": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "title": "Value Color",
+                  "x-ui-widget": "display-color",
+                  "pattern": "^#[0-9A-Fa-f]{6}$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "ui.preview",
+        "response.body"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "display.value-display",
+        "display_v1": {
+          "renderer": "value-display",
+          "output": "body"
+        }
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.ui.value-preview",
+      "display_name": "Value Preview",
+      "category": "core.ui.preview",
+      "description": "把 value.v1、roi.v1 或 roi-list.v1 转成 workflow editor 和 HTTP 响应可显示的 JSON 预览 body。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "geometry",
+          "display_name": "Geometry",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "value",
+          "display_name": "Value",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "roi",
+          "display_name": "ROI",
+          "payload_type_id": "roi.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        },
+        {
+          "name": "rois",
+          "display_name": "ROIs",
+          "payload_type_id": "roi-list.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "display_mode": {
+            "type": "string",
+            "title": "Display Mode",
+            "enum": [
+              "json",
+              "table"
+            ],
+            "default": "json"
+          },
+          "columns": {
+            "type": "array",
+            "title": "Columns",
+            "maxItems": 32,
+            "x-ui-widget": "object-rows",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "label"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "title": "Key"
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "title": "Label"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "title": "Field Path"
+                },
+                "format": {
+                  "type": "string",
+                  "title": "Format",
+                  "default": "value",
+                  "enum": [
+                    "value",
+                    "unit",
+                    "result",
+                    "decision-state",
+                    "validity",
+                    "reason"
+                  ]
+                }
+              }
+            }
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "default": "Value Preview",
+            "title": "标题",
+            "description": "JSON 预览卡片显示名称。"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Path",
+            "description": "可选点分路径；例如 items.0.class_name，只预览某个子字段。"
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "ui.preview",
+        "response.body"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "display.value-preview",
+        "display_v1": {
+          "renderer": "value-preview",
+          "output": "body"
+        }
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.ui.frame-window-preview",
+      "display_name": "Frame Window Preview",
+      "category": "core.ui.preview",
+      "description": "把 frame-window.v1 采样整理成 gallery-preview response body，方便在 workflow editor 中直接预览多帧结果。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "frames",
+          "display_name": "Frames",
+          "payload_type_id": "frame-window.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "标题",
+            "description": "帧窗口预览卡片显示名称。",
+            "default": "Frame Window Preview"
+          },
+          "sample_mode": {
+            "type": "string",
+            "title": "采样模式",
+            "description": "uniform 均匀抽样整个窗口；head 只展示前几帧。",
+            "enum": [
+              "uniform",
+              "head"
+            ],
+            "default": "uniform"
+          },
+          "max_items": {
+            "type": "integer",
+            "title": "最大帧数",
+            "description": "最多输出多少张预览帧。",
+            "minimum": 1,
+            "default": 6
+          },
+          "response_transport_mode": {
+            "type": "string",
+            "title": "返回方式",
+            "description": "inline-base64 直接携带图片；storage-ref 适合较大帧窗口或 Preview Run artifact 复用。",
+            "enum": [
+              "inline-base64",
+              "storage-ref"
+            ],
+            "default": "inline-base64"
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "ui.preview",
+        "response.body",
+        "video.frame-window"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.ui-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "display.frame-window-preview",
+        "display_v1": {
+          "renderer": "frame-window-preview",
+          "output": "body"
+        }
+      }
+    }
+  ]
+}

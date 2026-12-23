@@ -19,6 +19,7 @@ export interface WorkflowPreviewRunUiOptions {
   extensionActive?: () => boolean
   preserveImageViewerNodeId?: string | null
   targetNodeId?: string | null
+  entryId?: string
   inputPort?: string
   inputDisplay?: WorkflowPreviewInputDisplay
   /** 只替换本次输入检查快照，不写回节点或已保存草稿。 */
@@ -133,8 +134,8 @@ export function useWorkflowSaveRunOrchestration(options: WorkflowSaveRunOrchestr
     const scopeNodeId=uiOptions.inputPort?inputEdges[0]?.source_node_id:targetNodeId
     const scopedInputBindings = directInputs.length
       ? application.bindings.filter(binding=>binding.direction==='input'&&binding.template_port_id===directInputs[0]!.input_id)
-      : scopeNodeId
-      ? collectNodeScopeInputBindings(template, application, scopeNodeId)
+      : scopeNodeId || uiOptions.entryId
+      ? collectNodeScopeInputBindings(template, application, scopeNodeId, uiOptions.entryId)
       : undefined
     const revision = options.previewRevision?.(template, targetNodeId, uiOptions.inputPort)
     const canSubmit = () => isCurrent() && revision === options.previewRevision?.(template, targetNodeId, uiOptions.inputPort) &&
@@ -156,7 +157,7 @@ export function useWorkflowSaveRunOrchestration(options: WorkflowSaveRunOrchestr
       displayOptions: { reopenImageViewerNodeId: preserveImageViewerNodeId, isCurrent },
       executionScope: targetNodeId && uiOptions.inputPort ? {kind:'node-input',targetNodeId,inputPort:uiOptions.inputPort,...(uiOptions.inputDisplay?{inputDisplay:structuredClone(uiOptions.inputDisplay)}:{})} : targetNodeId
         ? { kind: 'node', targetNodeId }
-        : { kind: 'application' },
+        : uiOptions.entryId ? { kind: 'entry-v1', entryId: uiOptions.entryId } : { kind: 'application' },
     })
     if (!previewRun || options.workflowApp.value !== sourceDocument) return
     // 受理响应不代表完成；会话统一处理终态与刷新恢复。
@@ -173,9 +174,10 @@ export function useWorkflowSaveRunOrchestration(options: WorkflowSaveRunOrchestr
 function collectNodeScopeInputBindings(
   template: WorkflowGraphTemplate,
   application: FlowApplication,
-  targetNodeId: string,
+  targetNodeId: string | null | undefined,
+  entryId?: string,
 ): FlowApplicationBinding[] {
-  const scopedNodeIds = previewScopeNodeIds(template, targetNodeId)
+  const scopedNodeIds = previewScopeNodeIds(template, targetNodeId, entryId)
   const scopedTemplateInputIds = new Set(
     template.template_inputs
       .filter((input) => scopedNodeIds.has(input.target_node_id))

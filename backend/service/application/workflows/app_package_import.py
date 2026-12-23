@@ -16,7 +16,7 @@ from backend.service.infrastructure.integrations.directory._directory_trigger_su
     parse_directory_watch_trigger_config,
 )
 from backend.service.infrastructure.integrations.modbus.plc_register_trigger_adapter import (
-    _parse_trigger_config,
+    _parse_trigger_config, parse_point_trigger,
 )
 
 from .app_package_archive import check_config, digest, encode
@@ -51,7 +51,7 @@ def trigger_request(row, project_id, runtime_id, revision_id, trigger_id):
 class AppPackageService(AppPackageExport):
     """导入确认时再次使用与预览相同的检查，避免客户端绕开校验。"""
 
-    def _check_trigger(self, row, contract, endpoints):
+    def _check_trigger(self, row, contract, endpoints, device_routes=None):
         """复用触发创建、协议参数解析和资源占用规则，不打开连接。"""
         kind = row.trigger_kind
         if kind not in self.triggers.list_available_trigger_kinds():
@@ -81,7 +81,7 @@ class AppPackageService(AppPackageExport):
                 raise InvalidRequestError(f"输入 {binding} 缺少来源或固定值")
         from .input_contracts import contract_for_entry
 
-        contract = contract_for_entry(contract, "trigger:" + request.display_name.strip())
+        contract = contract_for_entry(contract, request.entry_id, request.trigger_kind)
         problems = _find_trigger_contract_mapping_issues(
             contract=contract,
             trigger_kind=kind,
@@ -131,7 +131,13 @@ class AppPackageService(AppPackageExport):
         elif kind == "plc-register":
             if request.submit_mode != "async":
                 raise InvalidRequestError("PLC 寄存器只支持异步提交")
-            _parse_trigger_config(request)
+            if "read_node_id" in request.transport_config:
+                binding = (device_routes or {}).get(request.transport_config["read_node_id"])
+                if not binding or binding[0].driver != "modbus-tcp" or binding[0].action != "read":
+                    raise InvalidRequestError("请先完成项目设备映射并选择本版本的 PLC 读取节点")
+                parse_point_trigger(request, binding[1], binding[2])
+            else:
+                _parse_trigger_config(request)
         elif kind != "local-shared-memory":
             raise InvalidRequestError("此协议尚未支持应用迁移")
 
@@ -196,6 +202,7 @@ class AppPackageService(AppPackageExport):
         ready = not issues
         documents = {}
         snapshots = {}
+        device_routes = {}
         changes = []
         for key, doc in [
             ("draft", target.application),
@@ -234,6 +241,8 @@ class AppPackageService(AppPackageExport):
                     } != snapshot.contract:
                         raise InvalidRequestError("发布版本输入输出契约不一致")
                 if ready:
+                    from .project_runtime.catalog import validate_bindings
+                    device_routes[key] = validate_bindings(self.versions, self.project, app_id, doc.template)
                     service.validate_application(
                         project_id=self.project,
                         application=doc.application,
@@ -271,6 +280,7 @@ class AppPackageService(AppPackageExport):
         endpoints = []
         contracts = {v.key: v.contract for v in target.versions}
         bindings = {r.key: contracts[r.version] for r in target.runtimes}
+        source_routes = {r.key: device_routes.get(r.version) for r in target.runtimes}
         for runtime in target.runtimes:
             try:
                 normalize_app_runtime_create_request(
@@ -289,7 +299,7 @@ class AppPackageService(AppPackageExport):
                 )
         for row in target.triggers:
             try:
-                self._check_trigger(row, bindings[row.runtime], endpoints)
+                self._check_trigger(row, bindings[row.runtime], endpoints, source_routes[row.runtime])
             except (
                 ServiceError,
                 ValueError,

@@ -13,6 +13,7 @@
         <time :datetime="lastRun.finished_at">{{ formatSystemDateTime(lastRun.finished_at) }}</time>
       </span>
       <div class="runtime-app-mode__actions">
+        <PreviewGroupSelect :groups="snapshot?.execution_groups" :model-value="groupId" @select="switchGroup" />
         <Button variant="secondary" :disabled="loading" @click="load(runtimeId)">{{ t('common.refresh') }}</Button>
         <Button v-if="snapshot && canAccessPage(sessionStore.currentUser, 'workflow-monitor')" variant="secondary" @click="router.push(`/workflows/runtime/${encodeURIComponent(runtimeId)}/monitor`)">{{ t('workflowEditor.runtimePreview.title') }}</Button>
         <Button v-if="snapshot && canAccessPage(sessionStore.currentUser, 'workflow-apps')" variant="secondary" @click="router.push(`/workflows/apps/${snapshot.application_id}`)">{{ t('workflowEditor.runtimePreview.back') }}</Button>
@@ -65,6 +66,7 @@
 </template>
 
 <script setup lang='ts'>
+import { displayRole } from '../node-roles'
 import PageLoading from '@/shared/ui/feedback/PageLoading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/shared/api/error'
@@ -79,6 +81,7 @@ import WorkflowAppModeDisplayGrid from '../components/WorkflowAppModeDisplayGrid
 import WorkflowAppModeInputPanel from '../components/WorkflowAppModeInputPanel.vue'
 import WorkflowPreviewViewers from '../components/WorkflowPreviewViewers.vue'
 import { useWorkflowAppModeInputs } from '../app-mode/useWorkflowAppModeInputs'
+import PreviewGroupSelect from '../project/PreviewGroupSelect.vue'
 import { useRuntimePreview } from '../preview/useRuntimePreview'
 import { readWorkflowInputLabel } from '../preview/workflow-input-labels'
 import { invokeWorkflowAppRuntime } from '../services/workflow-runtime.service'
@@ -86,27 +89,31 @@ import { orderWorkflowAppContractInputs } from '../app-mode/workflow-app-mode'
 import type { WorkflowGraphNode } from '../types'
 
 const sessionStore = useSessionStore()
-const canInvoke = computed(() => canInvokeWorkflow(sessionStore.currentUser))
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 
+
 const PREVIEW_NODE_LABELS: Record<string, { key: string; defaultTitle: string }> = {
-  'core.io.image-preview': { key: 'workflowEditor.appMode.previewImage', defaultTitle: 'Image Preview' },
-  'core.io.value-preview': { key: 'workflowEditor.appMode.previewValue', defaultTitle: 'Value Preview' },
-  'core.io.table-preview': { key: 'workflowEditor.appMode.previewTable', defaultTitle: 'Table Preview' },
-  'core.io.frame-window-preview': { key: 'workflowEditor.appMode.previewFrameWindow', defaultTitle: 'Frame Window Preview' },
+  'image-preview': { key: 'workflowEditor.appMode.previewImage', defaultTitle: 'Image Preview' },
+  'value-preview': { key: 'workflowEditor.appMode.previewValue', defaultTitle: 'Value Preview' },
+  'table-preview': { key: 'workflowEditor.appMode.previewTable', defaultTitle: 'Table Preview' },
+  'frame-window-preview': { key: 'workflowEditor.appMode.previewFrameWindow', defaultTitle: 'Frame Window Preview' },
 }
 
 const LOCALIZED_RUN_STATES = new Set(['queued', 'running', 'paused', 'succeeded', 'failed', 'timed_out', 'cancelled'])
 
 const runtimeId = computed(() => String(route.params.workflowRuntimeId || ''))
-const { snapshot, error, loading, status, lastRun, displays, load } = useRuntimePreview()
+const { snapshot, error, loading, status, lastRun, displays, load, groupId, switchGroup } = useRuntimePreview()
 const appMode = computed(() => snapshot.value?.app_mode ?? null)
+const routes = computed(() => snapshot.value?.contract.entry_routes_v2)
+const invokeRoute = computed(() => routes.value?.find(row => row.kind === 'invoke'))
+const canInvoke = computed(() => canInvokeWorkflow(sessionStore.currentUser) && (!routes.value
+  || Boolean(invokeRoute.value && (!groupId.value || invokeRoute.value.group_id === groupId.value))))
 const inputs = computed(() => orderWorkflowAppContractInputs(
   snapshot.value?.application,
   snapshot.value?.contract,
-))
+).filter(input => !routes.value || invokeRoute.value?.inputs.includes(input.binding_id)))
 const inputLabels = computed<Record<string, string>>(() => Object.fromEntries(
   inputs.value.map((input) => [input.binding_id, resolveInputLabel(input.binding_id, input.template_port_id)]),
 ))
@@ -157,10 +164,9 @@ function resolveInputLabel(bindingId: string, templatePortId: string): string {
 }
 
 function resolveNodeTitle(node: WorkflowGraphNode): string {
-  const localized = PREVIEW_NODE_LABELS[node.node_type_id]
-  const definitionTitle = readText(snapshot.value?.node_definitions?.find(
-    (definition) => definition.node_type_id === node.node_type_id,
-  )?.display_name)
+  const definition = snapshot.value?.node_definitions?.find(item => item.node_type_id === node.node_type_id)
+  const localized = PREVIEW_NODE_LABELS[displayRole(node.node_type_id, definition)]
+  const definitionTitle = readText(definition?.display_name)
   const configuredTitle = readText(node.ui_state.title) || readText(node.parameters.title)
   if (configuredTitle && configuredTitle !== localized?.defaultTitle && configuredTitle !== definitionTitle) {
     return configuredTitle

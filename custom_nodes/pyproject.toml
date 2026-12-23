@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amvar-node-libraries"
+version = "0.1.10"
+requires-python = ">=3.12"
+description = "宿主与官方节点共同使用的协议、坐标和文本处理库"
+
+[tool.setuptools]
+include-package-data = false
+packages = ["amvar_modbus", "amvar_yolo", "amvar_text", "amvar_metrology"]
+
+[tool.setuptools.package-dir]
+amvar_metrology = "opencv_nodes/shared/metrology"
+amvar_modbus = "plc_nodes/backend/modbus"
+amvar_yolo = "yoloe_open_vocab_nodes/backend/detection"
+amvar_text = "yoloe_open_vocab_nodes/backend/text"

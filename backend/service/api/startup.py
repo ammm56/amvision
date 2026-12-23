@@ -126,10 +126,17 @@ class ProductionRecovery:
             for source in plan.sources:
                 key = ("triggers", getattr(source, "trigger_source_id", source))
                 (deferred if self.progress.background and key in self.progress.background else immediate).append(source)
-            if immediate:
-                self.pending.append(replace(plan, sources=tuple(immediate), required=True))
-            if deferred:
-                self.pending.append(replace(plan, sources=tuple(deferred), required=False))
+            for required, items in ((True, immediate), (False, deferred)):
+                if not items:
+                    continue
+                if not plan.routes:
+                    self.pending.append(replace(plan, sources=tuple(items), required=required))
+                    continue
+                from backend.service.application.workflows.startup_dependencies import trigger_channels
+
+                for source in items:
+                    channels = trigger_channels(plan.routes, source)
+                    self.pending.append(replace(plan, sources=(source,), required=required, channels=channels))
         self.progress.trigger_total = sum(len(item.sources) for item in plans)
         self.configs = {}
 
@@ -170,6 +177,22 @@ class ProductionRecovery:
                 return False
         return True
 
+    @staticmethod
+    def _worker_ready(plan, observed) -> bool:
+        """启监听前检查自身组、设备和所依赖的必需组。真实模型状态由 _channels_ready 单独核对。"""
+        if (plan.channels is None or observed.get("revision_id") != plan.revision_id
+                or observed.get("generation") != plan.generation):
+            return False
+        if not plan.routes:
+            return observed.get("ready") is True
+        from backend.service.application.workflows.readiness import assess
+
+        # 此时还没有监听，不能以监听自身为先决条件。绑定已由 trigger_channels 校验。
+        status = assess(plan.routes, observed, dict.fromkeys(plan.channels, True))
+        entry = getattr(plan.sources[0], "entry_id", None)
+        selected = status["entries"].get(f"trigger:{entry}" if entry else "invoke")
+        return bool(selected and selected["ready"])
+
     def _advance(self, control_ready: bool) -> None:
         """只处理本轮已结束恢复的运行版本，监听前再次锁定版本并验证映射。"""
         progress = self.progress
@@ -187,9 +210,7 @@ class ProductionRecovery:
                 break
             problem = None
             observed = workers.get(plan.runtime_id, {})
-            if (plan.channels is None or observed.get("ready") is not True
-                    or observed.get("revision_id") != plan.revision_id
-                    or observed.get("generation") != plan.generation):
+            if not self._worker_ready(plan, observed):
                 problem = "工作流实例或运行快照未就绪"
             elif plan.channels:
                 try:

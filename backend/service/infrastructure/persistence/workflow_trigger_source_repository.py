@@ -67,6 +67,7 @@ class SqlAlchemyWorkflowTriggerSourceRepository:
             existing_record.display_name = trigger_source.display_name
             existing_record.trigger_kind = trigger_source.trigger_kind
             existing_record.workflow_runtime_id = trigger_source.workflow_runtime_id
+            existing_record.entry_id = trigger_source.entry_id
             existing_record.submit_mode = trigger_source.submit_mode
             existing_record.enabled = trigger_source.enabled
             existing_record.desired_state = trigger_source.desired_state
@@ -285,6 +286,7 @@ class SqlAlchemyWorkflowTriggerSourceRepository:
             display_name=trigger_source.display_name,
             trigger_kind=trigger_source.trigger_kind,
             workflow_runtime_id=trigger_source.workflow_runtime_id,
+            entry_id=trigger_source.entry_id,
             submit_mode=trigger_source.submit_mode,
             enabled=trigger_source.enabled,
             desired_state=trigger_source.desired_state,
@@ -322,6 +324,7 @@ class SqlAlchemyWorkflowTriggerSourceRepository:
             display_name=record.display_name,
             trigger_kind=record.trigger_kind,
             workflow_runtime_id=record.workflow_runtime_id,
+            entry_id=record.entry_id,
             submit_mode=record.submit_mode,
             enabled=record.enabled,
             desired_state=record.desired_state,

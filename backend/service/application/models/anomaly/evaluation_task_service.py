@@ -57,6 +57,8 @@ class AnomalyEvaluationTaskRequest:
     pixel_threshold_override: float | None = None
     device: str = "auto"
     display_name: str = ""
+    # 工作流可指定预期算法，按版本查询后在入队前核对。
+    expected_model_type: str | None = None
 
 
 def submit_anomaly_model_evaluation(
@@ -76,6 +78,8 @@ def submit_anomaly_model_evaluation(
             raise ResourceNotFoundError("找不到当前项目的异常检测模型版本")
         if model.task_type != ANOMALY_TASK_TYPE:
             raise InvalidRequestError("所选模型版本不属于 anomaly 任务")
+        if request.expected_model_type and request.expected_model_type != model.model_type:
+            raise InvalidRequestError("节点选择的算法与模型版本不一致")
 
         files = uow.model_files.list_model_files(model_version_id=version.model_version_id)
         checkpoint_file = next(
@@ -106,6 +110,8 @@ def submit_anomaly_model_evaluation(
                 raise ResourceNotFoundError("找不到当前项目的异常评估数据集导出")
             if export.task_type != ANOMALY_TASK_TYPE or export.status != "completed" or not export.manifest_object_key:
                 raise InvalidRequestError("所选异常评估数据集导出不可用")
+            if request.dataset_version_id and request.dataset_version_id != export.dataset_version_id:
+                raise InvalidRequestError("评估数据集版本与导出不一致")
             dataset_export_id = export.dataset_export_id
             dataset_version_id = export.dataset_version_id
             manifest_key = export.manifest_object_key

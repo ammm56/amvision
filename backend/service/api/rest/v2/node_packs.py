@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Iterator
 from concurrent.futures import Future
 from functools import partial
@@ -54,6 +55,7 @@ def _store(request: Request, principal: AuthenticatedPrincipal) -> NodePackInsta
     impact = getattr(state, "node_pack_impact", None)
     return NodePackInstallation(
         state.node_pack_root,
+        development=os.environ.get("AMVISION_DEV_NODE_REBUILD") == "1",
         impact=partial(impact, visible_project_ids=principal.project_ids) if impact else None,
     )
 

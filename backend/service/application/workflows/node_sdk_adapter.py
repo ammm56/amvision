@@ -424,8 +424,29 @@ def _adapt(
                     devices = bind_devices(
                         request, control, leases, manifest, invocation_id
                     )
+                device_action = None
+
+                def reserve_device(identity):
+                    """短连接须在动态参数解析后、真正通信前占用同一物理键。"""
+                    from backend.service.application.workflows.node_resources import resource_usage
+
+                    control.checkpoint()
+                    context = request.runtime_context
+                    root = getattr(context, "node_pack_root", None) or getattr(getattr(context, "dataset_storage", None), "root_dir", None)
+                    if not root or not isinstance(identity, str) or not identity.startswith("device:"):
+                        raise InvalidRequestError("无法核对设备物理身份")
+                    leases.enter_context(resource_usage(root, [identity]))
+                    control.checkpoint()
+
+                if "device_operation_v1" in node.metadata:
+                    project = getattr(request.runtime_context, "project_worker", None)
+                    if project is None or "device.provider" not in manifest.capabilities:
+                        raise InvalidRequestError("该设备操作仅允许在已启动的工作流实例中执行")
+                    device_action = project.bind(request.node_id, values, control)
                 result = handler(
                     Invocation(
+                        device_action=device_action,
+                        reserve_device=reserve_device if "device.provider" in manifest.capabilities and not inspecting else None,
                         node_pack_id=manifest.node_pack_id,
                         node_pack_version=manifest.version,
                         definition=definition,
@@ -452,7 +473,7 @@ def _adapt(
                             manifest.node_pack_id,
                             manifest.version,
                         )
-                        if "model.pool" in manifest.capabilities
+                        if {"model.pool", "session.pool"}.intersection(manifest.capabilities)
                         else None,
                         run_resource=bind_run_resource(
                             request, control, manifest.node_pack_id, manifest.version
@@ -627,8 +648,18 @@ def register_sdk(
         }
     )
     handlers = {}
+    bound_operations = {}
     models = {}
     by_type = {node.node_type_id: node for node in nodes}
+
+    def register_operation(key, name):
+        """操作由宿主执行，节点作者不能获得内部执行请求或直接进入服务层。"""
+        from .node_operations import bind_operation
+
+        if not active or key not in definitions or key in handlers:
+            raise ValueError("无效的操作登记")
+        bound_operations[key] = bind_operation(by_type[key], name, manifest.capabilities)
+        handlers[key] = None
 
     def register_model(key, provider):
         """加载器由宿主生成 model 输出，禁止作者另行登记或冒用其他包的类型。"""
@@ -698,6 +729,28 @@ def register_sdk(
             raise ValueError("Worker 启动登记无效")
         add(startups, (keys,), keys, callback, 2)
 
+    providers = {}
+
+    def register_device_provider(key, provider):
+        """驱动只能登记本包操作节点已经声明的协议，注册过程不得连接设备。"""
+        from amvar_node_sdk.devices import DeviceProvider
+
+        if (
+            not active or not isinstance(provider, DeviceProvider)
+            or key in providers or not any(
+                node.metadata.get("device_operation_v1", {}).get("driver") == key for node in nodes
+            )
+        ):
+            raise ValueError("设备提供方无效或未声明")
+        for callback, arity in (
+            (provider.identity, 1), (provider.channel, 2), (provider.open, 2),
+            (provider.execute, 5), (provider.close, 1),
+        ):
+            if inspect.iscoroutinefunction(callback):
+                raise ValueError("设备提供方仅支持同步方法")
+            inspect.signature(callback).bind(*([None] * arity))
+        providers[key] = provider
+
     inspectors = {}
 
     def register_inspector(key, port, callback):
@@ -722,6 +775,10 @@ def register_sdk(
                 lambda key, callback: add(handlers, definitions, key, callback, 1),
                 lambda key, callback: add(exports, expected, key, callback, 2),
                 register_model,
+                register_operation=register_operation if "operation.v1" in manifest.capabilities else None,
+                register_device_provider=register_device_provider
+                if "device.provider" in manifest.capabilities
+                else None,
                 register_input_inspector=register_inspector
                 if {"cloud.process", "cloud.preview"}.issubset(manifest.capabilities)
                 else None,
@@ -739,6 +796,9 @@ def register_sdk(
         if (
             result is not None
             or handlers.keys() != definitions.keys()
+            or bound_operations.keys() != {
+                key for key, node in by_type.items() if "operation_v1" in node.metadata
+            }
             or exports.keys() != expected
         ):
             raise ValueError("登记与声明不符")
@@ -763,6 +823,9 @@ def register_sdk(
     }
     for node in nodes:
         key = node.node_type_id
+        if key in bound_operations:
+            registry.register_python_callable(node, bound_operations[key])
+            continue
         registry.register_python_callable(
             node,
             _adapt(
@@ -793,6 +856,8 @@ def register_sdk(
             ),
         )
 
+    for driver, provider in providers.items():
+        registry.register_device_provider(driver, manifest.node_pack_id, manifest.version, provider)
     if startups or previews:
         from .node_sdk_devices import bind_startup, preview_selector
 
