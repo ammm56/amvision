@@ -166,11 +166,18 @@ test('App Mode submits real public inputs and displays the matching Runtime resu
     }
   }
 
+  for (const [width, height] of [[1024, 768], [800, 600], [900, 1000]] as const) {
+    await page.setViewportSize({ width, height })
+    const geometry = await page.locator('.runtime-app-mode__body').evaluate((element) => {
+      const inputs = element.querySelector('.app-mode-inputs')!.getBoundingClientRect()
+      const results = element.querySelector('main')!.getBoundingClientRect()
+      return { gap: results.left - inputs.right, stacked: results.top > inputs.bottom, overflow: element.scrollWidth - element.clientWidth }
+    })
+    expect(geometry.overflow).toBe(0)
+    if (width === 900) expect(geometry.stacked).toBe(true)
+    else expect(geometry.gap).toBeGreaterThan(0)
+  }
   if (screenshotDir) {
-    await page.setViewportSize({ width: 900, height: 1000 })
-    expect(await page.locator('.runtime-app-mode__body').evaluate((element) => (
-      getComputedStyle(element).gridTemplateColumns.split(' ').length
-    ))).toBe(1)
     await page.screenshot({ path: resolve(screenshotDir, 'runtime-app-mode-compact-dark.png'), fullPage: true })
   }
 

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 import { i18n } from '@/platform/i18n'
+import Select from '@/shared/ui/components/Select.vue'
+import WorkflowAppModeLayout from './WorkflowAppModeLayout.vue'
 import WorkflowAppModeConfigDialog from './WorkflowAppModeConfigDialog.vue'
 
 const candidates = [
@@ -90,6 +92,37 @@ describe('WorkflowAppModeConfigDialog', () => {
     const titleInputs = wrapper.findAll('.app-mode-dialog__row input[type="text"]')
     expect(titleInputs.map((input) => (input.element as HTMLInputElement).value)).toEqual(['Image Preview', 'Value Preview'])
     wrapper.unmount()
+  })
+
+  it('调整高度、宽度和顺序后可重开，预览列数不写入应用', async () => {
+    const wrapper = mount(WorkflowAppModeConfigDialog, {
+      global: { plugins: [i18n] },
+      props: { applicationTitle: 'Test', candidates, config: null },
+    })
+    for (const box of wrapper.findAll('input[type=checkbox]')) await box.setValue(true)
+    await wrapper.get('.resize').trigger('keydown', { key: 'ArrowDown' })
+    await wrapper.get('.resize').trigger('keydown', { key: 'ArrowRight' })
+    await wrapper.get('.tile-main').trigger('keydown', { altKey: true, key: 'ArrowDown' })
+    wrapper.getComponent(WorkflowAppModeLayout).getComponent(Select).vm.$emit('update:modelValue', 1)
+    await nextTick()
+    expect(wrapper.find('.resize').exists()).toBe(false)
+    await wrapper.get('footer .ui-button--primary').trigger('click')
+    const config = wrapper.emitted('apply')![0]![0] as import('../app-mode/workflow-app-mode').WorkflowAppModeConfig
+    expect(config).toEqual({
+      format_id: 'amvision.workflow-app-mode.v2', title: '',
+      displays: [
+        { node_id: 'preview-2', output_port: 'body', title: 'Value Preview', size: 'medium' },
+        { node_id: 'preview-1', output_port: 'body', title: 'Image Preview', size: 'wide', rows: 2 },
+      ],
+    })
+    wrapper.unmount()
+    const reopened = mount(WorkflowAppModeConfigDialog, {
+      global: { plugins: [i18n] }, props: { applicationTitle: 'Test', candidates, config },
+    })
+    const tile = reopened.findAll<HTMLElement>('.tile')[1]!.element
+    expect(tile.style.getPropertyValue('--panel-rows')).toBe('2')
+    expect(tile.style.getPropertyValue('--cols-4')).toBe('8')
+    reopened.unmount()
   })
 
   it('上下移动后按显式顺序提交显示项', async () => {

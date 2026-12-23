@@ -87,6 +87,26 @@ describe('runtime preview reconnect', () => {
     vi.unstubAllGlobals()
   })
 
+  it('启动中保持连接提示，直到实例就绪并收到握手才开放交互', async () => {
+    const starting = buildSnapshot(null, 'starting')
+    previewMocks.apiRequest.mockResolvedValueOnce(starting).mockResolvedValueOnce(buildSnapshot('worker', 'running'))
+    let preview!: ReturnType<typeof useRuntimePreview>
+    const wrapper = mount(defineComponent({
+      setup() {
+        preview = useRuntimePreview()
+        return () => h('div')
+      },
+    }))
+    await preview.load(starting.workflow_runtime_id)
+    expect(preview.status.value).toBe('connecting')
+    expect(FakeWebSocket.instances).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(preview.status.value).toBe('connecting')
+    FakeWebSocket.instances[0]!.emitMessage({ format_id: 'amvision.workflow-runtime-preview.v1', state: 'connected' })
+    expect(preview.status.value).toBe('waiting')
+    wrapper.unmount()
+  })
+
   it('follows a stopped runtime to its replacement worker without manual refresh', async () => {
     const first = buildSnapshot('worker-old', 'running')
     const stopped = buildSnapshot(null, 'stopped')

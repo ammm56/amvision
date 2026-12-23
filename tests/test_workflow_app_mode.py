@@ -77,6 +77,25 @@ def _build_definition(*, preview_capability: bool = True) -> NodeDefinition:
     )
 
 
+def test_grid_layout_versions() -> None:
+    """旧版原样输出，扩展尺寸需显式使用 v2。"""
+    item = {"node_id": "preview-1", "output_port": "preview", "title": "图像", "size": "medium"}
+    original = {"format_id": "amvision.workflow-app-mode.v1", "title": "", "displays": [item]}
+    assert WorkflowAppModeConfig.model_validate(original).model_dump(mode="json") == original
+    for layout in ({"rows": 2}, {"size": "quarter"}, {"size": "wide", "rows": 3}, {"size": "three-quarters"}):
+        config = {**original, "displays": [{**item, **layout}]}
+        with pytest.raises(ValidationError):
+            WorkflowAppModeConfig.model_validate(config)
+        config["format_id"] = "amvision.workflow-app-mode.v2"
+        checked = validate_workflow_app_mode_config(
+            application=_build_application(config), template=_build_template(), node_definitions=(_build_definition(),),
+        )
+        assert checked and checked.model_dump(mode="json") == config
+    for value in (0, -1, 4, True, "2", 1.5, None):
+        with pytest.raises(ValidationError):
+            WorkflowAppModeConfig.model_validate({**config, "displays": [{**item, "rows": value}]})
+
+
 def test_control_requires_a_dedicated_event() -> None:
     """操作必须直接经过控件校验，禁止从入口连出旁路。"""
     application = _build_application({

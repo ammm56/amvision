@@ -115,7 +115,7 @@ const points = computed(() => {
 
 <style scoped>
 .field-extension { min-height: 0; overflow: auto; padding: var(--am-space-md); align-content: safe center; }
-.field-widget { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--am-space-md); min-width: 0; padding: var(--am-space-lg); overflow: auto; }
+.field-widget { display: flex; flex-direction: column; justify-content: safe center; align-items: center; gap: 8px; min-width: 0; min-height: 0; padding: 10px 12px; overflow: auto; overflow-wrap: anywhere; container-type: inline-size; }
 .field-widget form { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--am-space-sm); max-width: 100%; }
 .field-widget input {
   min-width: 0; flex: 1 1 110px; width: 100%; height: 36px; padding: 0 10px;
@@ -126,10 +126,18 @@ const points = computed(() => {
 .field-widget input[aria-invalid="true"] { border-color: var(--am-danger-border); }
 .field-widget small[role="alert"] { color: var(--am-danger-text); }
 .field-widget :deep(button) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.field-widget strong { font-size: clamp(22px, 2.5vw, 36px); line-height: 1.15; overflow-wrap: anywhere; }
+.field-widget strong { font-size: clamp(22px, 8cqi, 36px); line-height: 1.15; overflow-wrap: anywhere; }
 .field-widget strong small { font-size: .62em; }
 .field-widget small, .state { color: var(--am-text-muted); }
-.field-widget svg { width: 100%; height: 76px; min-height: 24px; }
+.field-widget svg { width: 100%; height: auto; flex: 1 1 76px; min-height: 26px; max-height: 240px; }
+.field-widget form > span { max-width: 100%; }
+.field-widget strong, .field-widget small { max-width: 100%; }
+.field-widget strong { font-variant-numeric: tabular-nums; }
+.field-widget input { font-size: 16px; }
+@container (width < 245px) {
+  .field-widget form { gap: 5px; }
+  .field-widget input { flex-basis: 70px; padding-inline: 6px; }
+}
 .state::before { content: ''; display: inline-block; width: .55em; height: .55em; border-radius: 50%; margin-inline-end: .4em; background: currentColor; }
 .state.active, .field-widget svg { color: var(--am-action-primary); }
 </style>

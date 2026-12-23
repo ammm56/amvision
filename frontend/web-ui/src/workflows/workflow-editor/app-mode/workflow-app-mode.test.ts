@@ -77,6 +77,20 @@ describe('workflow app mode metadata', () => {
     expect(writeWorkflowAppModeConfig(metadata, null)).toEqual({ retained: true })
   })
 
+  it('扩展布局写入 v2，拒绝旧格式夹带新尺寸及非法行高', () => {
+    const display = { node_id: 'a', output_port: 'body', title: 'A', size: 'three-quarters' as const, rows: 3 }
+    const config = { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [display] }
+    const metadata = writeWorkflowAppModeConfig({ other: true }, config)
+    expect(metadata.other).toBe(true)
+    expect(readWorkflowAppModeConfig(metadata)).toEqual({ ...config, format_id: 'amvision.workflow-app-mode.v2' })
+    expect(readWorkflowAppModeConfig({ app_mode: config })).toBeNull()
+    for (const rows of [0, -1, 1.5, 4, '2', null, true]) {
+      expect(readWorkflowAppModeConfig({ app_mode: {
+        ...config, format_id: 'amvision.workflow-app-mode.v2', displays: [{ ...display, rows }],
+      } })).toBeNull()
+    }
+  })
+
   it('rejects duplicate, empty, or invalid display configuration', () => {
     expect(readWorkflowAppModeConfig({
       app_mode: {

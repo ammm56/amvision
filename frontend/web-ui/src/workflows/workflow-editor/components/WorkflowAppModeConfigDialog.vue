@@ -1,71 +1,80 @@
 <template>
-  <ConfirmDialog size="wide" :title="t('workflowEditor.appMode.configTitle')" :confirm-label="t('workflowEditor.appMode.apply')" :cancel-label="t('common.cancel')" :confirm-disabled="!canApply" confirm-variant="primary" initial-focus="first-field" @cancel="emit('close')" @confirm="apply">
+  <ConfirmDialog size="wide" panel-class="app-layout-dialog" scroll-body :title="t('workflowEditor.appMode.configTitle')" :confirm-label="t('workflowEditor.appMode.apply')" :cancel-label="t('common.cancel')" :confirm-disabled="!canApply" confirm-variant="primary" initial-focus="first-field" @cancel="emit('close')" @confirm="apply">
     <div class="app-mode-dialog">
       <label class="app-mode-dialog__title">
         <span>{{ t('workflowEditor.appMode.pageTitle') }}</span>
         <input v-model="title" data-dialog-initial-focus type="text" maxlength="128" :placeholder="applicationTitle" />
       </label>
 
-      <div class="app-mode-dialog__outputs">
-        <strong>{{ pt('standalone') }}</strong>
-        <p v-if="rows.length === 0">{{ t('workflowEditor.appMode.noPreviewOutputs') }}</p>
-        <TransitionGroup name="app-mode-display-list" tag="div" class="app-mode-dialog__row-list">
-          <div
-            v-for="row in rows"
-            :key="identity(row)"
-            class="app-mode-dialog__row"
-            :class="{ 'app-mode-dialog__row--invalid': row.invalid }"
-          >
-            <span class="app-mode-dialog__identity">
-              <strong>{{ row.node_title }}</strong>
-              <small v-if="row.invalid">{{ t('workflowEditor.appMode.invalidReference') }}</small>
-            </span>
-            <label class="app-mode-dialog__selection">
-              <input v-model="row.selected" type="checkbox" :aria-label="`${panelLabel(row)} · ${row.node_title} · ${row.node_id}`" />
-              <span>{{ panelLabel(row) }}</span>
-            </label>
-            <div class="app-mode-dialog__panel-controls">
-              <label class="app-mode-dialog__control">
-                <span>{{ pt('panelTitle') }}</span>
-                <input v-model="row.title" class="app-mode-dialog__display-title" type="text" maxlength="128" :placeholder="row.node_title" :aria-label="`${row.node_title} · ${row.node_id} · ${pt('panelTitle')}`" :disabled="!row.selected" />
-              </label>
-              <label class="app-mode-dialog__control">
-                <span>{{ pt('panelSize') }}</span>
-                <Select v-model="row.size" :options="sizeOptions" :disabled="!row.selected" :aria-label="`${row.node_title} · ${row.node_id} · ${pt('panelSize')}`" fit-options />
-              </label>
-              <span class="app-mode-dialog__order">
-                <button type="button" :aria-label="t('workflowEditor.appMode.moveUp')" :disabled="!row.selected || isFirstSelected(row)" @click="moveSelected(row, -1)">↑</button>
-                <button type="button" :aria-label="t('workflowEditor.appMode.moveDown')" :disabled="!row.selected || isLastSelected(row)" @click="moveSelected(row, 1)">↓</button>
+      <div class="app-mode-dialog__workspace">
+        <WorkflowAppModeLayout :panels="selectedDisplays" :active="active" @select="selectPanel" @reorder="reorder" @resize="resize" />
+        <div ref="outputs" class="app-mode-dialog__outputs">
+          <strong>{{ pt('standalone') }} · {{ selectedDisplays.length }} / {{ rows.length }}</strong>
+          <p v-if="rows.length === 0">{{ t('workflowEditor.appMode.noPreviewOutputs') }}</p>
+          <TransitionGroup name="app-mode-display-list" tag="div" class="app-mode-dialog__row-list">
+            <div
+              v-for="row in rows"
+              :key="identity(row)"
+              class="app-mode-dialog__row" :data-order="selectedIndex(row)"
+              @focusin="active = row" @click="active = row"
+              :class="{ 'app-mode-dialog__row--invalid': row.invalid, 'is-active': active === row && row.selected }"
+            >
+              <span class="app-mode-dialog__identity">
+                <strong :title="row.node_title"><span v-if="row.selected">{{ selectedIndex(row) + 1 }} · </span>{{ row.node_title }}</strong>
+                <small v-if="row.invalid">{{ t('workflowEditor.appMode.invalidReference') }}</small>
               </span>
-            </div>
-            <div v-if="row.renderer === 'image-preview'" class="app-mode-dialog__usage">
-              <span>{{ pt('presentation') }}</span>
-              <template v-if="row.presentationSource">
-                <strong>{{ row.presentationSource.title }}</strong>
-                <span v-if="!row.presentationSource.enabled" class="app-mode-dialog__warning">{{ pt('disabled') }}</span>
-                <button type="button" :aria-label="`${pt('locate')} · ${row.presentationSource.title} · ${row.presentationSource.nodeId}`" @click="emit('locate', row.presentationSource.nodeId)">{{ pt('locate') }}</button>
-              </template>
-              <span v-else-if="!row.resultSource">{{ pt('imageOnly') }}</span>
-              <template v-if="row.resultSource"><strong>{{ row.resultSource.title }}</strong><span v-if="!row.resultSource.enabled" class="app-mode-dialog__warning">{{ pt('disabled') }}</span><button type="button" @click="emit('locate',row.resultSource.nodeId)">{{ pt('locate') }}</button></template>
-            </div>
-            <div v-if="row.widget?.interactive" class="app-mode-dialog__usage">
-              <template v-if="row.widget.entryId">
-                <strong>{{ pt('source') }} · {{ row.widget.entryId }}</strong>
-                <button type="button" @click="emit('locate', row.widget.entryId)">{{ pt('locate') }}</button>
-              </template>
-              <span v-else class="app-mode-dialog__warning">{{ pt('unbound') }}</span>
-            </div>
-            <div v-if="!row.widget && ['value-display','value-preview'].includes(row.renderer || '')" class="app-mode-dialog__usage-list" aria-live="polite">
-              <div v-for="target in imageUses(row)" :key="target.nodeId" class="app-mode-dialog__usage">
-                <span>{{ pt(target.visible ? 'shownWith' : 'connectedHidden') }}</span>
-                <strong>{{ target.title }}</strong>
-                <span v-if="!target.enabled" class="app-mode-dialog__warning">{{ pt('disabled') }}</span>
-                <button type="button" :aria-label="`${pt('locate')} · ${target.title} · ${target.nodeId}`" @click="emit('locate', target.nodeId)">{{ pt('locate') }}</button>
+              <label class="app-mode-dialog__selection">
+                <input v-model="row.selected" type="checkbox" :aria-label="`${panelLabel(row)} · ${row.node_title} · ${row.node_id}`" />
+                <span>{{ panelLabel(row) }}</span>
+              </label>
+              <div class="app-mode-dialog__panel-controls">
+                <label class="app-mode-dialog__control">
+                  <span>{{ pt('panelTitle') }}</span>
+                  <input v-model="row.title" class="app-mode-dialog__display-title" type="text" maxlength="128" :placeholder="row.node_title" :aria-label="`${row.node_title} · ${row.node_id} · ${pt('panelTitle')}`" :disabled="!row.selected" />
+                </label>
+                <label class="app-mode-dialog__control">
+                  <span>{{ pt('width') }}</span>
+                  <Select v-model="row.size" :options="sizeOptions" :disabled="!row.selected" :aria-label="`${row.node_title} · ${row.node_id} · ${pt('width')}`" fit-options />
+                </label>
+                <label class="app-mode-dialog__control">
+                  <span>{{ pt('height') }}</span>
+                  <Select :model-value="row.rows ?? 1" :options="heightOptions" :disabled="!row.selected"
+                    :aria-label="`${row.node_title} · ${row.node_id} · ${pt('height')}`" fit-options @update:model-value="row.rows = Number($event)" />
+                </label>
+                <span class="app-mode-dialog__order">
+                  <button type="button" :aria-label="t('workflowEditor.appMode.moveUp')" :disabled="!row.selected || isFirstSelected(row)" @click="moveSelected(row, -1)">↑</button>
+                  <button type="button" :aria-label="t('workflowEditor.appMode.moveDown')" :disabled="!row.selected || isLastSelected(row)" @click="moveSelected(row, 1)">↓</button>
+                </span>
               </div>
-              <span v-if="!row.selected && !imageUses(row).some(target => target.visible)">{{ pt('notOnPage') }}</span>
+              <div v-if="row.renderer === 'image-preview'" class="app-mode-dialog__usage">
+                <span>{{ pt('presentation') }}</span>
+                <template v-if="row.presentationSource">
+                  <strong>{{ row.presentationSource.title }}</strong>
+                  <span v-if="!row.presentationSource.enabled" class="app-mode-dialog__warning">{{ pt('disabled') }}</span>
+                  <button type="button" :aria-label="`${pt('locate')} · ${row.presentationSource.title} · ${row.presentationSource.nodeId}`" @click="emit('locate', row.presentationSource.nodeId)">{{ pt('locate') }}</button>
+                </template>
+                <span v-else-if="!row.resultSource">{{ pt('imageOnly') }}</span>
+                <template v-if="row.resultSource"><strong>{{ row.resultSource.title }}</strong><span v-if="!row.resultSource.enabled" class="app-mode-dialog__warning">{{ pt('disabled') }}</span><button type="button" @click="emit('locate',row.resultSource.nodeId)">{{ pt('locate') }}</button></template>
+              </div>
+              <div v-if="row.widget?.interactive" class="app-mode-dialog__usage">
+                <template v-if="row.widget.entryId">
+                  <strong>{{ pt('source') }} · {{ row.widget.entryId }}</strong>
+                  <button type="button" @click="emit('locate', row.widget.entryId)">{{ pt('locate') }}</button>
+                </template>
+                <span v-else class="app-mode-dialog__warning">{{ pt('unbound') }}</span>
+              </div>
+              <div v-if="!row.widget && ['value-display','value-preview'].includes(row.renderer || '')" class="app-mode-dialog__usage-list" aria-live="polite">
+                <div v-for="target in imageUses(row)" :key="target.nodeId" class="app-mode-dialog__usage">
+                  <span>{{ pt(target.visible ? 'shownWith' : 'connectedHidden') }}</span>
+                  <strong>{{ target.title }}</strong>
+                  <span v-if="!target.enabled" class="app-mode-dialog__warning">{{ pt('disabled') }}</span>
+                  <button type="button" :aria-label="`${pt('locate')} · ${target.title} · ${target.nodeId}`" @click="emit('locate', target.nodeId)">{{ pt('locate') }}</button>
+                </div>
+                <span v-if="!row.selected && !imageUses(row).some(target => target.visible)">{{ pt('notOnPage') }}</span>
+              </div>
             </div>
-          </div>
-        </TransitionGroup>
+          </TransitionGroup>
+        </div>
       </div>
 
     </div>
@@ -75,12 +84,14 @@
 
 <script setup lang="ts">
 import { displayRole } from '../node-roles'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import Select from '@/shared/ui/components/Select.vue'
+import WorkflowAppModeLayout from './WorkflowAppModeLayout.vue'
+import { GRID_FORMAT, WORKFLOW_APP_MODE_FORMAT, needsGrid, panelWidths, panelSizes } from '../app-mode/workflow-app-mode'
 import { presentationMessages } from '../app-mode/presentation-messages'
 import type {
   WorkflowAppModeConfig,
@@ -129,22 +140,22 @@ const rows = ref<EditableDisplay[]>([
       invalid: !candidate,
       title: display.title,
       size: display.size,
+      rows: display.rows ?? 1,
     }
   }),
   ...candidates
     .filter((candidate) => !configuredIdentities.has(identity(candidate)))
     .map((candidate) => ({ ...candidate, selected: false, invalid: false })),
 ])
-const sizeOptions = computed(() => ([
-  { value: 'small', label: t('workflowEditor.appMode.sizeSmall') },
-  { value: 'medium', label: t('workflowEditor.appMode.sizeMedium') },
-  { value: 'large', label: t('workflowEditor.appMode.sizeLarge') },
-]))
+const sizeOptions = panelSizes.map(value => ({ value, label: panelWidths[value] }))
+const heightOptions = computed(() => [1, 2, 3].map(n => ({ value: n, label: pt('rowCount', { n }) })))
+const outputs = ref<HTMLElement>()
+const active = ref<EditableDisplay>()
 const selectedDisplays = computed(() => rows.value.filter((row) => row.selected))
 const hasInvalidSelection = computed(() => selectedDisplays.value.some(row => row.invalid || (row.widget?.interactive && !row.widget.entryId) || row.presentationSource?.enabled === false || row.resultSource?.enabled===false))
 const canApply = computed(() => selectedDisplays.value.length > 0 && !hasInvalidSelection.value
   && title.value.trim().length <= 128
-  && selectedDisplays.value.every(row => row.title.trim().length <= 128 && ['small', 'medium', 'large'].includes(row.size)))
+  && selectedDisplays.value.every(row => row.title.trim().length <= 128 && panelSizes.includes(row.size) && [1, 2, 3].includes(row.rows ?? 1)))
 
 /** 用途只由当前连线和布局推导，绝不持久化另一套显示开关。 */
 function imageUses(row: EditableDisplay) {
@@ -172,13 +183,14 @@ function identity(display: Pick<WorkflowAppModeDisplayCandidate, 'node_id' | 'ou
 function apply(): void {
   if (!canApply.value) return
   emit('apply', {
-    format_id: 'amvision.workflow-app-mode.v1',
+    format_id: selectedDisplays.value.some(needsGrid) ? GRID_FORMAT : WORKFLOW_APP_MODE_FORMAT,
     title: title.value.trim(),
     displays: selectedDisplays.value.map((row) => ({
       node_id: row.node_id,
       output_port: row.output_port,
       title: row.title.trim(),
-      size: row.size as WorkflowAppModeDisplaySize,
+      size: row.size,
+      ...(row.rows && row.rows > 1 ? { rows: row.rows } : {}),
     })),
   })
 }
@@ -196,18 +208,48 @@ function isLastSelected(row: EditableDisplay): boolean {
 }
 
 function moveSelected(row: EditableDisplay, direction: -1 | 1): void {
-  const selected = selectedDisplays.value
-  const currentSelectedIndex = selected.indexOf(row)
-  const target = selected[currentSelectedIndex + direction]
-  if (!target) return
-  const currentIndex = rows.value.indexOf(row)
-  const targetIndex = rows.value.indexOf(target)
-  rows.value.splice(currentIndex, 1, target)
-  rows.value.splice(targetIndex, 1, row)
+  const index = selectedIndex(row)
+  reorder(index, index + direction)
+}
+
+function selectPanel(index: number) {
+  active.value = selectedDisplays.value[index]
+  outputs.value?.querySelector<HTMLElement>(`[data-order="${index}"]`)?.scrollIntoView?.({ block: 'nearest' })
+}
+
+function reorder(from: number, to: number) {
+  const selected = selectedDisplays.value.slice()
+  if (!selected[from] || !selected[to] || from === to) return
+  selected.splice(to, 0, ...selected.splice(from, 1))
+  let index = 0
+  rows.value = rows.value.map(row => row.selected ? selected[index++]! : row)
+  void nextTick(() => selectPanel(to))
+}
+
+function resize(index: number, size: WorkflowAppModeDisplaySize, height: number) {
+  const row = selectedDisplays.value[index]
+  if (!row) return
+  active.value = row
+  row.size = size
+  row.rows = height
 }
 </script>
 
 <style scoped>
+:global(.confirm-dialog.confirm-dialog--wide.app-layout-dialog) { width: min(1200px, calc(100vw - 36px)); max-height: min(900px, calc(100dvh - 36px)); }
+.app-mode-dialog__workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(445px, 43%); gap: 20px; height: clamp(310px, calc(100dvh - 268px), 640px); }
+.app-mode-dialog__outputs { grid-template-rows: 36px minmax(0, 1fr); min-height: 0; }
+.app-mode-dialog__outputs > strong { align-self: center; }
+.app-mode-dialog__row-list { align-content: start; padding-right: 4px; overflow-y: auto; }
+.app-mode-dialog__row.is-active { border-color: var(--am-action-primary); }
+.app-mode-dialog__order { padding-bottom: 4px; }
+.app-mode-dialog__identity strong span { color: var(--am-text-muted); }
+@media (max-width: 920px) {
+  .app-mode-dialog__workspace { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .app-mode-dialog__workspace > section { max-height: 300px; }
+  .app-mode-dialog__outputs { grid-template-rows: auto auto; }
+  .app-mode-dialog__row-list { overflow: visible; }
+}
 .app-mode-dialog__usage, .app-mode-dialog__usage-list { grid-column: 1 / -1; min-width: 0; font-size: 13px; }
 .app-mode-dialog__usage { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .app-mode-dialog__usage-list { display: grid; gap: 8px; }
@@ -216,7 +258,7 @@ function moveSelected(row: EditableDisplay, direction: -1 | 1): void {
 .app-mode-dialog__usage button:focus-visible { outline: 2px solid var(--am-action-primary); outline-offset: 2px; }
 .app-mode-dialog__warning { color: var(--am-danger-text); }
 .app-mode-dialog__selection { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-.app-mode-dialog__panel-controls { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 100px auto; align-items: end; gap: 12px; }
+.app-mode-dialog__panel-controls { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 84px 78px auto; align-items: end; gap: 8px; }
 .app-mode-dialog__panel-controls :deep(.ui-select__button) { min-height: 38px; }
 .app-mode-dialog__control { display: grid; gap: 6px; min-width: 0; font-size: 12px; color: var(--am-text-muted); }
 .app-mode-dialog { display: grid; gap: 16px; min-width: 0; color: var(--am-text); }
@@ -238,8 +280,8 @@ function moveSelected(row: EditableDisplay, direction: -1 | 1): void {
 .app-mode-display-list-move { transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @media (max-width: 720px) {
   .app-mode-dialog__row { grid-template-columns: minmax(0, 1fr); }
-  .app-mode-dialog__panel-controls { grid-template-columns: minmax(0, 1fr) 80px; }
-  .app-mode-dialog__order { grid-column: 1 / -1; }
+  .app-mode-dialog__panel-controls { grid-template-columns: 1fr 1fr; }
+  .app-mode-dialog__control:first-child, .app-mode-dialog__order { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { .app-mode-display-list-move { transition: none; } }
 </style>

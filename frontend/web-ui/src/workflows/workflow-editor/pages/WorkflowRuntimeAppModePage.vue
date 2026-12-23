@@ -2,7 +2,7 @@
   <section class="runtime-app-mode">
     <header class="runtime-app-mode__toolbar">
       <div>
-        <strong>{{ appMode?.title || snapshot?.display_name || t('workflowEditor.appMode.title') }}</strong>
+        <strong :title="appMode?.title || snapshot?.display_name">{{ appMode?.title || snapshot?.display_name || t('workflowEditor.appMode.title') }}</strong>
       </div>
       <span class="runtime-app-mode__connection" role="status" aria-live="polite">
         {{ t(`workflowEditor.runtimePreview.${status}`) }}
@@ -13,6 +13,7 @@
         <time :datetime="lastRun.finished_at">{{ formatSystemDateTime(lastRun.finished_at) }}</time>
       </span>
       <div class="runtime-app-mode__actions">
+        <WorkflowAppModeInputPanel v-if="snapshot && appMode && canInvoke && !inputs.length" v-bind="inputPanel" @run="invoke" />
         <PreviewGroupSelect :groups="snapshot?.execution_groups" :model-value="groupId" @select="switchGroup" />
         <Button variant="secondary" :disabled="loading" @click="load(runtimeId)">{{ t('common.refresh') }}</Button>
         <Button v-if="snapshot && canAccessPage(sessionStore.currentUser, 'workflow-monitor')" variant="secondary" @click="router.push(`/workflows/runtime/${encodeURIComponent(runtimeId)}/monitor`)">{{ t('workflowEditor.runtimePreview.title') }}</Button>
@@ -32,15 +33,7 @@
         'runtime-app-mode__body--read-only': !canInvoke,
       }"
     >
-      <WorkflowAppModeInputPanel
-        v-if="canInvoke"
-        :inputs="inputs"
-        :labels="inputLabels"
-        :states="inputStates"
-        :running="invoking"
-        :disabled="Boolean(pending) || snapshot.observed_state !== 'running' || !snapshot.active"
-        @run="invoke"
-      />
+      <WorkflowAppModeInputPanel v-if="canInvoke && inputs.length" v-bind="inputPanel" @run="invoke" />
       <main>
         <WorkflowAppModeDisplayGrid
           :key="widgetSession"
@@ -164,6 +157,13 @@ const widgets = computed(() => {
   return result
 })
 const pending = ref('')
+const inputPanel = computed(() => ({
+  inputs: inputs.value,
+  labels: inputLabels.value,
+  states: inputStates.value,
+  running: invoking.value,
+  disabled: Boolean(pending.value) || snapshot.value?.observed_state !== 'running' || !snapshot.value.active,
+}))
 const sent = ref('')
 const connected = computed(() => ['waiting', 'live'].includes(status.value))
 const widgetSession = computed(() => JSON.stringify([runtimeId.value, snapshot.value?.workflow_app_version_id,
@@ -341,7 +341,12 @@ async function invoke(): Promise<void> {
   background: var(--am-surface);
 }
 
+.runtime-app-mode__toolbar > div:first-child { min-width: 0; flex: 1 1 130px; }
 .runtime-app-mode__toolbar > div:first-child > strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--am-text-strong);
   font-size: 17px;
 }
@@ -376,16 +381,11 @@ async function invoke(): Promise<void> {
 .runtime-app-mode__body {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+  grid-template-columns: clamp(280px, 26vw, 360px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: var(--am-space-lg);
   min-height: 0;
   overflow: hidden;
-}
-
-.runtime-app-mode__body--without-inputs {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .runtime-app-mode__connection {
@@ -393,6 +393,7 @@ async function invoke(): Promise<void> {
   font-size: 13px;
 }
 
+.runtime-app-mode__body--without-inputs,
 .runtime-app-mode__body--read-only {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -426,17 +427,19 @@ async function invoke(): Promise<void> {
   color: var(--am-danger-text);
 }
 
-@media (max-width: 960px) {
+@media (max-height: 800px), (max-width: 1280px) {
+  .runtime-app-mode { padding: var(--am-space-md); }
+  .runtime-app-mode__toolbar { gap: 8px 14px; padding: 8px 12px; }
+  .runtime-app-mode__body { gap: var(--am-space-md); }
+}
+@media (max-width: 780px), (max-width: 960px) and (orientation: portrait) {
   .runtime-app-mode__body {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(160px, auto) minmax(320px, 1fr);
     overflow-y: auto;
   }
 
-  .runtime-app-mode__body--without-inputs {
-    grid-template-rows: auto minmax(320px, 1fr);
-  }
-
+  .runtime-app-mode__body--without-inputs,
   .runtime-app-mode__body--read-only {
     grid-template-rows: minmax(320px, 1fr);
   }

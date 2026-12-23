@@ -170,7 +170,8 @@ describe('Runtime 应用模式输入和权限布局', () => {
 
   it.each([false, true])('有执行权限时保留输入区，存在输入：%s', async (withInput) => {
     const { wrapper } = setupPage(true, withInput)
-    expect(wrapper.find('form.app-mode-inputs').exists()).toBe(true)
+    expect(wrapper.findAll('form.app-mode-inputs')).toHaveLength(1)
+    expect(wrapper.find('.runtime-app-mode__actions form.app-mode-inputs').exists()).toBe(!withInput)
     expect(wrapper.find('.runtime-app-mode__body').classes())
       .not.toContain('runtime-app-mode__body--read-only')
     expect(wrapper.find('.runtime-app-mode__body').classes().includes('runtime-app-mode__body--without-inputs'))

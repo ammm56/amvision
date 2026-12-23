@@ -12,7 +12,6 @@
       </Button>
     </header>
 
-    <p v-if="inputs.length === 0" class="app-mode-inputs__empty">{{ t('workflowEditor.appMode.noInputs') }}</p>
     <div v-for="input in inputs" :key="input.binding_id" class="app-mode-inputs__field">
       <div class="app-mode-inputs__label">
         <strong>{{ label(input) }}</strong>
@@ -123,7 +122,8 @@ function label(input: WorkflowAppContractInput): string {
   display: grid;
   align-content: start;
   gap: var(--am-space-lg);
-  min-width: 300px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   max-height: 100%;
   padding: var(--am-space-xl);
   overflow-y: auto;
@@ -134,15 +134,10 @@ function label(input: WorkflowAppContractInput): string {
 }
 
 .app-mode-inputs--empty {
-  display: flex;
-  align-items: center;
-  align-self: start;
-  width: fit-content;
-  min-width: 0;
-  max-width: 100%;
-  gap: var(--am-space-md);
-  padding: var(--am-space-md) var(--am-space-lg);
-  overflow: hidden;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: transparent;
 }
 
 .app-mode-inputs > header {
@@ -152,13 +147,10 @@ function label(input: WorkflowAppContractInput): string {
   gap: var(--am-space-md);
 }
 
-.app-mode-inputs__empty {
-  margin: 0;
-  color: var(--am-text-muted);
-}
-
 .app-mode-inputs__field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: var(--am-space-sm);
 }
 

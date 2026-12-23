@@ -168,7 +168,7 @@ export function useRuntimePreview() {
       snapshot.value = next
       error.value = ''
       if (next.observed_state !== 'running' || !next.active || !next.worker_instance_id) {
-        status.value = 'stopped'
+        status.value = next.observed_state === 'starting' ? 'connecting' : 'stopped'
         scheduleReconnect(runtimeId, requestGeneration)
         return
       }

@@ -104,29 +104,30 @@ HTTP / SDK / ZeroMQ / 本机共享内存 / 目录 Trigger
 
 - 普通运行表单的输入只来自当前发布版本已有的 App Entry 公开 binding，并按发布版 App Contract 的 `payload_type_id`、`transports`、媒体类型和容量限制渲染，不按 `binding_id` 名称猜测类型。页面不保存输入选择，不增加 App Mode 专用必填规则，只提交本次实际填写的数据。现有 `binding.required` 和 Runtime 输入校验仍是公开调用契约；需要保持可选的 App Entry binding 应在编辑画布中配置为 `required=false`，App Mode 不绕过后端校验。
 - 内部节点参数只能在编辑模式修改；应用模式表单只构造本次公开请求，不改变草稿、发布快照或下一次 Trigger 的输入。
-- 显示选择配置保存在 `application.metadata.app_mode`，随现有 Workflow 文档进入发布快照，不新增独立界面资源、数据库表或版本体系。配置使用 `amvision.workflow-app-mode.v1`；每个显示项以 `node_id + output_port` 确定性引用 Preview 输出，并可配置标题及 `small/medium/large` 简单尺寸。数组顺序只表示界面显示顺序，不参与运行时数据关联。
+- 显示选择配置保存在 `application.metadata.app_mode`，随现有 Workflow 文档进入发布快照，不新增独立界面资源、数据库表或版本体系。每个显示项用 `node_id + output_port` 引用 Preview 输出，支持设置标题、宽度和占用行数。数组顺序只表示界面显示顺序，不参与运行时数据关联。
 - 当前正式显示配置变更沿用 Workflow 发布/选版流程；浏览器临时视口缩放不修改发布文档。不能为只改外观绕过不可变版本管理，也不另造外观热更新服务。
 
 ### 配置契约
 
-当前配置固定为以下结构：
+以下示例展示一张两行高、占三分之二宽的图片及旁边的结果面板。
 
 ```json
 {
-  "format_id": "amvision.workflow-app-mode.v1",
+  "format_id": "amvision.workflow-app-mode.v2",
   "title": "托盘检查",
   "displays": [
     {
       "node_id": "image_preview_1",
       "output_port": "body",
       "title": "检测图片",
-      "size": "large"
+      "size": "wide",
+      "rows": 2
     },
     {
       "node_id": "value_preview_1",
       "output_port": "body",
       "title": "检测结果",
-      "size": "medium"
+      "size": "small"
     }
   ]
 }
@@ -134,7 +135,10 @@ HTTP / SDK / ZeroMQ / 本机共享内存 / 目录 Trigger
 
 - `application.metadata.app_mode` 不存在表示尚未配置，不再增加含义重复的 `enabled` 状态。
 - `app_mode` 不保存输入列表。Runtime 预览快照按只读方式返回 `contract` 和规范化后的 `app_mode`；App Mode 按 Application binding 顺序与 Contract binding identity 合并，生成全部公开输入。该加法不创建新执行接口，也不改变现有 WebSocket 消息。
-- `displays` 至少包含一个显示项；`node_id + output_port` 在配置内唯一。引用节点必须存在、启用并声明 `ui.preview`，输出端口必须真实存在；`size` 仅支持 `small`、`medium`、`large`。
+- `displays` 至少包含一个显示项；`node_id + output_port` 在配置内唯一。引用节点必须存在、启用并声明 `ui.preview`，输出端口必须真实存在。
+- `amvision.workflow-app-mode.v1` 使用 `small`、`medium`、`large`，对应 1/3、1/2、整行，不含 `rows`。已有发布快照无需迁移。
+- `amvision.workflow-app-mode.v2` 另支持 `quarter`、`wide`、`three-quarters`，对应 1/4、2/3、3/4。可选 `rows` 取整数 1 至 3，默认一行，序列化时省略默认值。使用扩展尺寸前，编辑器和后端都需支持 v2。
+- 预览与现场按同一顺序逐行排放。面板区宽度低于 904、684、460 CSS 像素时，最多依次显示三列、两列、一列。单列时每块面板占一行。折行、放大、还原均不写入发布配置。
 - 首次创建配置时，编辑器明确列出当时已有的全部 Preview 输出，由使用者选择需要展示的输出；保存后新增 Preview 节点不得自动进入既有配置。删除节点、禁用节点或改变端口时不静默删除配置，编辑器显示失效项并阻止保存或发布。
 - 纯 App Mode 配置变化进入 Workflow App 内容指纹和不可变发布快照，但不改变 App Contract 指纹，不应被判断为公开输入输出的破坏性变化。应用复制、现有 Workflow 文档导入导出和版本快照自然携带 metadata；读取和导入后仍执行相同校验。
 - 运行时遇到历史无效数据或发布节点定义缺失时忽略对应显示项并明确提示，不按名称、节点位置、数组下标或消息到达顺序回退关联。

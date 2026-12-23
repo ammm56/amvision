@@ -51,6 +51,32 @@ function display(kind: 'image' | 'value'): PreviewNodeDisplay {
 }
 
 describe('WorkflowAppModeDisplayGrid', () => {
+  it('原位展开与还原保留未提交输入，不触发执行或打开 JSON', async () => {
+    const wrapper = mount(WorkflowAppModeDisplayGrid, {
+      attachTo: document.body,
+      global: { plugins: [i18n] },
+      props: {
+        config: { format_id: 'amvision.workflow-app-mode.v2', title: '', displays: [
+          { node_id: 'first', output_port: 'body', title: '备注', size: 'quarter' },
+          { node_id: 'second', output_port: 'body', title: '宽度', size: 'wide', rows: 2 },
+        ] },
+        widgets: { first: { kind: 'text', interactive: true, entryId: 'input', parameters: {} } },
+        displays: {}, nodeTitles: {}, hasRun: false, enabledEntries: new Set(['input']),
+      },
+    })
+    const input = wrapper.get('input')
+    await input.setValue('待复核')
+    const other = wrapper.findAll('article')[1]!
+    await wrapper.get('header button').trigger('click')
+    expect(other.isVisible()).toBe(false)
+    await input.trigger('keydown', { key: 'Escape' })
+    expect(other.isVisible()).toBe(true)
+    expect(wrapper.get('input').element.value).toBe('待复核')
+    expect(wrapper.emitted('send')).toBeUndefined()
+    expect(wrapper.emitted('openDisplay')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('界面恢复只同步最后有效读数，拒绝旧帧、非法值和停用后的提交', async () => {
     const props = {
       config: { format_id: 'amvision.workflow-app-mode.v1' as const, title: '', displays: [{ node_id: 'value', output_port: 'body', title: '读数', size: 'small' as const }] },
