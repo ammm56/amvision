@@ -1,10 +1,16 @@
 """应用包的节点外部引用。按结构化字段替换，避免全局替换用户文本。"""
 
 from backend.contracts.workflows.devices import DEVICE_PREFIX
-from backend.service.application.errors import InvalidRequestError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceNotFoundError,
+)
 
 from .app_package_archive import digest
-from .documents.measurement_resources import MeasurementResourceService
+from .documents.measurement_resources import (
+    MEASUREMENT_FIELDS,
+    MeasurementResourceService,
+)
 from .runtime.policies import serialize_execution_policy_snapshot
 
 # 仅遍历图契约允许的位置。普通 JSON 即使包含资源同名键也保持原值。
@@ -24,7 +30,7 @@ def _schemas(service):
     return {n.node_type_id: n.parameter_schema for n in registry.get_catalog_snapshot().node_definitions}
 
 
-def _walk(value, replace, schemas, *, scope, project=None, parents=None):
+def _walk(value, replace, schemas, *, scope, project=None, parents=None, locations=None):
     """导出和导入共用同一遍历，按节点核对组合引用的从属关系。"""
     from backend.contracts.workflows.node_roles import system_action
 
@@ -36,7 +42,10 @@ def _walk(value, replace, schemas, *, scope, project=None, parents=None):
             return raw
         if not isinstance(raw, str):
             raise InvalidRequestError(f"{path} 应为资源标识")
-        return replace(kind, raw, None)
+        key = replace(kind, raw, None)
+        if locations is not None:
+            locations.setdefault(key, path)
+        return key
 
     def field(obj, key, kind):
         if not isinstance(obj, dict):
@@ -45,39 +54,56 @@ def _walk(value, replace, schemas, *, scope, project=None, parents=None):
         if isinstance(raw, str) and raw:
             obj[key] = replace(kind, raw, None)
 
-    def parameters(obj, schema, fields, location):
-        """允许 SDK 在 properties 和数组 items 声明 x-amvar-resource。"""
-        if not isinstance(obj, dict):
-            return
-        properties = schema.get("properties", {})
+    def declared(spec):
+        """未声明资源的业务对象不解析，避免将其中的同名键当作引用。"""
+        if isinstance(spec, list):
+            return any(declared(s) for s in spec)
+        return isinstance(spec, dict) and ("x-amvar-resource" in spec or any(declared(s) for s in spec.values()))
+
+    def parameters(raw, spec, location, fields=None):
+        """每层只按已安装的 properties 和 items 递归，拒绝歧义声明。"""
+        if not fields and not declared(spec):
+            return raw
+        if not isinstance(spec, dict) or any(
+            declared(v) for k, v in spec.items() if k not in ("properties", "items")
+        ):
+            raise InvalidRequestError(f"{location} 资源声明仅支持 properties 和 items")
+        if "x-amvar-resource" in spec:
+            return resource(spec["x-amvar-resource"], raw, location)
+        if raw is None:
+            return raw
+        if "items" in spec:
+            if not isinstance(raw, list) or not isinstance(spec["items"], dict):
+                raise InvalidRequestError(f"{location} 应为资源数组")
+            for i, item in enumerate(raw):
+                raw[i] = parameters(item, spec["items"], f"{location}[{i}]")
+            return raw
+        if not isinstance(raw, dict):
+            raise InvalidRequestError(f"{location} 应为资源对象")
         linked = {}
-        for key, raw in obj.items():
-            spec = properties.get(key, {})
-            if not isinstance(spec, dict):
-                spec = {}
-            kind = fields.get(key) or spec.get("x-amvar-resource")
-            if kind:
-                obj[key] = resource(kind, raw, f"{location}.{key}")
-                if obj[key]:
-                    linked[kind] = obj[key]
-            elif isinstance(raw, dict):
-                if ({"project_id", "resource_id", "kind", "version", "sha256"} <= raw.keys()
-                        and raw["kind"] in FIXED and key in ("calibration_resource", "template_resource")):
-                    raw.update(replace(raw["kind"], raw["resource_id"], raw))
-                elif "properties" in spec:
-                    parameters(raw, spec, {}, f"{location}.{key}")
-            elif isinstance(raw, list) and "items" in spec:
-                item_schema = spec["items"]
-                if not isinstance(item_schema, dict):
-                    continue
-                for i, item in enumerate(raw):
-                    path = f"{location}.{key}[{i}]"
-                    if "x-amvar-resource" in item_schema:
-                        raw[i] = resource(item_schema["x-amvar-resource"], item, path)
-                    else:
-                        parameters(item, item_schema, {}, path)
+        for key, item in raw.items():
+            child = spec.get("properties", {}).get(key, {})
+            path = f"{location}.{key}"
+            if fields and key in fields:
+                child = {"x-amvar-resource": fields[key]}
+            raw[key] = parameters(item, child, path)
+            if isinstance(child, dict) and (kind := child.get("x-amvar-resource")) and raw[key]:
+                linked[kind] = raw[key]
         if parents is not None and linked:
             parents.append((location, linked))
+        return raw
+
+    def fixed(ref, kind, path):
+        """固定资源在导出时核对来源，导入时只接受包内引用。"""
+        from amvar_node_sdk.cloud.contracts.metrology import ResourceReference
+
+        try:
+            parsed = ResourceReference.model_validate(ref)
+        except ValueError as exc:
+            raise InvalidRequestError(f"{path} 固定资源引用无效") from exc
+        if parsed.kind != kind or parsed.project_id != (project or "package"):
+            raise InvalidRequestError(f"{path} 固定资源类型或项目不匹配")
+        ref.update(replace(kind, parsed.resource_id, ref))
 
     if scope.startswith("runtime-"):
         field(value, "execution_policy_id", "execution_policy_id")
@@ -116,10 +142,12 @@ def _walk(value, replace, schemas, *, scope, project=None, parents=None):
         if name in ("custom.metrology3d.read-cloud", "custom.metrology3d.save-cloud", "custom.metrology3d.export-cloud"):
             asset = params.get("target" if name.endswith("save-cloud") else "source")
             if isinstance(asset, dict) and asset.get("kind") in ("asset", "new-version"):
-                ref = asset.get("reference")
-                if isinstance(ref, dict) and ref.get("kind") == "point-cloud":
-                    ref.update(replace("point-cloud", ref["resource_id"], ref))
-        parameters(params, schema, fields, location)
+                fixed(asset.get("reference"), "point-cloud", f"{location}.reference")
+        if name in MEASUREMENT_FIELDS:
+            key, kind = MEASUREMENT_FIELDS[name]
+            if params.get(key) is not None:
+                fixed(params[key], kind, f"{location}.{key}")
+        parameters(params, schema, location, fields)
     contract = value.get("contract", {})
     if not isinstance(contract, dict):
         raise InvalidRequestError(f"{scope} 的发布契约无效")
@@ -138,29 +166,51 @@ def groups(data):
             yield item["key"], item
 
 
-def _model_shape(model, version):
-    """部署的任务类型和模型版本声明的输入、输出及类别必须一致。"""
-    return {
-        "task": model.task_type,
-        **{
-            k: v
-            for obj in (model, version)
-            if obj
-            for k, v in obj.metadata.items()
-            if k
-            in (
-                "input_shape",
-                "output_shape",
-                "input_schema",
-                "output_schema",
-                "class_names",
-                "classes",
-                "input_type",
-                "output_type",
-                "keypoint_names",
+def _model_shape(model, version, build=None, *, storage=None, labels_file=None):
+    """与推理共用版本契约。固定输入按完整规格比较，动态构建仍需支持该输入。"""
+    from backend.service.application.runtime.targets.runtime_target import (
+        resolve_labels,
+        resolve_model_config,
+        resolve_model_input_spec,
+    )
+
+    if not version or version.model_id != model.model_id or build and (
+        build.model_id != model.model_id or build.source_model_version_id != version.model_version_id
+    ):
+        raise InvalidRequestError("模型、版本和构建的归属不一致")
+    meta = version.metadata
+    spec = resolve_model_input_spec(
+        model_type=model.model_type, model_version_metadata=meta,
+        model_build_metadata=build.metadata if build else None,
+    )
+    if spec is None:
+        raise InvalidRequestError("模型未提供可验证的输入规格")
+    labels = resolve_labels(dataset_storage=storage, model_version_metadata=meta,
+                            model_version_id=version.model_version_id, labels_file=labels_file,
+                            task_type=model.task_type)
+    config = resolve_model_config(meta)
+    if model.task_type == "pose" and not config.get("kpt_shape"):
+        raise InvalidRequestError("姿态模型缺少有效的关键点规格")
+    shape = {"task": model.task_type, "input": spec.to_payload(), "labels": labels, **config}
+    for source in (meta, build.metadata if build else {}):
+        if source.get("input_size", spec.spatial_size.to_payload()) != spec.spatial_size.to_payload():
+            raise InvalidRequestError("模型输入尺寸与输入契约不一致")
+        for key in ("input_schema", "output_schema", "output_shape", "output_type", "keypoint_names"):
+            if key in source:
+                shape[key] = source[key]
+    if build and (profiles := build.metadata.get("optimization_profiles")):
+        try:
+            fits = any(
+                all(low <= size <= high for low, size, high in zip(
+                    item["min_shape"], spec.tensor_shape, item["max_shape"], strict=True
+                ))
+                for profile in profiles for item in profile["inputs"]
             )
-        },
-    }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise InvalidRequestError("动态构建的输入范围无效") from exc
+        if not fits:
+            raise InvalidRequestError("动态构建不支持模型的输入尺寸")
+    return shape
 
 
 def candidates(service, kinds):
@@ -193,22 +243,43 @@ def candidates(service, kinds):
             results["project_device"][key]["identity"] = digest([project, key, shape, device["revision"]])
 
     with service.versions._open_unit_of_work() as unit:
+        def add_model(kind, key, name, model, version, build=None):
+            """目标令牌绑定当前版本和构建，切换同规格模型也必须重新选择。"""
+            if not version or model.project_id not in (None, project):
+                return
+            files = unit.model_files.list_model_files(model_version_id=version.model_version_id)
+            labels = next((f for f in files if f.file_type == f"{model.model_type}-label-map"), None)
+            try:
+                shape = _model_shape(model, version, build, storage=service.versions.dataset_storage, labels_file=labels)
+            except (InvalidRequestError, ResourceNotFoundError):
+                # 预训练引用和不完整的候选不能用于推理，不能阻断其他合法版本。
+                return
+            if kind == "model_build_id":
+                shape["build"] = [build.build_format, build.runtime_backend, build.runtime_precision]
+            parents = {}
+            if kind != "model_version_id":
+                parents["model_version_id"] = version.model_version_id
+            if kind == "deployment_instance_id":
+                parents["model_build_id"] = build.model_build_id if build else None
+            size = shape["input"]["spatial_size"]
+            title = f"{name} · {size['width']}×{size['height']} · {len(shape['labels'])} 类"
+            add(kind, key, title, shape, parents=parents)
+            choice = results[kind][key]
+            choice["selection"] = choice["identity"] = digest([
+                project, kind, key, choice["contract"], version.model_version_id, version.file_ids,
+                build.model_build_id if build else None, build.file_ids if build else None,
+            ])
+
         if "deployment_instance_id" in kinds:
             for row in unit.deployments.list_deployment_instances(project):
+                if row.status in ("deleted", "failed", "disabled"):
+                    continue
                 model = unit.models.get_model(row.model_id)
-                version = unit.models.get_model_version(row.model_version_id)
-                if (
-                    model
-                    and version
-                    and model.project_id in (None, project)
-                    and row.status not in ("deleted", "failed", "disabled")
-                ):
-                    add(
-                        "deployment_instance_id",
-                        row.deployment_instance_id,
-                        row.display_name or model.model_name,
-                        _model_shape(model, version),
-                    )
+                build = unit.models.get_model_build(row.model_build_id) if row.model_build_id else None
+                if not model or row.model_build_id and not build:
+                    continue
+                add_model("deployment_instance_id", row.deployment_instance_id, row.display_name or model.model_name,
+                          model, unit.models.get_model_version(row.model_version_id), build)
         if "runtime_id" in kinds:
             repo = unit.workflow_runtime
             for runtime in repo.list_workflow_app_runtimes(project):
@@ -269,21 +340,12 @@ def candidates(service, kinds):
                     continue
                 if "model_version_id" in kinds:
                     for row in unit.models.list_model_versions(model.model_id):
-                        add(
-                            "model_version_id",
-                            row.model_version_id,
-                            f"{model.model_name} v{row.version_number}",
-                            _model_shape(model, row),
-                        )
+                        add_model("model_version_id", row.model_version_id,
+                                  f"{model.model_name} v{row.version_number}", model, row)
                 if "model_build_id" in kinds:
                     for row in unit.models.list_model_builds(model.model_id):
-                        add(
-                            "model_build_id",
-                            row.model_build_id,
-                            f"{model.model_name} · {row.build_format}",
-                            [model.task_type, row.build_format, row.runtime_backend, row.runtime_precision],
-                            parents={"model_version_id": row.source_model_version_id},
-                        )
+                        add_model("model_build_id", row.model_build_id, f"{model.model_name} · {row.build_format}",
+                                  model, unit.models.get_model_version(row.source_model_version_id), row)
     if "execution_policy_id" in kinds:
         for policy in service.runtime.list_execution_policies(project_id=project):
             shape = serialize_execution_policy_snapshot(policy)
@@ -326,6 +388,8 @@ def portable_resources(service, data):
     """对每个作用域声明依赖，避免按选择裁剪时携带无关项。"""
     refs = {}
     originals = {}
+    checksums = {}
+    locations = {}
     schemas = _schemas(service)
     for group, value in groups(data):
         records = {}
@@ -333,11 +397,13 @@ def portable_resources(service, data):
         def substitute(kind, source, ref, records=records):
             raw = f"{source}@{ref['version']}" if ref else source
             key = "ref-" + digest([kind, raw])[:24]
+            if ref and checksums.setdefault(key, ref["sha256"]) != ref["sha256"]:
+                raise InvalidRequestError("同一固定资源版本存在不同摘要")
             originals[key] = raw
             records[key] = {"key": key, "kind": kind}
             return {"resource_id": key, "project_id": "package"} if ref else key
 
-        _walk(value, substitute, schemas, scope=group, project=service.project)
+        _walk(value, substitute, schemas, scope=group, project=service.project, locations=locations)
         refs["refs-" + group] = list(records.values())
     flat = [row for rows in refs.values() for row in rows]
     if flat:
@@ -352,9 +418,11 @@ def portable_resources(service, data):
                     contract=digest("rule_id"),
                 )
                 continue
+            if match and row["key"] in checksums and match["contract"] != digest(checksums[row["key"]]):
+                raise InvalidRequestError("固定资源摘要与当前版本不一致")
             if not match:
                 raise InvalidRequestError(
-                    f"缺少可迁移的资源或尚未注册匹配方式 {row['kind']}"
+                    f"{locations.get(row['key'], row['kind'])} 缺少可迁移的资源或契约无效，请核对来源与规格"
                 )
             row.update({k: match[k] for k in ("name", "contract", "identity")})
     return refs
@@ -366,6 +434,7 @@ def resolve_resources(service, data, dependencies, mappings):
     required = {}
     chosen = {}
     related = []
+    locations = {}
     schemas = _schemas(service)
     for group, value in groups(data):
         specs = {item["key"]: item for item in dependencies["refs-" + group]}
@@ -377,12 +446,13 @@ def resolve_resources(service, data, dependencies, mappings):
             if (
                 key not in specs
                 or specs[key]["kind"] != kind
+                or ref and digest(ref["sha256"]) != specs[key]["contract"]
                 or required.setdefault(key, specs[key]) != specs[key]
             ):
                 raise InvalidRequestError(f"{group} 的 {kind} 资源引用不一致，请核对节点包并重新导出")
             return ref or key
 
-        _walk(value, collect, schemas, scope=group, parents=related)
+        _walk(value, collect, schemas, scope=group, parents=related, locations=locations)
         if seen != set(specs) or len(specs) != len(dependencies["refs-" + group]):
             raise InvalidRequestError(f"{group} 中存在无法识别的资源，请核对节点包并重新导出")
     if not required:
@@ -402,11 +472,17 @@ def resolve_resources(service, data, dependencies, mappings):
             "options": [{"value": k, "label": v["name"]} for k, v in valid.items()],
         }
         if selected not in valid:
-            message = (
-                "目标环境未提供外部规则核验，无法导入该规则"
-                if spec["kind"] == "rule_id"
-                else f"请匹配目标资源 {spec['name']}"
-            )
+            rows[key]["selected"] = ""
+            if spec["kind"] == "rule_id":
+                message = "目标环境未提供外部规则核验，无法导入该规则"
+            elif not valid and spec["kind"] in {"deployment_instance_id", "model_version_id", "model_build_id"}:
+                message = "未找到契约一致的目标，请核对输入规格、预处理、类别顺序、关键点和输出，旧包请重新导出"
+            elif selected:
+                message = "目标已变更或不可用，请重新选择"
+            else:
+                message = f"请匹配目标资源 {spec['name']}"
+            if key in locations:
+                message = f"{locations[key]} · {message}"
             issues.append({"key": key, "message": message})
         else:
             chosen[key] = valid[selected]

@@ -156,6 +156,10 @@ def overlay_parameters_from_object_input(
     for fields in (request.parameters, input_object):
         if "project_id" in fields:
             check_resource_project(request, fields["project_id"])
+    # 入口按节点绑定的部署核对就绪。调用参数不能把实际推理切到另一实例。
+    bound = request.parameters.get("deployment_instance_id")
+    if bound and input_object.get("deployment_instance_id", bound) != bound:
+        raise InvalidRequestError("请求部署与节点绑定不一致", details={"node_id": request.node_id})
     return replace(request, parameters={**request.parameters, **input_object})
 
 

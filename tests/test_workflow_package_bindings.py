@@ -59,7 +59,7 @@ def test_package_declared_nested_field_and_cloud(monkeypatch):
         }})
     ]))
     svc = SimpleNamespace(project="a", versions=SimpleNamespace(node_catalog_registry=registry))
-    ref = {"project_id": "a", "resource_id": "cloud", "version": 1, "sha256": "digest", "kind": "point-cloud"}
+    ref = {"project_id": "a", "resource_id": "cloud", "version": 1, "sha256": "a" * 64, "kind": "point-cloud"}
     params = {"jobs": ["job"], "channels": [{"source": "job", "runtime_id": "free"}]}
     data = {"application": {"template": {"nodes": [
         {"node_type_id": "custom.test", "parameters": params},
@@ -68,13 +68,41 @@ def test_package_declared_nested_field_and_cloud(monkeypatch):
     ]}}, "versions": [], "triggers": [], "runtimes": []}
     monkeypatch.setattr(resources, "candidates", lambda *_: {
         "job_id": {"job": {"identity": "a", "name": "job", "contract": "job"}},
-        "point-cloud": {"cloud@1": {"identity": "a", "name": "cloud", "contract": "digest"}},
+        "point-cloud": {"cloud@1": {"identity": "a", "name": "cloud", "contract": resources.digest("a" * 64)}},
     })
     resources.portable_resources(svc, data)
-    assert ref["resource_id"].startswith("ref-") and ref["sha256"] == "digest"
+    assert ref["resource_id"].startswith("ref-") and ref["sha256"] == "a" * 64
     assert params["channels"][0]["source"].startswith("ref-")
     assert params["jobs"] == [params["channels"][0]["source"]]
     assert params["channels"][0]["runtime_id"] == "free"
+
+
+def test_third_party_resource_across_projects_and_versions(monkeypatch):
+    """同一资源跨草稿和两个版本只选择一次。未声明的同名业务字段逐字保留。"""
+    from copy import deepcopy
+
+    schema = {"properties": {"links": {"items": {"items": {"x-amvar-resource": "job_id"}}}}}
+    definition = SimpleNamespace(node_type_id="third.chart", parameter_schema=schema)
+    registry = SimpleNamespace(get_catalog_snapshot=lambda: SimpleNamespace(node_definitions=[definition]))
+    service = SimpleNamespace(project="one", versions=SimpleNamespace(node_catalog_registry=registry))
+    business = {"customer_model_version_id": "user", "job_id": "one", "calibration_resource": {"kind": "point-cloud"}}
+    params = {"links": [["one"], [], ["one", "one"]], "data": deepcopy(business)}
+    doc = {"template": {"nodes": [{"node_id": "view", "node_type_id": "third.chart", "parameters": params}]}}
+    versions = [{"key": f"version-{v}", "document": deepcopy(doc)} for v in (1, 2)]
+    data = {"application": doc, "versions": versions, "runtimes": [], "triggers": []}
+    monkeypatch.setattr(resources, "candidates", lambda s, _: {"job_id": {s.project: {
+        "identity": s.project, "name": "project job", "contract": "job", "value": s.project,
+    }}})
+    deps = resources.portable_resources(service, data)
+    service.project = "two"
+    choices, issues = resources.resolve_resources(service, data, deps, {})
+    assert len(choices) == 1 and "draft / view.links[0][0]" in issues[0]["message"]
+    key = choices[0]["key"]
+    assert params["links"][0][0] == key
+    _, issues = resources.resolve_resources(service, data, deps, {key: "two"})
+    assert not issues
+    for item in [doc, *(v["document"] for v in versions)]:
+        assert item["template"]["nodes"][0]["parameters"] == {"links": [["two"], [], ["two", "two"]], "data": business}
 
 
 def test_package_rejects_non_string_reference_in_array():
@@ -91,3 +119,135 @@ def test_package_rejects_unmapped_old_runtime():
     data = {"application": {"nodes": [node]}, "versions": [], "runtimes": [], "triggers": []}
     with pytest.raises(InvalidRequestError):
         resources.resolve_resources(SimpleNamespace(versions=SimpleNamespace()), data, {"refs-draft": []}, {})
+
+
+def test_declared_matrix_and_unrelated_business_json():
+    """只重绑声明位置，其他节点的同名业务对象不得当作计量资源。"""
+    from copy import deepcopy
+
+    from backend.service.application.workflows.documents.measurement_resources import (
+        collect_measurement_references,
+    )
+
+    schema = {"matrix": {"items": {"items": {"x-amvar-resource": "job_id"}}}}
+    obj = {"project_id": "p", "resource_id": "r", "kind": "localization-template", "version": 1, "sha256": "a" * 64}
+    params = {"matrix": [["one", "two"], [], ["one"]], "template_resource": deepcopy(obj)}
+    node = {"node_type_id": "custom.other", "parameters": params}
+    resources._walk({"nodes": [node]}, lambda kind, s, ref: {"project_id": "wrong"} if ref else "new-" + s,
+                    {"custom.other": {"properties": schema}}, scope="draft")
+    assert params == {"matrix": [["new-one", "new-two"], [], ["new-one"]], "template_resource": obj}
+    assert not collect_measurement_references(SimpleNamespace(nodes=[SimpleNamespace(**node)]))
+
+
+@pytest.mark.parametrize("spec,value", [
+    ({"oneOf": [{"x-amvar-resource": "job_id"}]}, "id"),
+    ({"items": {"items": {"x-amvar-resource": "job_id"}}}, ["id"]),
+    ({"properties": {"job": {"x-amvar-resource": "job_id"}}}, "id"),
+])
+def test_invalid_resource_declaration_path(spec, value):
+    """不支持的资源声明或值形状必须能定位到字段。"""
+    node = {"node_id": "n", "node_type_id": "custom.other", "parameters": {"nested": value}}
+    with pytest.raises(InvalidRequestError, match=r"draft / n\.nested"):
+        resources._walk({"nodes": [node]}, None, {"custom.other": {"properties": {"nested": spec}}}, scope="draft")
+
+
+def model_pair(task, size=224, labels=("a", "b", "c"), keypoints=None):
+    """使用真实运行时输入定义构造模型及版本。"""
+    from backend.service.domain.models.model_input_spec import (
+        SpatialSize,
+        build_yolo_model_input_spec,
+    )
+    from backend.service.domain.models.model_records import Model, ModelVersion
+
+    spec = build_yolo_model_input_spec(spatial_size=SpatialSize(width=size, height=size), task_type=task)
+    metadata = {"model_input_spec": spec.to_payload(), "input_size": spec.spatial_size.to_payload(),
+                "category_names": list(labels), "kpt_shape": keypoints}
+    return Model("m", "p", "name", "yolo11", task, "s"), ModelVersion("v", "m", "training-output", metadata=metadata)
+
+
+@pytest.mark.parametrize("task,changes", [
+    ("classification", {"labels": ("b", "a", "c")}),
+    ("obb", {"size": 128, "labels": ("a",)}),
+    ("anomaly", {"size": 640}),
+    ("pose", {"keypoints": [17, 3]}),
+])
+def test_model_contract_matches_runtime(task, changes):
+    """不能只比任务名或类别数。"""
+    base = model_pair(task, keypoints=[21, 3] if task == "pose" else None)
+    assert resources._model_shape(*base) != resources._model_shape(*model_pair(task, **changes))
+
+
+@pytest.mark.parametrize("missing", ["category_names", "model_input_spec", "kpt_shape"])
+def test_model_contract_rejects_missing_fields(missing):
+    """模型名称和模型级元数据不能代替版本契约。"""
+    model, version = model_pair("pose", keypoints=[21, 3])
+    model.metadata.update(version.metadata)
+    del version.metadata[missing]
+    with pytest.raises(InvalidRequestError):
+        resources._model_shape(model, version)
+
+
+def test_model_build_checks_source_and_dynamic_input():
+    """动态输入必须覆盖该模型的实际输入，且必须来自同一版本。"""
+    model, version = model_pair("classification")
+    profile = {"min_shape": [1, 3, 128, 128], "max_shape": [1, 3, 256, 256]}
+    build = SimpleNamespace(model_id="m", source_model_version_id="v",
+                            metadata={**version.metadata, "input_tensor": {"shape": [1, 3, -1, -1]},
+                                      "optimization_profiles": [{"inputs": [profile]}]})
+    assert resources._model_shape(model, version, build) == resources._model_shape(model, version)
+    profile["max_shape"] = [1, 3, 128, 128]
+    with pytest.raises(InvalidRequestError, match="动态"):
+        resources._model_shape(model, version, build)
+    build.source_model_version_id = "another"
+    with pytest.raises(InvalidRequestError, match="归属"):
+        resources._model_shape(model, version, build)
+
+
+def test_input_cannot_override_rebound_deployment():
+    """迁移后，即使调用方携带旧部署 ID，也不能绕过静态准入。"""
+    from backend.nodes.core_nodes.model.deployment.deployment_classification import (
+        CORE_NODE_SPEC,
+    )
+    from backend.nodes.core_nodes.support.service.parameters import (
+        overlay_parameters_from_object_input,
+    )
+    from backend.service.application.workflows.execution.contracts import (
+        WorkflowNodeExecutionRequest,
+    )
+
+    payload = {"deployment_instance_id": "source", "top_k": 2}
+    request = WorkflowNodeExecutionRequest(
+        node_id="model", node_definition=CORE_NODE_SPEC.node_definition,
+        parameters={"deployment_instance_id": "target"}, input_values={"request": {"value": payload}},
+    )
+    with pytest.raises(InvalidRequestError, match="部署"):
+        overlay_parameters_from_object_input(request)
+    payload["deployment_instance_id"] = "target"
+    assert overlay_parameters_from_object_input(request).parameters["top_k"] == 2
+
+
+def test_deployment_rebind_invalidates_preview_even_with_same_labels():
+    """切版后相同部署 ID 和相同类别也不能沿用预检时的选择。"""
+    from contextlib import nullcontext
+    from dataclasses import replace
+
+    model, version = model_pair("classification")
+    deploy = SimpleNamespace(model_id="m", deployment_instance_id="d", model_build_id=None,
+                             model_version_id="v", display_name="target", status="running")
+    unit = SimpleNamespace(
+        deployments=SimpleNamespace(list_deployment_instances=lambda _: [deploy]),
+        models=SimpleNamespace(get_model=lambda _: model, get_model_version=lambda v: replace(version, model_version_id=v)),
+        model_files=SimpleNamespace(list_model_files=lambda **kw: []),
+    )
+    svc = SimpleNamespace(project="p", versions=SimpleNamespace(dataset_storage=None, _open_unit_of_work=lambda: nullcontext(unit)))
+    params = {"deployment_instance_id": "d"}
+    data = {"application": {"nodes": [{"node_type_id": "custom.amvar.system.model-inference.submit",
+                                      "parameters": params}]}, "versions": [], "runtimes": [], "triggers": []}
+    deps = resources.portable_resources(svc, data)
+    key = params["deployment_instance_id"]
+    old = deps["refs-draft"][0]["identity"]
+    deploy.model_version_id = "v2"
+    rows, issues = resources.resolve_resources(svc, data, deps, {key: old})
+    assert issues and rows[0]["selected"] == "" and params["deployment_instance_id"] == key
+    _, issues = resources.resolve_resources(svc, data, deps, {key: rows[0]["options"][0]["value"]})
+    assert not issues and params["deployment_instance_id"] == "d"

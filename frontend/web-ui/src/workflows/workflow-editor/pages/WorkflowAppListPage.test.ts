@@ -72,7 +72,9 @@ it('loads drawers on first use and initializes their fields before reopening', a
   await closeDrawer()
 
   await wrapper.get('[data-app-import-btn]').trigger('click')
-  await vi.waitFor(() => expect(body.find('input[type="file"]').exists()).toBe(true))
+  await vi.dynamicImportSettled()
+  await flushPromises()
+  expect(body.find('input[type="file"]').exists()).toBe(true)
   expect(body.get('[role="dialog"]').text()).toContain('点击或拖入应用文件')
   expect(body.get('input[type="file"]').attributes('accept')).toContain('.zip')
   await closeDrawer()

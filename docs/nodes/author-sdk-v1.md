@@ -94,7 +94,9 @@ wheel 同时提供[工作台 TypeScript 声明](../../sdks/node/python/src/amvar
 
 ## 声明跨项目资源
 
-在节点的 `parameter_schema` 里为资源标识字符串指定 `x-amvar-resource`。工作台按已安装节点包的声明生成应用包依赖。支持嵌套对象的 `properties` 和数组的 `items`。例如下列节点同时引用一个被调用实例和多个标注作业。
+在节点的 `parameter_schema` 里为资源标识字符串指定 `x-amvar-resource`。应用包按已安装节点的 `properties` 和 `items` 逐层处理嵌套对象和多维数组。请直接在叶子字段声明，不能把资源标记放在 `oneOf` 等分支中。声明不支持或值类型错误时检查报错中的节点和参数路径。普通业务 JSON 不按键名推断资源，包括第三方自定义的 `template_resource` 和 `calibration_resource`。详见[应用包](../api/workflow-app-packages.md)。
+
+例如下列节点同时引用一个被调用实例和多个标注作业。
 
 ```json
 {

@@ -34,9 +34,9 @@ from backend.service.application.workflows.documents.storage import normalize_id
 _coordinator = PathWriteCoordinator()
 _MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
 _MAX_IMAGE_BYTES = 64 * 1024 * 1024
-_RESOURCE_FIELDS = {
-    "calibration_resource": "planar-calibration",
-    "template_resource": "localization-template",
+MEASUREMENT_FIELDS = {
+    "custom.connector.measure": ("calibration_resource", "planar-calibration"),
+    "custom.opencv.rigid-locate": ("template_resource", "localization-template"),
 }
 
 
@@ -93,18 +93,10 @@ def collect_measurement_references(template) -> tuple[ResourceReference, ...]:
                         str(exc), details={"node_id": node.node_id, "field": field}
                     ) from exc
                 references[reference.model_dump_json()] = reference
-        for field, kind in _RESOURCE_FIELDS.items():
+        if node.node_type_id in MEASUREMENT_FIELDS:
+            field, kind = MEASUREMENT_FIELDS[node.node_type_id]
             value = node.parameters.get(field)
             if value is None:
-                continue
-            # 其他包可以使用相同参数名；没有计量资源声明时不把它升级为平台资源。
-            if node.node_type_id not in {
-                "custom.opencv.rigid-locate",
-                "custom.connector.measure",
-            } and (
-                not isinstance(value, dict)
-                or value.get("kind") not in _RESOURCE_FIELDS.values()
-            ):
                 continue
             try:
                 reference = ResourceReference.model_validate(value)

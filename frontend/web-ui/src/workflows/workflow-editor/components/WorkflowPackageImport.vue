@@ -89,7 +89,8 @@
           <SelectField :model-value="mappings[item.key] || null" :options="item.options" placeholder="选择目标资源" :aria-label="item.name"
             @update:model-value="mappings[item.key] = String($event || '')" />
           <small v-if="item.kind === 'runtime_id' && item.options.length">请确认副本要调用的实例，选择原实例会继续调用原应用。</small>
-          <small v-if="!item.options.length" class="problem">目标项目缺少兼容资源，请配置后重新检查。</small>
+          <small v-if="issue(item.key)" class="problem">{{ issue(item.key) }}</small>
+          <small v-else-if="!item.options.length" class="problem">目标项目缺少兼容资源，请配置后重新检查。</small>
           <RouterLink v-if="item.kind === 'deployment_instance_id'" to="/deployments" target="_blank" rel="noopener">查看模型部署</RouterLink>
         </label>
         <p v-for="item in generalIssues" :key="item.key" class="problem">{{ item.key === 'draft' ? '应用草稿' : versionName(item.key) }} · {{ item.message }}</p>
@@ -195,7 +196,8 @@ const nodes = computed(() => {
   const rows = Object.values(report.value?.dependencies || {}).flat().filter(r => r.kind === 'node' || r.kind === 'pack')
   return [...new Map(rows.map(r => [r.name + r.version, r])).values()]
 })
-const generalIssues = computed(() => report.value?.issues.filter(i => !i.key.startsWith('trigger-') && i.key !== 'nodes') ?? [])
+const generalIssues = computed(() => report.value?.issues.filter(i =>
+  !i.key.startsWith('trigger-') && i.key !== 'nodes' && !report.value?.resources.some(r => r.key === i.key)) ?? [])
 const triggerIssues = computed(() => report.value?.issues.filter(i => enabled.value.has(i.key)).length || 0)
 const versionName = (key: string) => report.value?.versions.find(v => v.key === key)?.display_version
   || report.value?.resources.find(r => r.key === key)?.name || report.value?.runtimes.find(r => r.key === key)?.display_name || key
@@ -249,7 +251,10 @@ async function validate(advance: boolean, stay = false) {
       triggers.value = data.triggers
       enabled.value = new Set(data.triggers.map(t => t.key))
     }
-    for (const resource of data.resources) if (resource.selected) mappings.value[resource.key] = resource.selected
+    for (const resource of data.resources) {
+      if (resource.selected) mappings.value[resource.key] = resource.selected
+      else delete mappings.value[resource.key]
+    }
     report.value = data
     if (data.node_change_id !== acceptedChanges.value) acceptedChanges.value = undefined
     if (advance && data.issues.some(i => i.key === 'nodes')) error.value = '请先核对并确认使用本机节点。'

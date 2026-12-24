@@ -531,6 +531,10 @@ def test_multiple_versions_and_failure_recovery(tmp_path, monkeypatch):
             from backend.service.domain.deployments.deployment_instance import (
                 DeploymentInstance,
             )
+            from backend.service.domain.models.model_input_spec import (
+                SpatialSize,
+                build_yolo_model_input_spec,
+            )
             from backend.service.domain.models.model_records import Model, ModelVersion
             from backend.service.infrastructure.db.unit_of_work import (
                 SqlAlchemyUnitOfWork,
@@ -545,7 +549,7 @@ def test_multiple_versions_and_failure_recovery(tmp_path, monkeypatch):
                 ):
                     unit.models.save_model(
                         Model(
-                            "model-" + key, project, "model " + key, "yolo", task, "s"
+                            "model-" + key, project, "model " + key, "yolo11", task, "s"
                         )
                     )
                     unit.models.save_model_version(
@@ -553,7 +557,8 @@ def test_multiple_versions_and_failure_recovery(tmp_path, monkeypatch):
                             "mv-" + key,
                             "model-" + key,
                             "training-output",
-                            metadata={"input_shape": [640, 640]},
+                            metadata={"category_names": ["object"], "model_input_spec": build_yolo_model_input_spec(
+                                spatial_size=SpatialSize(width=640, height=640), task_type=task).to_payload()},
                         )
                     )
                     unit.deployments.save_deployment_instance(
@@ -670,11 +675,12 @@ def test_multiple_versions_and_failure_recovery(tmp_path, monkeypatch):
             assert b"deploy-old" not in response.content
             assert len(report["issues"]) == 2, report["issues"]
             (resource,) = report["resources"]
-            assert [row["value"] for row in resource["options"]] == ["deploy-new"]
+            (option,) = resource["options"]
+            assert "model new" in option["label"] and option["value"] != "deploy-new"
             opts = {
                 "display_name": "重建草稿",
                 "triggers": report["triggers"],
-                "mappings": {resource["key"]: "deploy-new"},
+                "mappings": {resource["key"]: option["value"]},
             }
             opts["triggers"][-1]["transport_config"]["bind_endpoint"] = (
                 "tcp://127.0.0.1:59884"

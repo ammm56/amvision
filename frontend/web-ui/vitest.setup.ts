@@ -17,7 +17,8 @@ vi.stubGlobal('ResizeObserver', class {
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
-  value: vi.fn().mockImplementation((query: string) => ({
+  // resetAllMocks 后恢复默认实现，懒加载组件仍能探测指针类型。
+  value: vi.fn((query: string) => ({
     matches: false,
     media: query,
     onchange: null,
