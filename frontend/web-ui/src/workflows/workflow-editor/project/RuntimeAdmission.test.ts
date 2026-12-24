@@ -78,6 +78,25 @@ it('切版移除入口后仍能检查原执行，不能重发', async () => {
   wrapper.unmount()
 })
 
+it('查看原执行终态后可以核对完结，绝不发送继续执行请求', async () => {
+  query.mockResolvedValue(status)
+  api.mockResolvedValueOnce({ steps: [
+    { id: 'old', entry_id: 'removed', task_id: 'job', state: 'dispatching', run_id: 'last' },
+  ] }).mockResolvedValueOnce({ state: 'completed' })
+  run.mockResolvedValue({ workflow_run_id: 'last', workflow_runtime_id: 'r', state: 'failed' })
+  const wrapper = mount(RuntimeAdmission, { props: {runtime}, global:{plugins:[i18n]} })
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('核对完结')
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  const finish = wrapper.findAll('button').find(b => b.text() === '核对完结')!
+  await finish.trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/workflows/app-runtimes/r/continuations/old/reconcile', {method:'POST'})
+  expect(wrapper.text()).not.toContain('removed')
+  wrapper.unmount()
+})
+
 it.each(['interval', 'daily'])('%s 只显示对应执行组当前进程的计数', async (kind) => {
   vi.useFakeTimers()
   const entry = { ...status.entries[0], kind, worker_instance_id: 'w' }

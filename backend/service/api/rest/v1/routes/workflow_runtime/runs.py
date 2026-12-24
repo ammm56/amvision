@@ -81,6 +81,17 @@ def confirm_continuation(
     return service.worker_manager.continuations.advance(workflow_runtime_id, step_id, actor=principal.principal_id)
 
 
+@workflow_runtime_runs_router.post("/app-runtimes/{workflow_runtime_id}/continuations/{step_id}/reconcile")
+def reconcile_continuation(
+    workflow_runtime_id: str, step_id: str, request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("workflows:read", "workflows:write", "tasks:read"))],
+) -> dict:
+    """人工核对已派发任务的终态，不执行任务或触发入口。"""
+    service = _build_workflow_runtime_service(request)
+    service.get_visible_workflow_app_runtime(workflow_runtime_id, visible_project_ids=principal.project_ids)
+    return service.worker_manager.continuations.reconcile(workflow_runtime_id, step_id, actor=principal.principal_id)
+
+
 class SdkEventBody(BaseModel):
     """每个图入口独立递增的正整数序号，事件值为 JSON。"""
 

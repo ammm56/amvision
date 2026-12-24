@@ -203,9 +203,123 @@ def test_slow_completion_does_not_block_independent_runtime(source):
     assert not c.list_steps(slow) and not c.list_steps(fast)
 
 
-def test_task_entry_in_worker(tmp_path):
+def test_fair_steps_rotate_across_runtimes_and_jobs():
+    """一个实例积压不能抢占全部名额，满载后继续处理未获得名额的实例。"""
+    from backend.service.application.workflows.continuations import fair_steps
+
+    pending = {"a": list("12345"), "b": ["1"], "c": ["1"], "d": ["1"], "e": ["1"]}
+    first = list(fair_steps(pending, None, {}))
+    assert first[:5] == [(rid, "1") for rid in "abcde"]
+    again = list(fair_steps(pending, "e", {"a": "1"}))
+    assert again[:2] == [("e", "1"), ("a", "2")]
+    assert sorted(first) == sorted(again)
+
+
+def test_completed_steps_remain_deduplicated_after_interrupted_save(source, monkeypatch):
+    """先保存派发编号，压缩失败不允许重启后补发。"""
+    c, register, _, _, key, calls, service = source
+    c.service = service
+    save = c.storage.write_json
+
+    def interrupt(path, data):
+        if data["steps"][key]["state"] == "completed":
+            raise OSError("interrupted")
+        save(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(c.storage, "write_json", interrupt)
+        with pytest.raises(OSError):
+            c.advance("r", key)
+    after = register()
+    assert after.list_steps("r")[0]["state"] == "dispatching"
+    after._change("r", key, "dispatching", "completed")
+    assert register()._load("r")[key] == {"state": "completed"}
+    assert not register().list_steps("r") and calls == ["next"]
+
+
+@pytest.mark.parametrize("change", ["ok", "run", "project", "version", "entry", "submission", "attempt", "state", "retry"])
+def test_reconcile_requires_same_terminal_run(source, change):
+    """核对只能关闭有终态证据的原执行，不能重发。"""
+    from backend.contracts.workflows.entries import ROUTE_KEY
+
+    c, register, _, task, key, calls, service = source
+    c.service = service
+    c._change("r", key, "waiting", "dispatching", run_id="next")
+    event = {"task_id": "task", "attempt": 1, "submission_id": "first"}
+    run = Row(workflow_run_id="next", workflow_runtime_id="r", project_id="p", workflow_app_version_id="v1",
+              state="succeeded", metadata={ROUTE_KEY: "task:done", "task_completion": event})
+    events = []
+    service.get_workflow_run = lambda _: run
+    service._append_workflow_run_event = lambda run, **kw: events.append(kw)
+    if change == "run":
+        run.workflow_runtime_id = "another"
+    if change == "project":
+        run.project_id = "wrong"
+    if change == "version":
+        run.workflow_app_version_id = "v2"
+    if change == "entry":
+        run.metadata[ROUTE_KEY] = "task:other"
+    if change == "submission":
+        event["submission_id"] = "other"
+    if change == "attempt":
+        event["attempt"] = 2
+    if change == "state":
+        run.state = "running"
+    if change == "retry":
+        task.current_attempt_no = 2
+    if change == "ok":
+        assert c.reconcile("r", key, actor="operator")["state"] == "completed"
+        assert events[0]["payload"]["actor"] == "operator"
+        assert not register().list_steps("r")
+    else:
+        assert not events
+    with pytest.raises(ResourceConflictError):
+        c.reconcile("r", key, actor="operator")
+    assert not calls and len(events) == (change == "ok")
+
+
+def test_saturated_pool_serves_next_instance_before_backlog(source):
+    """四个名额同时占满，第一个释放的名额须先处理第五个实例。"""
+    from threading import Event, Thread
+
+    c, _, runtime, _, _, calls, service = source
+    c.manager._stopping = Event()
+    for rid in "abcd":
+        other = Row(**{**vars(runtime), "workflow_runtime_id": rid})
+        for i in range(2):
+            c.register(other, "submit", "done", f"job-{i}")
+    gates = {rid: Event() for rid in "abcd"}
+    started = {rid: Event() for rid in "abcdr"}
+
+    def block(rid, key):
+        calls.append((rid, key))
+        started[rid].set()
+        if rid in gates:
+            assert gates[rid].wait(12)
+        c._change(rid, key, "waiting", "completed")
+
+    c.advance = block
+    c.service = service
+    thread = Thread(target=c._loop, daemon=True)
+    thread.start()
+    try:
+        assert all(started[r].wait(4) for r in gates)
+        assert not started["r"].is_set()
+        gates["a"].set()
+        assert started["r"].wait(4)
+        assert calls[4][0] == "r"
+    finally:
+        c.manager._stopping.set()
+        for gate in gates.values():
+            gate.set()
+        thread.join(5)
+    assert not thread.is_alive() and len(calls) == len(set(calls))
+
+
+def test_task_entry_in_worker(tmp_path, monkeypatch):
     """实际子进程必须能将完成通知与普通调用分开执行。"""
     from backend.contracts.workflows.workflow_graph import WorkflowGraphNode as Node
+    from backend.service.api.deps.auth import AuthenticatedPrincipal, require_principal
     from backend.service.application.workflows.runtime.invokes import (
         WorkflowRuntimeInvokeRequest,
     )
@@ -227,11 +341,34 @@ def test_task_entry_in_worker(tmp_path):
     graph = graph.model_copy(update={"nodes": nodes, "edges": (), "template_outputs": (output,)})
     with running(tmp_path, (graph, app)) as (service, rid, client, headers):
         req = WorkflowRuntimeInvokeRequest(entry_key="task:done", execution_metadata={
+            "workflow_run_record_mode": "full",
             "task_completion": {"task_id": "task-a", "attempt": 1, "submission_id": "first"}
         }, public_response_only=True)
         admission = service.admit_sync_workflow_run(rid, req, created_by="user")
         result = service.invoke_admitted_sync_workflow_run(admission)
         assert result.workflow_run.state == "succeeded", result.workflow_run.metadata.get("error_details")
+        # 模拟 Worker 已完成累加，但父进程尚未写回终态。核对仅追加事件。
+        steps = service.worker_manager.continuations
+        runtime = service.get_workflow_app_runtime(rid)
+        rows = {}
+        run = result.workflow_run
+        steps._add(rows, runtime, "first", "done", "task-a", 1, run.workflow_app_version_id, "dispatching")
+        key, = rows
+        rows[key]["run_id"] = run.workflow_run_id
+        steps._save(rid, rows)
+        task = Row(project_id=runtime.project_id, current_attempt_no=1, state="succeeded")
+        monkeypatch.setattr(steps, "_task", lambda _: task)
+        endpoint = f"/api/v1/workflows/app-runtimes/{rid}/continuations/{key}/reconcile"
+        limited = AuthenticatedPrincipal("operator", "user", scopes=("workflows:read", "workflows:write"))
+        with monkeypatch.context() as override:
+            override.setitem(client.app.dependency_overrides, require_principal, lambda: limited)
+            assert client.post(endpoint, headers=headers).status_code == 403
+        receipt = client.post(endpoint, headers=headers)
+        assert receipt.status_code == 200, receipt.text
+        assert receipt.json()["run_id"] == run.workflow_run_id
+        assert client.post(endpoint, headers=headers).status_code == 409
+        events = service.get_workflow_run_events(run.workflow_run_id)
+        assert [e.event_type for e in events].count("run.continuation_reconciled") == 1
         response = client.post(f"/api/v1/workflows/app-runtimes/{rid}/invoke?response_mode=run",
                                json={}, headers=headers)
         assert response.json()["outputs"]["point"]["value"] == 1

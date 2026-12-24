@@ -38,7 +38,11 @@
       </div>
       <div v-if="step.run_id" class="row">
         <code>{{ step.run_id }}</code>
-        <Button size="sm" variant="ghost" @click="inspect(step.run_id)">{{ t('step.check_result') }}</Button>
+        <Button size="sm" variant="ghost" @click="inspect(step.run_id)">{{ t('step.inspect') }}</Button>
+        <Button v-if="reviewed === step.run_id && ['dispatching', 'check_result'].includes(step.state)"
+          size="sm" variant="secondary" :disabled="!!confirming" @click="resume(step, 'reconcile')">
+          {{ t('step.reconcile') }}
+        </Button>
       </div>
     </div>
     <small v-if="stepsError || submitError" class="fault">{{ submitError || t('step.load_steps_error') }}</small>
@@ -61,16 +65,17 @@ const pending = ref(true)
 type Step = { id: string; entry_id: string; task_id: string; state: string; run_id?: string }
 const steps = ref<Step[]>([])
 const confirming = ref('')
+const reviewed = ref('')
 const submitError = ref('')
 const stepsError = ref(false)
 const stepsUrl = computed(() => '/workflows/app-runtimes/' + encodeURIComponent(props.runtime.workflow_runtime_id) + '/continuations')
-async function resume(step: Step) {
+async function resume(step: Step, action: 'confirm' | 'reconcile' = 'confirm') {
   if (confirming.value) return
   const url = stepsUrl.value
   confirming.value = step.id
   submitError.value = ''
   try {
-    const result = await apiRequest<{ state: string }>(url + '/' + encodeURIComponent(step.id) + '/confirm', { method: 'POST' })
+    const result = await apiRequest<{ state: string }>(url + '/' + encodeURIComponent(step.id) + '/' + action, { method: 'POST' })
     if (stepsUrl.value === url) {
       if (result.state === 'completed') steps.value = steps.value.filter(s => s.id !== step.id)
       else submitError.value = t('step.check_result')
@@ -86,10 +91,13 @@ const visibleSteps = computed(() => steps.value.map(step => ({
 })))
 async function inspect(id: string) {
   const runtimeId = props.runtime.workflow_runtime_id
+  reviewed.value = ''
   submitError.value = ''
   try {
     const run = await getWorkflowRun(id)
-    if (runtimeId === props.runtime.workflow_runtime_id && run.workflow_runtime_id === runtimeId) emit('inspect-run', run)
+    if (runtimeId !== props.runtime.workflow_runtime_id || run.workflow_runtime_id !== runtimeId || run.workflow_run_id !== id) return
+    if (['succeeded', 'failed', 'cancelled', 'timed_out'].includes(run.state)) reviewed.value = id
+    emit('inspect-run', run)
   } catch (error) {
     if (runtimeId === props.runtime.workflow_runtime_id) submitError.value = error instanceof Error ? error.message : t('step.check_result')
   }
@@ -159,6 +167,7 @@ watch([() => props.runtime.project_id, () => props.runtime.workflow_runtime_id,
   expanded.clear()
   pending.value = true
   steps.value = []
+  reviewed.value = ''
   submitError.value = ''
   stepsError.value = false
   const request = new AbortController()
@@ -217,6 +226,7 @@ summary::before { content: '›'; color: var(--am-text-muted); }
 details[open] summary::before { transform: rotate(90deg); }
 summary span { flex: 1; }
 code, small { color: var(--am-text-muted); font-size: 12px; display: block; overflow-wrap: anywhere; }
+.row code { flex: 1; min-width: 0; }
 .row span, .row strong, summary span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
 .row small, summary small { flex-shrink: 0; }
 .ok { color: var(--am-brand-primary); }

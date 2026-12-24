@@ -1,6 +1,7 @@
 """任务完成入口。跟踪原任务尝试，执行前落盘占用，丢失回执时绝不自动重放。"""
 
 import logging
+from collections import deque
 from hashlib import sha256
 from threading import Lock, Thread
 
@@ -37,6 +38,28 @@ def task_state(task, row):
     return "waiting"
 
 
+def fair_steps(pending, resume, last):
+    """优先轮到上次未拿到名额的实例，各实例内从上次已派发的下一步继续。"""
+    ids = list(pending)
+    if resume in ids:
+        offset = ids.index(resume)
+        ids = ids[offset:] + ids[:offset]
+    queues = deque()
+    for rid in ids:
+        keys = pending[rid]
+        previous = last.get(rid)
+        if previous in keys:
+            offset = keys.index(previous) + 1
+            keys = keys[offset:] + keys[:offset]
+        if keys:
+            queues.append((rid, deque(keys)))
+    while queues:
+        rid, keys = queues.popleft()
+        yield rid, keys.popleft()
+        if keys:
+            queues.append((rid, keys))
+
+
 class Continuations:
     """只在存在待处理步骤时启动一个观察线程。按实例保存，独立于运行历史。"""
 
@@ -62,6 +85,8 @@ class Continuations:
         return doc["steps"]
 
     def _save(self, rid, rows):
+        # 在同一次原子替换中保留防重键，不另设完成日志或清理线程。
+        rows = {k: {"state": "completed"} if v["state"] == "completed" else v for k, v in rows.items()}
         self.storage.write_json(self._path(rid), {
             "format": "amvar.workflow-continuations.v1", "runtime_id": rid, "steps": rows,
         })
@@ -184,6 +209,7 @@ class Continuations:
         pool = BoundedWorkflowTriggerExecutor(max_workers=4)
         active = {}
         resume = None
+        last = {}
         try:
             while not self.manager._stopping.wait(1):
                 active = {k: f for k, f in active.items() if not f.done()}
@@ -191,30 +217,29 @@ class Continuations:
                     if not self._watching and not active:
                         self._thread = None
                         return
-                    ids = tuple(self._watching)
-                pending = []
+                    busy = {rid for rid, _ in active}
+                    ids = sorted(self._watching, key=lambda rid: (rid in busy, rid))
+                pending = {}
+                last = {rid: key for rid, key in last.items() if rid in ids}
                 for rid in ids:
                     try:
                         with self._lock:
-                            keys = [(rid, k) for k, row in self._load(rid).items() if row["state"] == "waiting"]
+                            keys = [k for k, row in self._load(rid).items() if row["state"] == "waiting"]
                             if not keys:
                                 self._watching.discard(rid)
-                        pending.extend(keys)
+                        pending[rid] = [k for k in keys if (rid, k) not in active]
                     except Exception:
                         LOG.exception("未能读取运行实例 %s 的续接记录", rid)
-                if resume in pending:
-                    offset = pending.index(resume)
-                    pending = pending[offset:] + pending[:offset]
+                ordered = fair_steps(pending, resume, last)
                 resume = None
-                for pair in pending:
-                    if pair in active:
-                        continue
+                for pair in ordered:
                     if self.manager._stopping.is_set():
                         break
                     try:
                         active[pair] = pool.submit(partial(self._advance_pending, *pair))
+                        last[pair[0]] = pair[1]
                     except WorkflowTriggerExecutorBusyError:
-                        resume = pair
+                        resume = pair[0]
                         break
         finally:
             pool.shutdown()
@@ -252,6 +277,35 @@ class Continuations:
             rows[key].update(state=state, **extra)
             self._save(rid, rows)
 
+    def reconcile(self, rid, key, *, actor):
+        """核对已派发步骤的原始执行证据。无记录或结果未知时不关闭、不重发。"""
+        from backend.contracts.workflows.entries import ROUTE_KEY
+
+        with self._lock:
+            row = self._load(rid).get(key)
+        if not row or row["state"] not in ("dispatching", "check_result") or not row.get("run_id"):
+            raise ResourceConflictError("没有可核对的续接执行记录")
+        run = self.service.get_workflow_run(row["run_id"])
+        event = {k: row[k] for k in ("task_id", "attempt", "submission_id")}
+        if (run.workflow_run_id != row["run_id"] or run.workflow_runtime_id != rid
+                or run.project_id != row["project_id"] or run.workflow_app_version_id != row["version"]
+                or run.metadata.get(ROUTE_KEY) != "task:" + row["entry_id"]
+                or run.metadata.get("task_completion") != event
+                or run.state not in ("succeeded", "failed", "cancelled", "timed_out")
+                or task_state(self._task(row["task_id"]), row) != "succeeded"):
+            raise ResourceConflictError("原任务或执行结果无法确认，保留待核对状态")
+        with self._lock:
+            rows = self._load(rid)
+            if rows.get(key) != row:
+                raise ResourceConflictError("续接状态已经变化")
+            self.service._append_workflow_run_event(
+                run, event_type="run.continuation_reconciled", message="已核对续接执行记录，未重新执行",
+                payload={"actor": actor, "step_id": key, "result": run.state},
+            )
+            rows[key] = {"state": "completed"}
+            self._save(rid, rows)
+        return {"state": "completed", "run_id": run.workflow_run_id, "result": run.state}
+
     def advance(self, rid, key, *, actor=None):
         """仅任务成功才派发。提交与执行之间先持久化执行编号，异常后不重放。"""
         expected = "confirm" if actor else "waiting"
@@ -286,11 +340,16 @@ class Continuations:
         try:
             if task_state(self._task(row["task_id"]), row) != "succeeded":
                 raise ResourceConflictError("任务状态已变化")
+            if not actor and not self._authorized(row):
+                self._change(rid, key, expected, "confirm")
+                raise ResourceConflictError("续接执行权限已变化")
             self._change(rid, key, expected, "dispatching", run_id=admission.workflow_run.workflow_run_id)
         except Exception as exc:
             self.service.fail_admitted_sync_workflow_run(admission, error=exc)
             raise
         result = self.service.invoke_admitted_sync_workflow_run(admission)
+        if result.workflow_run.workflow_run_id != admission.workflow_run.workflow_run_id:
+            raise ResourceConflictError("续接回执的执行编号不一致，请核对原执行记录")
         state = "completed" if result.workflow_run.state == "succeeded" else "check_result"
         self._change(rid, key, "dispatching", state)
         return {"state": state, "run_id": result.workflow_run.workflow_run_id}

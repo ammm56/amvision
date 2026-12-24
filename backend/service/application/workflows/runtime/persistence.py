@@ -35,6 +35,7 @@ WORKFLOW_RUN_LIFECYCLE_EVENT_TYPES = frozenset(
         "run.queued",
         "run.running",
         "run.started",
+        "run.continuation_reconciled",
         "run.succeeded",
         "run.failed",
         "run.cancelled",
@@ -45,6 +46,7 @@ WORKFLOW_RUN_LIFECYCLE_EVENT_TYPES = frozenset(
 
 WORKFLOW_RUN_TERMINAL_EVENT_TYPES = frozenset(
     {
+        "run.continuation_reconciled",
         "run.succeeded",
         "run.failed",
         "run.cancelled",
