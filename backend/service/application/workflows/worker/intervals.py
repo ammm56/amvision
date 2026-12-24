@@ -117,7 +117,9 @@ def run_intervals(handle, timers, invoke, stopping, clock=monotonic_ns, *, stora
                 record(key, "succeeded")
         except WorkflowRuntimeBusyError as exc:
             # 当前调用优先，下一次仍使用原计划周期。
-            record(key, "busy", reason="device_busy" if (exc.details or {}).get("reason") == "device_busy" else "busy")
+            details = exc.details or {}
+            reason = "device_busy" if details.get("reason") == "device_busy" else details.get("busy_phase")
+            record(key, "busy", reason=reason or "busy")
         except ResourceConflictError as exc:
             # 入口尚未恢复属于预期拒绝，避免高频定时器将同一异常堆栈重复写入日志。
             reason = (exc.details or {}).get("reason")

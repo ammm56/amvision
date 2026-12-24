@@ -3308,6 +3308,17 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             return lock
 
     @contextmanager
+    def timer_admission_guard(self, workflow_runtime_id: str) -> Iterator[None]:
+        """同批到期的组依次检查准入，不持锁等待执行完成或生命周期操作。"""
+        with self._lock:
+            groups = self._groups.get(workflow_runtime_id)
+        if groups is None:
+            yield
+            return
+        with groups.timer_admission:
+            yield
+
+    @contextmanager
     def runtime_lifecycle_guard(
         self, workflow_runtime_id: str, *, acquisition_mode: str = "wait",
     ) -> Iterator[None]:

@@ -1864,8 +1864,13 @@ class WorkflowRuntimeService:
         调用 ``fail_admitted_sync_workflow_run``，不能遗留 execution token。
         """
 
-        with self.worker_manager.runtime_lifecycle_guard(
-            workflow_runtime_id, acquisition_mode=execution_acquisition_mode,
+        scheduled = (request is not None and request.expected_group_worker_id is not None
+                     and request.entry_key.startswith(("interval:", "daily:")))
+        with (
+            self.worker_manager.timer_admission_guard(workflow_runtime_id) if scheduled else nullcontext(),
+            self.worker_manager.runtime_lifecycle_guard(
+                workflow_runtime_id, acquisition_mode=execution_acquisition_mode,
+            ),
         ):
             return self._admit_sync_workflow_run(
                 workflow_runtime_id,

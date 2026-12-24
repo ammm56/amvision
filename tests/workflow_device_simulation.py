@@ -19,6 +19,7 @@ class ModbusSimulation(socketserver.ThreadingTCPServer):
         super().__init__((host, port), _ModbusHandler)
         self.opens = self.closes = 0
         self.calls = []
+        self.received_ns = []
         self.faults = {}
         self.registers = {}
         self.delay = 0.0
@@ -48,6 +49,7 @@ class _ModbusHandler(socketserver.StreamRequestHandler):
                 data = self.rfile.read(size - 1)
                 code, addr, value = struct.unpack(">BHH", data[:5])
                 with server.lock:
+                    server.received_ns.append(time.monotonic_ns())
                     server.calls.append((connection, tx, unit, code, addr, value))
                     fault = server.faults.get(len(server.calls))
                     server.lock.notify_all()

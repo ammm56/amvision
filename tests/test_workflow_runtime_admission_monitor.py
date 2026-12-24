@@ -7,7 +7,12 @@ from weakref import ref
 
 import pytest
 
-from backend.service.application.errors import InvalidRequestError, OperationCancelledError, OperationTimeoutError, WorkflowRuntimeBusyError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    OperationCancelledError,
+    OperationTimeoutError,
+    WorkflowRuntimeBusyError,
+)
 from backend.service.application.workflows.runtime import shutdown_recovery
 from backend.service.application.workflows.runtime_service import WorkflowRuntimeService
 from backend.service.application.workflows.worker import manager as manager_module
@@ -204,6 +209,47 @@ def test_sync_reject_does_not_wait_for_outer_lifecycle_guard(manager):
         if caller.ident is not None:
             caller.join(5)
     assert not controller.is_alive() and not caller.is_alive()
+
+
+def test_simultaneous_group_timers_share_only_admission(manager):
+    """并发周期准入不能互相拒绝，正式请求仍要在控制锁被占用时立即返回。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.service.application.workflows.runtime.invokes import (
+        WorkflowRuntimeInvokeRequest,
+    )
+    from backend.service.application.workflows.worker.groups import RuntimeGroups
+
+    service = object.__new__(WorkflowRuntimeService)
+    service.worker_manager = manager
+    manager._groups["line"] = RuntimeGroups("line", "rev", 1, "fp", {})
+    entered, release, started = Event(), Event(), Event()
+
+    def admit(rid, request, **kwargs):
+        if request.entry_key == "interval:a":
+            entered.set()
+            assert release.wait(5)
+        return request.entry_key
+
+    def call(key):
+        request = WorkflowRuntimeInvokeRequest(entry_key=key, expected_group_worker_id=key)
+        if key == "daily:b":
+            started.set()
+        return service.admit_sync_workflow_run("line", request, created_by=None)
+
+    service._admit_sync_workflow_run = admit
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(call, "interval:a")
+        try:
+            assert entered.wait(2)
+            second = pool.submit(call, "daily:b")
+            assert started.wait(2)
+            with pytest.raises(WorkflowRuntimeBusyError):
+                call("invoke")
+            assert not second.done()
+        finally:
+            release.set()
+        assert (first.result(), second.result()) == ("interval:a", "daily:b")
 
 
 def test_different_runtime_locks_do_not_collide(manager):
