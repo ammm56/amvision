@@ -65,7 +65,8 @@ function matchesRuntimeWorker(
 }
 
 function shouldRetrySnapshot(error: unknown): boolean {
-  return !(error instanceof ApiError) || error.status === 429 || error.status >= 500
+  // HTTP 层将连接失败转换为状态 0。这里只恢复快照订阅，不重试操作请求。
+  return !(error instanceof ApiError) || error.status === 0 || error.status === 429 || error.status >= 500
 }
 
 /** Runtime 只读观察；只接后续结果，不创建 Preview、不回放或自动调用。 */
@@ -168,7 +169,7 @@ export function useRuntimePreview() {
       snapshot.value = next
       error.value = ''
       if (next.observed_state !== 'running' || !next.active || !next.worker_instance_id) {
-        status.value = next.observed_state === 'starting' ? 'connecting' : 'stopped'
+        status.value = next.observed_state === 'starting' ? 'starting' : 'stopped'
         scheduleReconnect(runtimeId, requestGeneration)
         return
       }
@@ -263,7 +264,7 @@ export function useRuntimePreview() {
       }
     } catch (cause) {
       if (generation === requestGeneration && monitoredRuntimeId === runtimeId) {
-        error.value = String(cause)
+        error.value = cause instanceof Error ? cause.message : String(cause)
         status.value = 'disconnected'
         if (shouldRetrySnapshot(cause)) scheduleReconnect(runtimeId, requestGeneration)
       }

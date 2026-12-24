@@ -18,16 +18,18 @@ vi.mock('@/shared/api/http-client', () => ({
 }))
 
 describe('workflow Preview runtime service', () => {
+  const target = { workflow_app_version_id: 'v2', runtime_generation: 3, worker_instance_id: 'worker-a' }
   it('控件携带实例代次，序号冲突后只校正下一次人工操作', async () => {
     const last = Date.now() * 1000 + 1_000_000_000
     const error = new ApiError(409, { message: '冲突', details: { reason: 'event_sequence_consumed', last_sequence: last } })
     vi.mocked(apiRequest).mockClear().mockRejectedValueOnce(error).mockResolvedValueOnce({})
-    await expect(sendWorkflowWidgetEvent('rt', 'v2', 3, 'A B', 1)).rejects.toBe(error)
+    await expect(sendWorkflowWidgetEvent('rt', target, 'A B', 1)).rejects.toBe(error)
     expect(apiRequest).toHaveBeenCalledTimes(1)
-    await sendWorkflowWidgetEvent('rt', 'v2', 3, 'A B', 0)
+    await sendWorkflowWidgetEvent('rt', target, 'A B', 0)
     expect(apiRequest).toHaveBeenLastCalledWith('/workflows/app-runtimes/rt/entries/A%20B/events', {
       method: 'POST',
-      headers: { 'X-Amvision-Expected-App-Version': 'v2', 'X-Amvision-Expected-Runtime-Generation': '3' },
+      headers: { 'X-Amvision-Expected-App-Version': 'v2', 'X-Amvision-Expected-Runtime-Generation': '3',
+        'X-Amvision-Expected-Group-Worker': 'worker-a' },
       body: { sequence: last + 1, value: 0 },
     })
   })
@@ -57,6 +59,7 @@ describe('workflow Preview runtime service', () => {
     const imageFile = new File(['png-bytes'], 'tray.png', { type: 'image/png' })
 
     await invokeWorkflowAppRuntime('runtime-1', {
+      target,
       inputBindings: { request_json: { value: { station: 2 } } },
       fileUploads: [{ bindingId: 'request_image_ref', file: imageFile }],
       executionMetadata: { workflow_run_record_mode: 'none' },
@@ -67,6 +70,7 @@ describe('workflow Preview runtime service', () => {
     expect(path).toBe('/workflows/app-runtimes/runtime-1/invoke/upload')
     expect(options?.query).toEqual({ response_mode: 'run' })
     expect(options?.body).toBeInstanceOf(FormData)
+    expect(options?.headers).toMatchObject({ 'X-Amvision-Expected-Group-Worker': 'worker-a' })
     const form = options?.body as FormData
     expect(JSON.parse(String(form.get('input_bindings_json')))).toEqual({ request_json: { value: { station: 2 } } })
     expect(JSON.parse(String(form.get('execution_metadata_json')))).toEqual({ workflow_run_record_mode: 'none' })

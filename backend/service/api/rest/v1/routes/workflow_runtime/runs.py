@@ -24,6 +24,7 @@ from backend.service.api.rest.v1.pagination import (
 )
 from backend.service.api.rest.v1.routes.workflow_runtime_support.preconditions import (
     runtime_preconditions,
+    sync_runtime_preconditions,
 )
 from backend.service.api.rest.v1.routes.workflow_runtime_support.responses import (
     build_workflow_app_invoke_result_payload as _build_workflow_app_invoke_result_payload,
@@ -107,7 +108,7 @@ def send_sdk_event(
     body: SdkEventBody,
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_workflow_invoke)],
-    preconditions: Annotated[dict, Depends(runtime_preconditions)],
+    preconditions: Annotated[dict, Depends(sync_runtime_preconditions)],
 ) -> object:
     """仅允许向发布图中的 SDK 事件入口发送自定义值。"""
     from backend.service.application.workflows.sdk_events import dispatch_event
@@ -269,7 +270,7 @@ def invoke_workflow_app_runtime(
     body: WorkflowRuntimeInvokeRequestBody,
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_workflow_invoke)],
-    preconditions: Annotated[dict, Depends(runtime_preconditions)],
+    preconditions: Annotated[dict, Depends(sync_runtime_preconditions)],
     response_mode: Annotated[
         str,
         Query(
@@ -309,7 +310,7 @@ async def invoke_workflow_app_runtime_upload(
     workflow_runtime_id: str,
     request: Request,
     principal: Annotated[AuthenticatedPrincipal, Depends(require_workflow_invoke)],
-    preconditions: Annotated[dict, Depends(runtime_preconditions)],
+    preconditions: Annotated[dict, Depends(sync_runtime_preconditions)],
     response_mode: Annotated[
         str,
         Query(

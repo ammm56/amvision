@@ -14,8 +14,10 @@ from backend.service.application.errors import (
     WorkflowRuntimeBusyError,
 )
 from backend.service.application.workflows.runtime import shutdown_recovery
+from backend.service.application.workflows.runtime.invokes import WorkflowRuntimeInvokeRequest
 from backend.service.application.workflows.runtime_service import WorkflowRuntimeService
 from backend.service.application.workflows.worker import manager as manager_module
+from backend.service.application.workflows.worker.groups import RuntimeGroups
 from backend.service.settings import BackendServiceSettings
 
 
@@ -168,6 +170,51 @@ def test_stopped_manager_rejects_sync_admission_before_state_access(manager):
     with pytest.raises(InvalidRequestError):
         manager.acquire_execution_token(workflow_app_runtime=None, workflow_run_id="new",
                                         timeout_seconds=1, acquisition_mode="reject")
+
+
+def test_sdk_and_interval_share_only_multi_group_admission(manager):
+    """定时采集核对版本时收到界面事件，不把短暂的准入互斥误判为执行忙。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from unittest.mock import Mock
+
+    service = object.__new__(WorkflowRuntimeService)
+    service.worker_manager = manager
+    groups = manager._groups["r"] = RuntimeGroups("r", "revision", 1, "digest", {})
+    entered, release, submitting = Event(), Event(), Event()
+    gate = groups.event_admission
+
+    def acquire(*, timeout):
+        if timeout >= 0:
+            submitting.set()
+        return gate.acquire(timeout=timeout)
+
+    groups.event_admission = Mock(acquire=acquire, release=gate.release)
+
+    def admit(runtime_id, request, **kwargs):
+        if request.entry_key == "interval:sample":
+            entered.set()
+            assert release.wait(5)
+        return request.entry_key
+
+    def submit(key, worker=None):
+        request = WorkflowRuntimeInvokeRequest(entry_key=key, expected_group_worker_id=worker)
+        return service.admit_sync_workflow_run("r", request, created_by="operator")
+
+    service._admit_sync_workflow_run = admit
+    with ThreadPoolExecutor(2) as pool:
+        try:
+            tick = pool.submit(submit, "interval:sample", "sensor")
+            assert entered.wait(2)
+            event = pool.submit(submit, "sdk:button")
+            assert submitting.wait(2)
+            assert not event.done()
+        finally:
+            release.set()
+        assert tick.result() == "interval:sample"
+        assert event.result() == "sdk:button"
+    with gate, pytest.raises(WorkflowRuntimeBusyError) as conflict:
+        submit("sdk:button")
+    assert conflict.value.details["busy_phase"] == "event_admission"
 
 
 def test_sync_reject_does_not_wait_for_outer_lifecycle_guard(manager):

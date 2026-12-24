@@ -18,12 +18,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Host } from '../../workbench'
 const props = defineProps<{ field: boolean; result: number | null; disabled: boolean; send?: Host['sendValue'] }>()
 const value = ref<number | ''>('')
 const message = ref('')
 const pending = ref(false)
+// 服务端撤销读数后清除旧回执，原始输入由操作员自行确认。
+watch(() => props.result, result => { if (result === null) message.value = '' })
 const locked = computed(() => props.disabled || pending.value)
 const valid = computed(() => typeof value.value === 'number' && value.value >= 0 && value.value <= 8192)
 function step(delta: number) {

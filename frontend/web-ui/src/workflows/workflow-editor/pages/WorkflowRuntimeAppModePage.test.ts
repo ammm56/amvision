@@ -120,6 +120,12 @@ describe('Runtime 应用模式输入和权限布局', () => {
         stream.lastRun.value = { entry_key: 'interval:timer', workflow_run_id: id, state: 'succeeded', finished_at: '2026-01-01T00:00:00Z' }
       }
       await flushPromises()
+      // 断线后才进入采集组，当前连接还没有收到过执行帧。
+      expect(wrapper.get('.field-widget').text()).not.toContain('数据中断')
+      mocks.admission.mockResolvedValueOnce({ ...current, entries: [{ ...entry, ready: false, busy: false }] })
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(wrapper.get('.field-widget').text()).toContain('数据中断')
+      await vi.advanceTimersByTimeAsync(1500)
       frame('r1', 123)
       await flushPromises()
       expect(wrapper.get('.field-widget').text()).toContain('123')
@@ -155,12 +161,26 @@ describe('Runtime 应用模式输入和权限布局', () => {
       }],
     } as unknown as RuntimePreviewSnapshot
     await flushPromises()
+    const stream = mocks.preview.mock.results[0].value
+    stream.lastRun.value = { entry_key: 'sdk:start', workflow_run_id: 'old', state: 'succeeded', finished_at: '2026-01-01T00:00:00Z' }
+    mocks.admission.mockResolvedValueOnce({ workflow_runtime_revision_id: 'revision', runtime_generation: 1,
+      entries: [{ entry_id: 'start', kind: 'sdk', ready: false, can_accept: false, reason: 'required_group_unavailable' }] })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    const field = wrapper.getComponent({ name: 'WorkflowAppModeWidget' })
+    expect(field.props('currentRun')).toBe('failed')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(field.props('currentRun')).toBe('failed')
+    stream.lastRun.value = { ...stream.lastRun.value, workflow_run_id: 'fresh' }
+    await flushPromises()
+    expect(field.props('currentRun')).toBe('fresh')
     let finish!: (value: unknown) => void
     mocks.send.mockReturnValue(new Promise(resolve => { finish = resolve }))
     await wrapper.get('input[type="number"]').setValue('0')
     await wrapper.get('.field-widget form').trigger('submit')
     await wrapper.get('.field-widget form').trigger('submit')
-    expect(mocks.send).toHaveBeenCalledExactlyOnceWith('runtime', 'version', 1, 'start', 0)
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith('runtime', snapshot.value, 'start', 0)
     status.value = 'disconnected'
     await flushPromises()
     finish({ state: 'succeeded' })
@@ -191,13 +211,45 @@ describe('Runtime 应用模式输入和权限布局', () => {
     wrapper.unmount()
   })
 
-  it.each(['route', 'version', 'worker', 'permission', 'unmount'])('输入晚完成时不向已改变的上下文发起调用：%s', async (change) => {
+  it('仅阻止缺少契约必填项的调用，切组后不保留错误或接收原组迟到的错误', async () => {
+    const { wrapper, snapshot } = setupPage(true, true)
+    const group = mocks.preview.mock.results[0].value.groupId
+    const contract = snapshot.value.contract
+    snapshot.value = { ...snapshot.value, contract: { ...contract, inputs: [{ ...contract.inputs[0]!, required: true }] } }
+    await flushPromises()
+    expect(wrapper.text()).toContain('缺少输入')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.invoke).not.toHaveBeenCalled()
+    await wrapper.get('textarea').setValue('0')
+    mocks.invoke.mockRejectedValueOnce(new Error('原组错误'))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('原组错误')
+    group.value = 'other'
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    let reject!: (error: Error) => void
+    mocks.invoke.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    group.value = 'next'
+    await flushPromises()
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    reject(new Error('已离开组的错误'))
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each(['route', 'version', 'worker', 'permission', 'group', 'unmount'])('输入晚完成时不向已改变的上下文发起调用：%s', async (change) => {
     let finish!: (value: unknown) => void
     mocks.build.mockReturnValue(new Promise((resolve) => { finish = resolve }))
     const { wrapper, snapshot, session } = setupPage(true)
     await flushPromises()
     await wrapper.find('form').trigger('submit')
     if (change === 'route') mocks.route.params.workflowRuntimeId = 'other'
+    if (change === 'group') mocks.preview.mock.results[0].value.groupId.value = 'other'
     if (change === 'version') snapshot.value = { ...snapshot.value, workflow_app_version_id: 'next-version' }
     if (change === 'worker') snapshot.value = { ...snapshot.value, runtime_generation: 2, worker_instance_id: 'next-worker' }
     if (change === 'permission') session.$patch({ currentUser: { ...session.currentUser!, scopes: ['workflows:read'] } })

@@ -1859,6 +1859,7 @@
       "parameters": "Parameters (read-only)",
       "disconnected": "Disconnected · stale display",
       "stopped": "Runtime not running",
+      "starting": "Starting runtime",
       "connecting": "Connecting",
       "waiting": "Waiting for next run",
       "live": "Run result displayed",

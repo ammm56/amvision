@@ -326,6 +326,19 @@ def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch):
                 unpack,
             )
 
+            missing_pack = unpack(content)
+            missing_pack.dependencies["version-1"].append(
+                {"kind": "pack", "name": "example.missing", "version": "1.0.0", "sha256": "a" * 64}
+            )
+            for route in ("/import/preview", "/import/validate"):
+                report = ok(send(route, opts, pack(missing_pack)))
+                assert any(
+                    issue["key"] == "version-1"
+                    and "example.missing 1.0.0" in issue["message"]
+                    and "启用" in issue["message"]
+                    for issue in report["issues"]
+                )
+
             legacy = unpack(content)
             legacy.dependencies["version-1"][0]["version"] = "0.1.0"
             old = pack(legacy)

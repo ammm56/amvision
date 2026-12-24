@@ -58,6 +58,7 @@ def test_invoke_offloads_only_credentials_and_execution(monkeypatch):
             "x-test-scopes": "workflows:read workflows:invoke",
             "X-Amvision-Expected-App-Version": "version-1",
             "X-Amvision-Expected-Runtime-Generation": "7",
+            "X-Amvision-Expected-Group-Worker": "worker-7",
         }
         response = client.post(url, json={}, headers=headers)
         assert response.status_code == 200
@@ -70,6 +71,7 @@ def test_invoke_offloads_only_credentials_and_execution(monkeypatch):
         invoke = service.invoke_workflow_app_runtime_with_response
         assert invoke.call_args.args[1].expected_app_version_id == "version-1"
         assert invoke.call_args.args[1].expected_runtime_generation == 7
+        assert invoke.call_args.args[1].expected_group_worker_id == "worker-7"
         assert invoke.call_args.kwargs["created_by"] == "operator"
         assert client.post(url, json={}).status_code == 401
         for scope in ("workflows:read", "workflows:invoke"):
@@ -79,3 +81,4 @@ def test_invoke_offloads_only_credentials_and_execution(monkeypatch):
         invoke.assert_called_once()
         assert client.post(url, json={}, headers={"x-test-scopes": "workflows:write"}).status_code == 200
         assert invoke.call_args.args[1].expected_runtime_generation is None
+        assert invoke.call_args.args[1].expected_group_worker_id is None

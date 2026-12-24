@@ -1859,6 +1859,7 @@
       "parameters": "参数（只读）",
       "disconnected": "已断开 · 画面非实时",
       "stopped": "Runtime 未运行",
+      "starting": "实例启动中",
       "connecting": "正在连接",
       "waiting": "等待下次执行",
       "live": "已显示执行结果",

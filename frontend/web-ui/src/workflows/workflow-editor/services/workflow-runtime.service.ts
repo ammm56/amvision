@@ -392,7 +392,22 @@ export async function createWorkflowRun(workflowRuntimeId: string, input: Workfl
   })
 }
 
-export async function invokeWorkflowAppRuntime(workflowRuntimeId: string, input: WorkflowRuntimeInvokeInput = {}): Promise<WorkflowRun> {
+interface OperationTarget {
+  workflow_app_version_id: string
+  runtime_generation: number
+  worker_instance_id: string | null
+}
+
+function operationHeaders(target: OperationTarget) {
+  return {
+    'X-Amvision-Expected-App-Version': target.workflow_app_version_id,
+    'X-Amvision-Expected-Runtime-Generation': String(target.runtime_generation),
+    'X-Amvision-Expected-Group-Worker': target.worker_instance_id ?? '',
+  }
+}
+
+export async function invokeWorkflowAppRuntime(workflowRuntimeId: string, input: WorkflowRuntimeInvokeInput & { target?: OperationTarget } = {}): Promise<WorkflowRun> {
+  const headers = input.target && operationHeaders(input.target)
   if (input.fileUploads?.length) {
     const form = new FormData()
     form.append('input_bindings_json', JSON.stringify(input.inputBindings ?? {}))
@@ -405,12 +420,14 @@ export async function invokeWorkflowAppRuntime(workflowRuntimeId: string, input:
     }
     return apiRequest<WorkflowRun>(`/workflows/app-runtimes/${encodePathPart(workflowRuntimeId)}/invoke/upload`, {
       method: 'POST',
+      headers,
       query: { response_mode: 'run' },
       body: form,
     })
   }
   return apiRequest<WorkflowRun>(`/workflows/app-runtimes/${encodePathPart(workflowRuntimeId)}/invoke`, {
     method: 'POST',
+    headers,
     query: { response_mode: 'run' },
     body: {
       input_bindings: input.inputBindings ?? {},
@@ -423,12 +440,12 @@ export async function invokeWorkflowAppRuntime(workflowRuntimeId: string, input:
 /** 操作入口独占一个 SDK 序号流，拒绝重复序号时不自动重发。 */
 let eventSequence = 0
 export function sendWorkflowWidgetEvent(
-  runtime: string, version: string, generation: number, entry: string, value: number | boolean | string,
+  runtime: string, target: OperationTarget, entry: string, value: number | boolean | string,
 ): Promise<WorkflowRun> {
   eventSequence = Math.max(eventSequence + 1, Date.now() * 1000)
   return apiRequest<WorkflowRun>(`/workflows/app-runtimes/${encodePathPart(runtime)}/entries/${encodePathPart(entry)}/events`, {
     method: 'POST',
-    headers: { 'X-Amvision-Expected-App-Version': version, 'X-Amvision-Expected-Runtime-Generation': String(generation) },
+    headers: operationHeaders(target),
     body: { sequence: eventSequence, value },
   }).catch((error: unknown) => {
     // 客户机时钟回拨或另一工作台已操作，仅校正下一次人工提交的序号。

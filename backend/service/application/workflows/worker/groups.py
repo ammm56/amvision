@@ -52,7 +52,7 @@ class RuntimeGroups:
     next_attempt: dict[str, float] = field(default_factory=dict)
     closing: bool = False
     started_at: str | None = None
-    timer_admission: Lock = field(default_factory=Lock, repr=False)
+    event_admission: Lock = field(default_factory=Lock, repr=False)
 
     def __post_init__(self):
         self.definitions = {item["group_id"]: item for item in self.routes.values()}

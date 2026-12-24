@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import Header
+from fastapi import Depends, Header
 
 from backend.service.application.workflows.runtime.invokes import (
     WorkflowRuntimeInvokeRequest,
@@ -20,3 +20,11 @@ async def runtime_preconditions(
     ))
     return {"expected_app_version_id": request.expected_app_version_id,
             "expected_runtime_generation": request.expected_runtime_generation}
+
+
+async def sync_runtime_preconditions(
+    conditions: Annotated[dict, Depends(runtime_preconditions)],
+    worker: Annotated[str | None, Header(alias="X-Amvision-Expected-Group-Worker", min_length=1, max_length=256)] = None,
+) -> dict:
+    """同步操作可绑定当前组的 Worker，防止同版重启后执行旧界面的请求。"""
+    return {**conditions, "expected_group_worker_id": worker}

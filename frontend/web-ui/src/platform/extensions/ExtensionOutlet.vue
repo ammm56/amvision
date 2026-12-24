@@ -26,7 +26,7 @@ const props = defineProps<{
   snapshot: object
   cloudViewer?: Host['mountCloudPreview']
   commit?: (expected: string, patch: ViewPatch) => CommitResult | Promise<CommitResult>
-  sendValue?: Host['sendValue']
+  sendValue?: (value: string | number | boolean) => Promise<void>
   action?: (name: string, payload: unknown) => PreviewResult | Promise<PreviewResult>
 }>()
 const emit = defineEmits<{ ready: []; error: [message: string]; dirty: [value: boolean] }>()

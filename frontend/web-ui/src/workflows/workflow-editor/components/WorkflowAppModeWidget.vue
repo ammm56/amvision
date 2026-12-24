@@ -1,7 +1,9 @@
 <template>
-  <ExtensionOutlet v-if="widget.extension" class="field-extension"
-    :binding="widget.extension.binding" :snapshot="extensionSnapshot"
-    :send-value="widget.interactive ? sendValue : undefined" />
+  <div v-if="widget.extension" class="field-extension">
+    <small v-if="widget.interactive && disabled && !busy" role="status">{{ disabledReason || pt('disabledAction') }}</small>
+    <ExtensionOutlet :binding="widget.extension.binding" :snapshot="extensionSnapshot"
+      :send-value="widget.interactive ? sendValue : undefined" />
+  </div>
   <div v-else class="field-widget">
     <form v-if="widget.interactive" @submit.prevent="submit">
       <input v-if="widget.kind !== 'button'" v-model="input" :aria-label="title"
@@ -129,6 +131,7 @@ const points = computed(() => {
 
 <style scoped>
 .field-extension { min-height: 0; overflow: auto; padding: var(--am-space-md); align-content: safe center; }
+.field-extension > small { display: block; text-align: center; color: var(--am-text-muted); margin-bottom: var(--am-space-xs); }
 .field-widget { display: flex; flex-direction: column; justify-content: safe center; align-items: center; gap: 8px; min-width: 0; min-height: 0; padding: 10px 12px; overflow: auto; overflow-wrap: anywhere; container-type: inline-size; }
 .field-widget form { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--am-space-sm); max-width: 100%; }
 .field-widget input {

@@ -24,6 +24,9 @@
 
     <p v-if="error || invokeError" role="alert" class="runtime-app-mode__error">{{ invokeError || error }}</p>
     <small v-else-if="appMode && canInvoke && connected && !invokeReady" role="status">{{ unavailable(invokeStatus) }}</small>
+    <small v-else-if="appMode && canInvoke && missingInputs.length" role="status">
+      {{ t('workflowEditor.editor.missingInputs') }} · {{ missingInputs.join('、') }}
+    </small>
     <p v-if="snapshot && !appMode" class="runtime-app-mode__empty">{{ t('workflowEditor.appMode.notConfigured') }}</p>
 
     <div
@@ -136,6 +139,9 @@ const runStateLabel = computed(() => {
 })
 const inputForm = useWorkflowAppModeInputs()
 const inputStates = inputForm.states
+const missingInputs = computed(() => inputs.value
+  .filter(input => input.required && !inputForm.hasValue(input))
+  .map(input => inputLabels.value[input.binding_id] || input.binding_id))
 const invoking = ref(false)
 const invokeError = ref('')
 let invocationGeneration = 0
@@ -166,7 +172,8 @@ const inputPanel = computed(() => ({
   labels: inputLabels.value,
   states: inputStates.value,
   running: invoking.value,
-  disabled: !invokeReady.value || Boolean(pending.value) || snapshot.value?.observed_state !== 'running' || !snapshot.value.active,
+  disabled: !invokeReady.value || Boolean(pending.value) || missingInputs.value.length > 0
+    || snapshot.value?.observed_state !== 'running' || !snapshot.value.active,
 }))
 const sent = ref('')
 const connected = computed(() => ['waiting', 'live'].includes(status.value))
@@ -175,7 +182,7 @@ const widgetSession = computed(() => JSON.stringify([runtimeId.value, snapshot.v
 // 每个可见操作页只读一份入口快照，最终准入仍由服务端判断。
 const { t: label, te: known } = useI18n({ useScope: 'local', messages: admissionMessages })
 const entries = ref<EntryAdmission[]>([])
-const interruptedRuns = ref(new Map<string, string>())
+const interruptedRuns = ref(new Map<string, string | undefined>())
 const invokeStatus = computed(() => entries.value.find(e => e.kind === 'invoke'
   && (!invokeRoute.value || e.entry_id === invokeRoute.value.entry_id)))
 const invokeReady = computed(() => accepts(invokeStatus.value))
@@ -234,12 +241,14 @@ watch(widgetSession, () => {
 }, { flush: 'sync' })
 // 设备断开后可能不再产生执行帧。按入口清除读数，恢复就绪本身不能让旧帧再次生效。
 watch([entries, lastRun], ([states, frame]) => {
-  if (!frame) return
   for (const route of routes.value ?? []) {
     const entry = states.find(e => e.kind === route.kind && e.entry_id === route.entry_id)
-    if (entry?.ready) continue
+    // 刚切入已掉线的组时还没有执行帧。等待首次状态响应期间不误报中断。
+    if (entry?.ready || (!entry && !frame)) continue
     for (const id of route.node_ids) {
-      if (widgets.value[id] && !widgets.value[id].interactive) interruptedRuns.value.set(id, frame.workflow_run_id)
+      // 交互控件也可能显示计算结果。只废弃回传值，保留控件内未提交的输入。
+      if (widgets.value[id]) interruptedRuns.value.set(id, frame?.workflow_run_id)
+      if (sent.value === id) sent.value = ''
     }
   }
 })
@@ -247,14 +256,16 @@ watch([entries, lastRun], ([states, frame]) => {
 const currentRuns = computed(() => {
   const frame = lastRun.value
   const result = new Map<string, string>()
-  if (!frame || !connected.value) return result
-  const route = routes.value?.find(r =>
-    (['start', 'stop', 'invoke'].includes(r.kind) ? r.kind : `${r.kind}:${r.entry_id}`) === frame.entry_key)
-  for (const id of route?.node_ids ?? Object.keys(widgets.value)) {
-    result.set(id, frame.state === 'succeeded' && !frame.display_error ? frame.workflow_run_id : 'failed')
+  if (!connected.value) return result
+  if (frame) {
+    const route = routes.value?.find(r =>
+      (['start', 'stop', 'invoke'].includes(r.kind) ? r.kind : `${r.kind}:${r.entry_id}`) === frame.entry_key)
+    for (const id of route?.node_ids ?? Object.keys(widgets.value)) {
+      result.set(id, frame.state === 'succeeded' && !frame.display_error ? frame.workflow_run_id : 'failed')
+    }
   }
   for (const [id, invalidated] of interruptedRuns.value) {
-    if (invalidated === frame.workflow_run_id) result.set(id, 'failed')
+    if (invalidated === frame?.workflow_run_id) result.set(id, 'failed')
   }
   return result
 })
@@ -280,7 +291,7 @@ async function send(nodeId: string, value: string | number | boolean): Promise<b
   pending.value = nodeId
   sent.value = invokeError.value = ''
   try {
-    const run = await sendWorkflowWidgetEvent(runtimeId.value, target.workflow_app_version_id, target.runtime_generation, entry, value)
+    const run = await sendWorkflowWidgetEvent(runtimeId.value, target, entry, value)
     if (disposed || current !== actionGeneration || !canInvokeWorkflow(sessionStore.currentUser)) return false
     if (run.state === 'succeeded') {
       sent.value = nodeId
@@ -303,6 +314,8 @@ function invalidateInvocation(): void {
   invokeError.value = ''
 }
 
+// 切组后旧请求仍由原组执行，不能让迟到的回执阻塞新组或覆盖新组错误。
+watch(groupId, invalidateInvocation, { flush: 'sync' })
 watch(runtimeId, (id) => {
   invalidateInvocation()
   inputIdentity = ''
@@ -352,7 +365,7 @@ function humanizeIdentifier(value: string): string {
 
 async function invoke(): Promise<void> {
   const target = snapshot.value
-  if (disposed || !invokeReady.value || pending.value || !canInvoke.value || !target || target.workflow_runtime_id !== runtimeId.value || !appMode.value || invoking.value || target.observed_state !== 'running' || !target.active) return
+  if (disposed || inputPanel.value.disabled || !canInvoke.value || !target || target.workflow_runtime_id !== runtimeId.value || !appMode.value || invoking.value) return
   const generation = ++invocationGeneration
   const isCurrent = () => !disposed && invocationGeneration === generation && runtimeId.value === target.workflow_runtime_id
   invoking.value = true
@@ -363,6 +376,7 @@ async function invoke(): Promise<void> {
       || snapshot.value.runtime_generation !== target.runtime_generation || snapshot.value.worker_instance_id !== target.worker_instance_id) return
     const run = await invokeWorkflowAppRuntime(target.workflow_runtime_id, {
       ...payload,
+      target,
       executionMetadata: { workflow_run_record_mode: 'none' },
     })
     // 调用回执独立于有界预览，进程恢复或显示失败不能吞掉执行错误。

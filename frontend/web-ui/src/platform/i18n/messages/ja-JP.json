@@ -1840,6 +1840,7 @@
       "parameters": "パラメーター（読み取り専用）",
       "disconnected": "切断 · 表示は最新ではありません",
       "stopped": "Runtime 停止中",
+      "starting": "インスタンスを起動中",
       "connecting": "接続中",
       "waiting": "次の実行を待機",
       "live": "実行結果を表示中",

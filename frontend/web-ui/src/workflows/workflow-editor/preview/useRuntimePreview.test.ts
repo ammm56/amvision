@@ -87,7 +87,7 @@ describe('runtime preview reconnect', () => {
     vi.unstubAllGlobals()
   })
 
-  it('启动中保持连接提示，直到实例就绪并收到握手才开放交互', async () => {
+  it('区分实例启动和预览连接，直到实例就绪并收到握手才开放交互', async () => {
     const starting = buildSnapshot(null, 'starting')
     previewMocks.apiRequest.mockResolvedValueOnce(starting).mockResolvedValueOnce(buildSnapshot('worker', 'running'))
     let preview!: ReturnType<typeof useRuntimePreview>
@@ -98,7 +98,7 @@ describe('runtime preview reconnect', () => {
       },
     }))
     await preview.load(starting.workflow_runtime_id)
-    expect(preview.status.value).toBe('connecting')
+    expect(preview.status.value).toBe('starting')
     expect(FakeWebSocket.instances).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(2_000)
     expect(preview.status.value).toBe('connecting')
@@ -155,6 +155,29 @@ describe('runtime preview reconnect', () => {
     newSocket.emitClose()
     await vi.advanceTimersByTimeAsync(4_000)
     expect(previewMocks.apiRequest).toHaveBeenCalledTimes(3)
+  })
+
+  it('服务断网时只重连只读快照，重连后等待新帧', async () => {
+    const snapshot = buildSnapshot('worker-new', 'running')
+    previewMocks.apiRequest.mockRejectedValueOnce(new ApiError(0, { code: 'network_error', message: '连接失败' }))
+      .mockResolvedValueOnce(snapshot)
+    let preview!: ReturnType<typeof useRuntimePreview>
+    const wrapper = mount(defineComponent({
+      setup() {
+        preview = useRuntimePreview()
+        return () => h('div')
+      },
+    }))
+    await preview.load(snapshot.workflow_runtime_id)
+    expect(preview.error.value).toBe('连接失败')
+    expect(preview.status.value).toBe('disconnected')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(previewMocks.apiRequest).toHaveBeenCalledTimes(2)
+    expect(preview.error.value).toBe('')
+    FakeWebSocket.instances[0]!.emitMessage({ format_id: 'amvision.workflow-runtime-preview.v1', state: 'connected' })
+    expect(preview.status.value).toBe('waiting')
+    expect(preview.lastRun.value).toBeNull()
+    wrapper.unmount()
   })
 
   it('does not retry a permanent missing-runtime response', async () => {

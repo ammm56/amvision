@@ -196,11 +196,23 @@ class AppPackageService(AppPackageExport):
         snapshots = {}
         device_routes = {}
         changes = []
+        # 入口契约需要节点定义。先定位不可用的包，避免把缺包误报为契约生成失败。
+        catalog = self.versions.node_catalog_registry.get_catalog_snapshot()
+        available_packs = {item.node_pack_id for item in catalog.node_pack_manifests}
         for key, doc in [
             ("draft", target.application),
             *((v.key, v.document) for v in target.versions),
         ]:
             try:
+                unavailable = [
+                    f"{row['name']} {row['version']}"
+                    for row in deps[key]
+                    if row["kind"] == "pack" and row["name"] not in available_packs
+                ]
+                if unavailable:
+                    raise InvalidRequestError(
+                        f"节点包不可用：{'、'.join(unavailable)}。请在节点包页面检查安装和启用状态。"
+                    )
                 doc = retarget_cloud_document(
                     doc,
                     project_id=self.project,

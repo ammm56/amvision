@@ -102,10 +102,15 @@ describe('WorkflowAppModeDisplayGrid', () => {
     for (const input of [-1, NaN, Infinity, '0', true]) await expect(submit(input)).rejects.toThrow()
     await submit(0)
     expect(send).toHaveBeenCalledExactlyOnceWith(0)
-    await wrapper.setProps({ currentRuns: new Map([['value', 'failed']]), enabledEntries: new Set() })
+    await wrapper.setProps({ currentRuns: new Map([['value', 'failed']]), enabledEntries: new Set(),
+      disabledReasons: new Map([['input', '已暂停 · 必需组故障']]) })
     expect(outlet.props('snapshot')).toMatchObject({ value: null, readonly: true })
+    expect(wrapper.text()).toContain('已暂停 · 必需组故障')
     await expect(submit(1)).rejects.toThrow()
     expect(send).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ enabledEntries: new Set(['input']), disabledReasons: new Map() })
+    expect(wrapper.text()).not.toContain('必需组故障')
+    expect(outlet.props('snapshot')).toMatchObject({ value: null, readonly: false })
     wrapper.unmount()
   })
 

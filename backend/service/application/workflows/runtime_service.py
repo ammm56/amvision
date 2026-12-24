@@ -1866,8 +1866,11 @@ class WorkflowRuntimeService:
 
         scheduled = (request is not None and request.expected_group_worker_id is not None
                      and request.entry_key.startswith(("interval:", "daily:")))
+        sdk_event = (request is not None and request.entry_key.startswith("sdk:")
+                     and execution_acquisition_mode == "reject")
         with (
-            self.worker_manager.timer_admission_guard(workflow_runtime_id) if scheduled else nullcontext(),
+            self.worker_manager.event_admission_guard(workflow_runtime_id, scheduled=scheduled)
+            if scheduled or sdk_event else nullcontext(),
             self.worker_manager.runtime_lifecycle_guard(
                 workflow_runtime_id, acquisition_mode=execution_acquisition_mode,
             ),

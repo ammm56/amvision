@@ -3308,15 +3308,21 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             return lock
 
     @contextmanager
-    def timer_admission_guard(self, workflow_runtime_id: str) -> Iterator[None]:
-        """同批到期的组依次检查准入，不持锁等待执行完成或生命周期操作。"""
+    def event_admission_guard(self, workflow_runtime_id: str, *, scheduled: bool) -> Iterator[None]:
+        """多组定时和 SDK 事件只协调准入。外部事件不无限排队，也不等执行结束。"""
         with self._lock:
             groups = self._groups.get(workflow_runtime_id)
         if groups is None:
             yield
             return
-        with groups.timer_admission:
+        if not groups.event_admission.acquire(timeout=-1 if scheduled else 0.1):
+            raise WorkflowRuntimeBusyError(details={
+                "workflow_runtime_id": workflow_runtime_id, "busy_phase": "event_admission",
+            })
+        try:
             yield
+        finally:
+            groups.event_admission.release()
 
     @contextmanager
     def runtime_lifecycle_guard(

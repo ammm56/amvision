@@ -143,13 +143,20 @@ class DriverHost:
         if self._monitor is not None:
             self._monitor.join(timeout=2)
 
-    def _due(self, key):
-        """按故障代次累计重试，达到运行时上限后等待人工检查。"""
+    def _due(self, key, slot=None):
+        """按连接代次退避。只有仍在使用的纯读取连接可以持续探测。"""
         count, retry = self._retry.get(key, (0, 0))
         now = monotonic()
-        if count >= MAX_RECOVERY_ATTEMPTS or now < retry:
+        if now < retry:
             return False
-        self._retry[key] = count + 1, now + 2 ** count
+        if count >= MAX_RECOVERY_ATTEMPTS:
+            if slot is None:
+                return False
+            actions = {op.action for leases in self._leases.values() for lease in leases
+                       if lease.slot == slot for op in lease.operations}
+            if actions != {"read"}:
+                return False
+        self._retry[key] = count + 1, now + min(30, 2 ** min(count, 5))
         return True
 
     def _monitor_loop(self):
@@ -174,9 +181,9 @@ class DriverHost:
                         continue
                     offline = {row["connection_id"] for row in self._snapshot.values() if not row["available"]}
                     reconnect = [
-                        row["connection_id"] for row in self._snapshot.values()
+                        row["connection_id"] for slot, row in self._snapshot.items()
                         if not row["available"] and not row["busy"] and row.get("reason") == "offline"
-                        and self._due(row["connection_id"])
+                        and self._due(row["connection_id"], slot)
                     ]
                     self._refresh(monotonic() + 5, reconnect)
                     self._retry = {key: value for key, value in self._retry.items() if key in offline}
