@@ -170,6 +170,7 @@ export interface PreviewNodeDisplayRefreshOptions {
   incremental?: boolean
   reopenImageViewerNodeId?: string | null
   keyByOutput?: boolean
+  onReady?: () => void
   isCurrent?: () => boolean
 }
 
@@ -308,7 +309,7 @@ export function useWorkflowPreviewDisplays() {
       ? activeImageViewer.value : null
     // 新图就绪前保留查看器仍在使用的 URL，避免重跑期间显示失效图片。
     cancelPendingDisplayRefresh()
-    if (!preservedViewer) revokePreviewImageObjectUrls()
+    if (!preservedViewer && !options.onReady) revokePreviewImageObjectUrls()
     imageRequestController = new AbortController()
     const displayContext = { ...context, signal: imageRequestController.signal, scheduleImageRead: createImageReadQueue(4) }
     const generation = displayGeneration
@@ -323,6 +324,7 @@ export function useWorkflowPreviewDisplays() {
       nextUrls.forEach((url) => revokeUrl(url))
       return
     }
+    if (options.onReady && !preservedViewer) revokePreviewImageObjectUrls()
     previewImageObjectUrls.forEach((url) => revokeUrl(url))
     previewImageObjectUrls = nextUrls
     for (const previewDisplay of previewDisplays) {
@@ -332,6 +334,7 @@ export function useWorkflowPreviewDisplays() {
       }
     }
     previewNodeDisplays.value = nextDisplays
+    options.onReady?.()
     if (preservedViewer && activeImageViewer.value === preservedViewer) {
       const refreshedImage = (nextDisplays[reopenImageViewerNodeId]
         ?? Object.values(nextDisplays).find(item => item.nodeId === reopenImageViewerNodeId))?.image ?? null

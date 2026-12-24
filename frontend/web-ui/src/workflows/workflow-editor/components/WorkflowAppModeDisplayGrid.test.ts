@@ -127,6 +127,14 @@ describe('WorkflowAppModeDisplayGrid', () => {
     expect(wrapper.text()).toContain('60 px')
     await wrapper.setProps({ currentRuns: new Map([['value', 'next']]) })
     expect(wrapper.text()).not.toContain('60 px')
+    expect(wrapper.text()).toContain('数据中断')
+    await wrapper.setProps({
+      currentRuns: new Map([['value', 'back']]),
+      displays: { '["value","body"]': { ...display('value'), payload: { value: 0, sampled_at: 1700000000 }, workflowRunId: 'back' } },
+    })
+    expect(wrapper.text()).toContain('采集时间')
+    expect(wrapper.find('polyline').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('数据中断')
     wrapper.unmount()
   })
 

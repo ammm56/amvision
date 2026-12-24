@@ -211,20 +211,29 @@ export function useRuntimePreview() {
           rendering = true
           sequence = frame.sequence
           const { displays: items, ...summary } = frame
-          lastRun.value = summary
-          invocations.value = Object.fromEntries(items.map((item) => [item.node_id, item.invocation_id]))
           await displays.refreshDisplayOutputs({
             project_id: next.project_id, readonly: true, workflow_run_id: frame.workflow_run_id,
             package_digests: next.package_digests,
           }, items.map((item) => ({
             nodeId: item.node_id, nodeTypeId: item.node_type_id, outputName: item.output_port, payload: item.payload,
-          })), { keyByOutput: true })
+          })), {
+            keyByOutput: true,
+            isCurrent: () => generation === requestGeneration && socket === activeSocket,
+            // 执行编号与读数必须同时发布，避免新帧渲染时清空上一帧的趋势采样。
+            onReady() {
+              lastRun.value = summary
+              invocations.value = Object.fromEntries(items.map((item) => [item.node_id, item.invocation_id]))
+            },
+          })
           if (generation === requestGeneration && socket === activeSocket) {
             status.value = 'live'
             error.value = frame.error?.message || frame.display_error?.message || ''
           }
         } catch (cause) {
-          if (generation === requestGeneration && socket === activeSocket) error.value = String(cause)
+          if (generation === requestGeneration && socket === activeSocket) {
+            error.value = String(cause)
+            activeSocket.close()
+          }
         } finally {
           if (generation === requestGeneration && socket === activeSocket) {
             rendering = false
@@ -238,7 +247,7 @@ export function useRuntimePreview() {
         socket = null
         generation += 1
         const reconnectGeneration = generation
-        displays.cancelPendingDisplayRefresh()
+        clearDisplay()
         rendering = false
         if (event.code === RUNTIME_PREVIEW_CAPACITY_CLOSE_CODE) {
           status.value = 'capacityExceeded'

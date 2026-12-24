@@ -1,6 +1,7 @@
 /** 图片与字段关联操作；节点端口名保持英文，页面操作随界面语言切换。 */
 export const presentationMessages = {
   'zh-CN': {
+    sampled: '采集时间', interrupted: '数据中断',
     layout: '布局预览', width: '宽度', height: '高度', rowCount: '{n} 行', layoutHint: '拖动调整顺序，拖动右下角调整大小',
     emptyLayout: '选择面板后预览布局', restore: '还原布局', resize: '调整大小', columns: '最多 {n} 列',
     controlPanel: '显示操作控件', source: '操作入口', unbound: '请将独立的 SDK 事件入口直接连接到控件输入', run: '执行', submit: '提交', on: '开启', off: '关闭', latest: '接收时间', disabledAction: '等待连接或无调用权限', sent: '已执行', badRange: '输入范围无效',
@@ -11,6 +12,7 @@ export const presentationMessages = {
     targets: '关联图片', noTargets: '未连接图片，可独立显示', locate: '定位', panelTitle: '面板标题', panelSize: '面板大小',
   },
   'en-US': {
+    sampled: 'Sampled', interrupted: 'Data interrupted',
     layout: 'Layout preview', width: 'Width', height: 'Height', rowCount: '{n} row(s)', layoutHint: 'Drag to reorder. Resize from the lower right corner.',
     emptyLayout: 'Select panels to preview the layout', restore: 'Restore layout', resize: 'Resize', columns: 'Up to {n} columns',
     controlPanel: 'Show control', source: 'Event entry', unbound: 'Connect a dedicated SDK event directly to the control', run: 'Run', submit: 'Submit', on: 'On', off: 'Off', latest: 'Received', disabledAction: 'Offline or no invoke permission', sent: 'Executed', badRange: 'Invalid range',
@@ -21,6 +23,7 @@ export const presentationMessages = {
     targets: 'Connected images', noTargets: 'No connected images; separate panel available', locate: 'Locate', panelTitle: 'Panel title', panelSize: 'Panel size',
   },
   'ja-JP': {
+    sampled: '取得時刻', interrupted: 'データ中断',
     layout: 'レイアウトプレビュー', width: '幅', height: '高さ', rowCount: '{n} 行', layoutHint: 'ドラッグで並べ替え、右下でサイズ変更',
     emptyLayout: 'パネルを選択してください', restore: 'レイアウトを戻す', resize: 'サイズ変更', columns: '最大 {n} 列',
     controlPanel: '操作を表示', source: 'イベント入口', unbound: '専用の SDK イベントを直接接続してください', run: '実行', submit: '送信', on: 'オン', off: 'オフ', latest: '受信時刻', disabledAction: '未接続または実行権限なし', sent: '実行済み', badRange: '範囲が無効です',
@@ -31,6 +34,7 @@ export const presentationMessages = {
     targets: '接続先の画像', noTargets: '画像未接続・独立表示可能', locate: '移動', panelTitle: 'パネルタイトル', panelSize: 'パネルサイズ',
   },
   'ko-KR': {
+    sampled: '수집 시각', interrupted: '데이터 중단',
     layout: '배치 미리보기', width: '너비', height: '높이', rowCount: '{n}행', layoutHint: '드래그로 순서를 바꾸고 오른쪽 아래에서 크기를 조절합니다',
     emptyLayout: '패널을 선택하세요', restore: '레이아웃 복원', resize: '크기 조절', columns: '최대 {n}열',
     controlPanel: '조작 표시', source: '이벤트 진입점', unbound: '전용 SDK 이벤트를 직접 연결하세요', run: '실행', submit: '제출', on: '켜짐', off: '꺼짐', latest: '수신 시각', disabledAction: '연결 대기 중 또는 실행 권한 없음', sent: '실행됨', badRange: '잘못된 범위',

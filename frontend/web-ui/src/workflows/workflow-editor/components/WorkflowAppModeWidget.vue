@@ -21,12 +21,12 @@
         <polyline :points="points" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" />
       </svg>
     </template>
-    <span v-else>{{ t('workflowEditor.appMode.waitingOutput') }}</span>
+    <span v-else>{{ interrupted ? pt('interrupted') : t('workflowEditor.appMode.waitingOutput') }}</span>
     <small v-if="widget.interactive && disabled">{{ disabledReason || pt('disabledAction') }}</small>
     <small v-else-if="numeric && minimum > maximum" role="alert">{{ pt('badRange') }}</small>
     <small v-else-if="numeric && String(input) && !valid" role="alert">{{ minimum }} ≤ {{ title }} ≤ {{ maximum }}</small>
     <small v-else-if="sent && !edited" role="status">{{ pt('sent') }}</small>
-    <small v-if="updated">{{ pt('latest') }} · {{ updated }}</small>
+    <small v-if="updated">{{ pt(sampled ? 'sampled' : 'latest') }} · {{ updated }}</small>
   </div>
 </template>
 
@@ -90,23 +90,31 @@ async function sendValue(value: string | number | boolean) {
 let sampledRun = ''
 const samples = ref<number[]>([])
 const updated = ref('')
+const sampled = ref(false)
+const interrupted = ref(false)
 watch([() => props.display, () => props.currentRun], ([display, currentRun]) => {
   // 暂停界面包期间仍可能通过通用控件执行，重新挂载时沿用本入口最后的有效读数。
-  if (!currentRun) return
+  if (!currentRun && !display?.stale) return
   const value = display?.payload.value
-  if (display?.workflowRunId !== currentRun || display.stale
+  if (!currentRun || !display || display.workflowRunId !== currentRun || display.stale
+    || (typeof value === 'number' && !Number.isFinite(value))
     || (typeof value !== 'boolean' && typeof value !== 'number' && typeof value !== 'string')) {
     samples.value = []
     sampledRun = ''
     latest.value = undefined
+    interrupted.value = !props.widget.interactive
     updated.value = ''
     return
   }
   latest.value = value
+  interrupted.value = false
   if (props.widget.interactive) return
   if (currentRun === sampledRun) return
   sampledRun = currentRun
-  updated.value = new Date().toLocaleTimeString()
+  const timestamp = display.payload.sampled_at
+  const source = typeof timestamp === 'number' ? new Date(timestamp * 1000) : null
+  sampled.value = !!source && Number.isFinite(source.getTime())
+  updated.value = (sampled.value && source ? source : new Date()).toLocaleTimeString()
   if (props.widget.kind === 'trend' && typeof value === 'number') {
     samples.value = [...samples.value.slice(-59), value]
   }

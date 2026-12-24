@@ -74,6 +74,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError } from '@/shared/api/error'
 import { useSessionStore } from '@/app/stores/session.store'
 import { canAccessPage, canInvokeWorkflow } from '@/platform/auth/page-access'
+import { hasScope } from '@/platform/auth/permissions'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 
@@ -174,6 +175,7 @@ const widgetSession = computed(() => JSON.stringify([runtimeId.value, snapshot.v
 // 每个可见操作页只读一份入口快照，最终准入仍由服务端判断。
 const { t: label, te: known } = useI18n({ useScope: 'local', messages: admissionMessages })
 const entries = ref<EntryAdmission[]>([])
+const interruptedRuns = ref(new Map<string, string>())
 const invokeStatus = computed(() => entries.value.find(e => e.kind === 'invoke'
   && (!invokeRoute.value || e.entry_id === invokeRoute.value.entry_id)))
 const invokeReady = computed(() => accepts(invokeStatus.value))
@@ -193,11 +195,11 @@ const disabledReasons = computed(() => {
   return reasons
 })
 watch([widgetSession, () => snapshot.value?.active, () => snapshot.value?.observed_state,
-  () => canInvokeWorkflow(sessionStore.currentUser)], (_, __, cleanup) => {
+  () => hasScope(sessionStore.currentUser, 'workflows:read'), () => canInvokeWorkflow(sessionStore.currentUser)], (_, __, cleanup) => {
   entries.value = []
   const target = snapshot.value
   if (!connected.value || !target?.active || target.observed_state !== 'running'
-    || target.workflow_runtime_id !== runtimeId.value || !canInvokeWorkflow(sessionStore.currentUser)) return
+    || target.workflow_runtime_id !== runtimeId.value || !hasScope(sessionStore.currentUser, 'workflows:read')) return
   const controller = new AbortController()
   let timer: number | undefined
   let sequence = 0
@@ -227,8 +229,20 @@ watch([widgetSession, () => snapshot.value?.active, () => snapshot.value?.observ
 let actionGeneration = 0
 watch(widgetSession, () => {
   actionGeneration++
+  interruptedRuns.value.clear()
   pending.value = sent.value = ''
 }, { flush: 'sync' })
+// 设备断开后可能不再产生执行帧。按入口清除读数，恢复就绪本身不能让旧帧再次生效。
+watch([entries, lastRun], ([states, frame]) => {
+  if (!frame) return
+  for (const route of routes.value ?? []) {
+    const entry = states.find(e => e.kind === route.kind && e.entry_id === route.entry_id)
+    if (entry?.ready) continue
+    for (const id of route.node_ids) {
+      if (widgets.value[id] && !widgets.value[id].interactive) interruptedRuns.value.set(id, frame.workflow_run_id)
+    }
+  }
+})
 // 同一入口无输出时清空旧值，其他独立入口的读数保留采样时间。
 const currentRuns = computed(() => {
   const frame = lastRun.value
@@ -238,6 +252,9 @@ const currentRuns = computed(() => {
     (['start', 'stop', 'invoke'].includes(r.kind) ? r.kind : `${r.kind}:${r.entry_id}`) === frame.entry_key)
   for (const id of route?.node_ids ?? Object.keys(widgets.value)) {
     result.set(id, frame.state === 'succeeded' && !frame.display_error ? frame.workflow_run_id : 'failed')
+  }
+  for (const [id, invalidated] of interruptedRuns.value) {
+    if (invalidated === frame.workflow_run_id) result.set(id, 'failed')
   }
   return result
 })

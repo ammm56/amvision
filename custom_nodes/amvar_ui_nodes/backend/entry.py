@@ -21,6 +21,13 @@ WIDGETS = ("metric", "indicator", "trend", "button", "number", "text")
 def execute(request, *, kind):
     """校验实际事件值。SDK 直接调用和工作台操作使用相同的约束。"""
     value = require_value_payload(request.inputs["value"])["value"]
+    # 读取项目设备返回的带时间戳的单点结果。纯标量没有采集时钟，界面标记接收时间。
+    sampled_at = None
+    if kind in {"metric", "indicator", "trend"} and isinstance(value, dict):
+        sampled_at = value.get("timestamp")
+        if type(sampled_at) not in (int, float) or not isfinite(sampled_at) or "value" not in value:
+            raise ValueError("采样需要数值或状态及有效的采集时间")
+        value = value["value"]
     params = request.parameters
     if kind in {"metric", "trend", "number"}:
         if type(value) not in (int, float) or not isfinite(value):
@@ -34,6 +41,8 @@ def execute(request, *, kind):
     elif kind == "text" and (not isinstance(value, str) or not value.strip() or len(value) > 256):
         raise ValueError("需要 1 至 256 个字符的非空文本")
     body = {"type": "value-preview", "value": value, "title": params.get("title", "")}
+    if sampled_at is not None:
+        body["sampled_at"] = sampled_at
     return {"body": body, "value": build_value_payload(value)}
 
 

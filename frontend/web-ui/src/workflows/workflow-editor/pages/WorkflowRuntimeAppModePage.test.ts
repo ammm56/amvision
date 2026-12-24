@@ -96,6 +96,48 @@ describe('Runtime 应用模式输入和权限布局', () => {
     }
   })
 
+  it('只读页面仍能识别采集中断，入口恢复后等待新帧，忙碌不清空读数', async () => {
+    vi.useFakeTimers()
+    const entry = { entry_id: 'timer', kind: 'interval', ready: true, can_accept: false, busy: true }
+    const current = { workflow_runtime_revision_id: 'revision', runtime_generation: 1, entries: [entry] }
+    mocks.admission.mockResolvedValue(current)
+    const { wrapper, snapshot } = setupPage(false)
+    const stream = mocks.preview.mock.results[0].value
+    try {
+      snapshot.value = {
+        ...snapshot.value,
+        template: { nodes: [{ node_id: 'v', node_type_id: 'third.trend', parameters: {}, ui_state: {} }], edges: [] },
+        contract: { inputs: [], entry_routes_v2: [{ entry_id: 'timer', kind: 'interval', node_ids: ['v'] }] },
+        app_mode: { displays: [{ node_id: 'v', output_port: 'body', title: '采样', size: 'small' }] },
+        node_definitions: [{
+          node_type_id: 'third.trend', display_name: '采样', capability_tags: ['ui.preview'],
+          metadata: { display_v1: { output: 'body', renderer: 'value-preview', widget: 'trend' } },
+          output_ports: [{ name: 'body' }],
+        }],
+      } as unknown as RuntimePreviewSnapshot
+      function frame(id: string, value: number) {
+        stream.displays.previewNodeDisplays.value = { '["v","body"]': { payload: { value }, workflowRunId: id } }
+        stream.lastRun.value = { entry_key: 'interval:timer', workflow_run_id: id, state: 'succeeded', finished_at: '2026-01-01T00:00:00Z' }
+      }
+      await flushPromises()
+      frame('r1', 123)
+      await flushPromises()
+      expect(wrapper.get('.field-widget').text()).toContain('123')
+      mocks.admission.mockResolvedValueOnce({ ...current, entries: [{ ...entry, ready: false, busy: false }] })
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(wrapper.get('.field-widget').text()).toContain('数据中断')
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(wrapper.get('.field-widget').text()).toContain('数据中断')
+      frame('r2', 234)
+      await flushPromises()
+      expect(wrapper.get('.field-widget').text()).toContain('234')
+      expect(wrapper.find('polyline').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('发布图绑定第三方操作入口，保留零值，断线、撤权和等待回执期间禁止提交', async () => {
     const { wrapper, session, status, snapshot } = setupPage(true)
     snapshot.value = {

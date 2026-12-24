@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, watchEffect } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useSessionStore } from '@/app/stores/session.store'
@@ -195,6 +195,36 @@ describe('runtime preview reconnect', () => {
     first.emitMessage({ ...buildFrame(current, 3, 'a3'), group_id: 'one' })
     await flushPromises()
     expect(preview.lastRun.value?.workflow_run_id).toBe('b1')
+    wrapper.unmount()
+  })
+
+  it('连续帧渲染不出现新执行配旧读数或空值，掉线后清除旧帧', async () => {
+    const current = buildSnapshot('worker-1', 'running')
+    current.template.nodes = [{ node_id: 'trend', node_type_id: 'test.trend' }] as typeof current.template.nodes
+    previewMocks.apiRequest.mockResolvedValue(current)
+    const frames: string[] = []
+    let preview!: ReturnType<typeof useRuntimePreview>
+    const wrapper = mount(defineComponent({ setup() {
+      preview = useRuntimePreview()
+      watchEffect(() => {
+        const id = preview.lastRun.value?.workflow_run_id
+        const item = Object.values(preview.displays.previewNodeDisplays.value)[0]
+        if (id) frames.push(id + '/' + item?.workflowRunId)
+      })
+      return () => h('div')
+    } }))
+    await preview.load(current.workflow_runtime_id)
+    const socket = FakeWebSocket.instances[0]!
+    for (const n of [1, 2]) {
+      socket.emitMessage({ ...buildFrame(current, n, 'r' + n), displays: [{
+        node_id: 'trend', node_type_id: 'test.trend', output_port: 'body', invocation_id: 'id',
+        duration_ms: 1, payload: { type: 'value-preview', value: n },
+      }] })
+      await flushPromises()
+    }
+    expect(frames).toEqual(['r1/r1', 'r2/r2'])
+    socket.emitClose()
+    expect(preview.lastRun.value).toBeNull()
     wrapper.unmount()
   })
 

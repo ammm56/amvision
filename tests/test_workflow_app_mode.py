@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from pydantic import ValidationError
 
@@ -15,6 +17,22 @@ from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
     WorkflowGraphTemplate,
 )
+
+
+@pytest.mark.parametrize(("kind", "value"), [("metric", 0), ("trend", 1.5), ("indicator", False)])
+def test_ui_node_preserves_device_sample_time(kind, value):
+    """保留设备采样时间和零值，不给纯标量伪造采样时刻。"""
+    from custom_nodes.amvar_ui_nodes.backend.entry import execute
+
+    def display(sample):
+        request = SimpleNamespace(inputs={"value": {"value": sample}}, parameters={})
+        return execute(request, kind=kind)["body"]
+
+    body = display({"value": value, "timestamp": 123.25})
+    assert body["value"] == value and body["sampled_at"] == 123.25
+    assert "sampled_at" not in display(value)
+    with pytest.raises(ValueError):
+        display({"value": value, "timestamp": True})
 
 
 def _build_application(app_mode: object | None) -> FlowApplication:

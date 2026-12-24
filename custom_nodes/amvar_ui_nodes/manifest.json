@@ -29,8 +29,8 @@
   "files": [
     {
       "file": "backend/entry.py",
-      "size": 2009,
-      "sha256": "0f1d63679c061e19827ec462bd105a64b6da4498c6a46f34ba4a9eb82f53d43e"
+      "size": 2560,
+      "sha256": "016296ad1c3125940e6936268678aa61e6ee9e1eb11dd1f9914a2741b9a5125d"
     },
     {
       "file": "workflow/catalog.json",
