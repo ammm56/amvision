@@ -139,6 +139,7 @@ def _sahi_inference_handler(request: WorkflowNodeExecutionRequest) -> dict[str, 
         try:
             inference_result = gateway.infer(
                 PublishedInferenceRequest(
+                    expected_project_id=request.execution_metadata.get("project_id"),
                     task_type=DETECTION_TASK_TYPE,
                     deployment_instance_id=deployment_instance_id,
                     image_payload=prepared_input.image_payload,

@@ -89,6 +89,7 @@ def run_direct_model_inference(
             extra_options["artifact_object_prefix"] = _build_anomaly_artifact_prefix(request)
         inference_result = runtime_context.build_published_inference_gateway().infer(
             PublishedInferenceRequest(
+                expected_project_id=request.execution_metadata.get("project_id"),
                 task_type=task_type,
                 deployment_instance_id=require_str_parameter(
                     request, "deployment_instance_id"
@@ -444,6 +445,7 @@ def _build_published_inference_request(
         extra_options["artifact_object_prefix"] = artifact_object_prefix
 
     return PublishedInferenceRequest(
+        expected_project_id=request.execution_metadata.get("project_id"),
         task_type=task_type,
         deployment_instance_id=require_str_parameter(
             request,

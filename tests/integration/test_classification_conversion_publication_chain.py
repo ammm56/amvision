@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.service.application.datasets.content import content_key
 from backend.service.application.models.registry.model_service import (
     TrainingOutputRegistration,
 )
@@ -29,6 +30,9 @@ from backend.service.infrastructure.db.session import DatabaseSettings, SessionF
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     DatasetStorageSettings,
     LocalDatasetStorage,
+)
+from backend.service.infrastructure.persistence.dataset_repository import (
+    SqlAlchemyDatasetVersionRepository,
 )
 from tests.integration import yolo_model_full_chain_smoke as smoke
 
@@ -61,7 +65,7 @@ def test_classification_conversion_publication_chain(
     )
     initialize_database_schema(destination)
     try:
-        source_id, labels, input_size = _copy_training_version(
+        source_id, labels, input_size, sample = _copy_training_version(
             destination, storage, version_id
         )
     finally:
@@ -89,12 +93,6 @@ def test_classification_conversion_publication_chain(
         conversion_route="/models/classification/conversion-tasks",
         deployment_route="/models/classification/deployment-instances",
         inference_route="/models/classification",
-    )
-    # 输入来自现场调试数据集；所有上传文件仍只进入本轮隔离对象存储。
-    sample = next(
-        path
-        for path in (smoke.PROJECT_ROOT / "data" / "files" / "datasets").rglob("*")
-        if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"}
     )
     processes = smoke.start_service_processes(
         run_dir=run_dir, port=port, service_timeout_seconds=90
@@ -192,6 +190,7 @@ def test_classification_conversion_publication_chain(
                 timeout_seconds=120,
             )
             assert workflow["run"]["state"] == "succeeded"
+            assert workflow["invoke"]["top_class"] == prediction["top_category"]["class_name"]
             client.post(f"{case.deployment_route}/{deployment_id}/sync/reset")
             stopped = client.post(f"{case.deployment_route}/{deployment_id}/sync/stop")
             assert stopped["process_state"] == "stopped"
@@ -223,7 +222,8 @@ def test_classification_conversion_publication_chain(
             stopped = client.post(f"{case.deployment_route}/{deployment_id}/async/stop")
             assert stopped["process_state"] == "stopped"
             print(
-                f"verified {build['build_format']} {build['runtime_precision']}: published build, labels, sync/async process, inference, workflow, reset/stop",
+                f"verified {build['build_format']} {build['runtime_precision']} {workflow['workflow_run_id']} "
+                f"{workflow['invoke']['top_class']}: published build, labels, sync/async process, inference, workflow, reset/stop",
                 flush=True,
             )
             deployment_id = None
@@ -238,7 +238,7 @@ def test_classification_conversion_publication_chain(
 
 def _copy_training_version(
     destination: SessionFactory, storage: LocalDatasetStorage, version_id: str
-) -> tuple[str, tuple[str, ...], tuple[int, int]]:
+) -> tuple[str, tuple[str, ...], tuple[int, int], Path]:
     """只读源模型并复制其真实 checkpoint、labels 和输入契约。"""
 
     config = json.loads(
@@ -254,9 +254,19 @@ def _copy_training_version(
         service = SqlAlchemyYolo11ModelService(session_factory=source)
         version = service.get_model_version(version_id)
         assert version is not None and version.source_kind == "training-output"
+        with source.create_session() as session:
+            dataset = SqlAlchemyDatasetVersionRepository(session).get_dataset_version(version.dataset_version_id)
+        assert dataset is not None and dataset.task_type == "classification"
+        root = content_key(dataset.project_id, dataset.dataset_id, dataset.dataset_version_id, dataset.metadata)
+        # 只选训练版本自己的测试或验证样本，不能从其他项目随意取图。
+        key = next(s.metadata["image_object_key"] for split in ("test", "val") for s in dataset.samples
+                   if s.split == split and s.metadata.get("image_object_key"))
+        sample = source_storage.resolve(f"{root}/{key}")
+        assert sample.is_file() and sample.is_relative_to(source_storage.resolve(root))
         model = service.get_model(version.model_id)
         assert (
             model is not None
+            and model.project_id == dataset.project_id
             and model.model_type == "yolo11"
             and model.task_type == "classification"
         )
@@ -291,7 +301,7 @@ def _copy_training_version(
                 metadata=dict(version.metadata),
             )
         )
-        return copied, target.labels, target.input_size
+        return copied, target.labels, target.input_size, sample
     finally:
         source.engine.dispose()
 

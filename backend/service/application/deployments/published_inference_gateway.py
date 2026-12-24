@@ -117,6 +117,8 @@ class PublishedInferenceRequest:
     extra_options: dict[str, object] = field(default_factory=dict)
     trace_id: str | None = None
     execution_scope_id: str | None = None
+    # 由执行上下文传入，在准备或复用部署进程前核对。
+    expected_project_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -402,6 +404,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
                 with self._prepared_process_configs_lock:
                     cached_process_config = self._prepared_process_configs.get(cache_key)
                     if cached_process_config is not None:
+                        self._check_project(request, cached_process_config)
                         self._prepared_process_configs.move_to_end(cache_key)
                         timings["published_inference_gateway_resolve_config_ms"] = 0.0
                         timings["published_inference_gateway_ensure_process_ms"] = 0.0
@@ -418,7 +421,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
                         "等待 deployment 运行上下文准备超时",
                         details={
                             "execution_scope_id": cache_key[0],
-                            "deployment_instance_id": cache_key[2],
+                            "deployment_instance_id": request.deployment_instance_id,
                         },
                     )
                 timings["published_inference_gateway_context_wait_ms"] = _elapsed_ms(
@@ -433,6 +436,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
             timings["published_inference_gateway_resolve_config_ms"] = _elapsed_ms(
                 resolve_started_at
             )
+            self._check_project(request, process_config)
             self._validate_process_config_task_type(
                 request=request,
                 normalized_task_type=normalized_task_type,
@@ -510,6 +514,13 @@ class TaskTypeDeploymentPublishedInferenceGateway:
             return
         with self._prepared_process_configs_lock:
             self._prepared_process_configs.pop(cache_key, None)
+
+    @staticmethod
+    def _check_project(request: PublishedInferenceRequest, config: object) -> None:
+        """同一运行作用域的缓存命中也必须符合当前项目。"""
+        project = request.expected_project_id
+        if project is not None and (not project or project != getattr(config, "project_id", None)):
+            raise InvalidRequestError("推理部署不属于当前工作流项目")
 
     @staticmethod
     def _validate_process_config_task_type(
@@ -1247,6 +1258,7 @@ def _deserialize_request(payload: dict[str, object]) -> PublishedInferenceReques
     return PublishedInferenceRequest(
         task_type=_normalize_task_type(task_type),
         deployment_instance_id=deployment_instance_id.strip(),
+        expected_project_id=payload.get("expected_project_id"),
         image_payload=dict(image_payload),
         input_image_bytes=input_image_bytes,
         score_threshold=(
@@ -1350,6 +1362,7 @@ def _build_batch_request_signature(
         normalized_extra_options,
         request.trace_id,
         request.execution_scope_id,
+        request.expected_project_id,
     )
 
 

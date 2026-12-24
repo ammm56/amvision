@@ -27,6 +27,31 @@ def test_every_service_has_explicit_scopes():
     )
 
 
+def test_sync_inference_requires_model_read_in_current_project():
+    """单张、批量和切片按实际核心定义校验，不能借用异步提交权限。"""
+    user = SimpleNamespace(principal_id="operator", scopes=("models:read",), project_ids=("current",))
+    settings = SimpleNamespace(auth=SimpleNamespace(bearer_auth_enabled=lambda: True,
+                               local_session_auth_enabled=lambda: False, static_tokens=[user]))
+    base = submission({}, {})
+    base.execution_metadata["created_by"] = user.principal_id
+    sync = [d for d in get_core_workflow_node_definitions()
+            if d.runtime_requirements.get("deployment_process") == "sync"]
+    assert {"core.model.classification", "core.model.anomaly-batch", "core.model.sahi-inference"} <= {
+        d.node_type_id for d in sync
+    }
+    for definition in sync:
+        request = replace(base, node_definition=definition)
+        authorize_service(settings, None, request)
+        with pytest.raises(PermissionDeniedError):
+            authorize_service(settings, None, replace(request, execution_metadata={
+                **base.execution_metadata, "project_id": "other"
+            }))
+    user.scopes = ("tasks:write",)
+    for definition in sync:
+        with pytest.raises(PermissionDeniedError):
+            authorize_service(settings, None, replace(base, node_definition=definition))
+
+
 def test_check_actor_after_input(monkeypatch):
     """跟随实际用户权限变化，禁止冒用图参数和动态输入指定的提交人。"""
     from backend.service.application.auth.local_auth_service import LocalAuthService

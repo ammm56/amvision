@@ -500,6 +500,8 @@ def start_service_processes(
             )
             processes.append(worker_process)
         ensure_managed_processes_running(processes, startup_wait_seconds=2.0)
+        wait_for_service(base_url=f"http://127.0.0.1:{port}", timeout_seconds=service_timeout_seconds,
+                         require_workspace=True)
         return processes
     except Exception:
         stop_managed_processes(processes)
@@ -745,18 +747,23 @@ def ensure_managed_processes_running(
         raise RuntimeError("托管子进程启动失败：" + "; ".join(failed_processes))
 
 
-def wait_for_service(*, base_url: str, timeout_seconds: float) -> None:
-    """等待 backend-service health endpoint 可用。"""
+def wait_for_service(*, base_url: str, timeout_seconds: float, require_workspace: bool = False) -> None:
+    """先确认 HTTP 可用以便启动各进程，提交任务前再检查服务是否允许写入。"""
 
     deadline = time.monotonic() + timeout_seconds
-    health_url = f"{base_url.rstrip('/')}{API_PREFIX}/system/health"
+    endpoint = "startup" if require_workspace else "health"
+    health_url = f"{base_url.rstrip('/')}{API_PREFIX}/system/{endpoint}"
     last_error: str | None = None
     while time.monotonic() < deadline:
         try:
             response = httpx.get(health_url, timeout=5.0)
-            if response.status_code < 500:
+            if response.status_code == 200 and (
+                not require_workspace or response.json().get("workspace_ready") is True
+            ):
                 return
             last_error = f"{response.status_code} {response.text}"
+            if require_workspace and response.status_code == 200 and response.json().get("phase") == "failed":
+                break
         except Exception as error:  # noqa: BLE001 - 启动探测需要保留最后一次错误。
             last_error = str(error)
         time.sleep(1.0)
@@ -1743,6 +1750,9 @@ def run_workflow_app_runtime_smoke(
 
     example_name = WORKFLOW_EXAMPLE_BY_TASK_TYPE[case.task_type]
     template, application = load_workflow_example_documents(example_name)
+    # 发布时固定本轮目标，入口在调用前就能核对部署通道和就绪状态。
+    model_node, = (n for n in template["nodes"] if n["node_type_id"] == f"core.model.{case.task_type}")
+    model_node["parameters"]["deployment_instance_id"] = deployment_id
     save_workflow_example_documents(
         client=client,
         project_id=project_id,
@@ -2178,6 +2188,9 @@ def summarize_workflow_payload(payload: dict[str, Any]) -> dict[str, Any]:
     outputs = payload.get("outputs")
     if isinstance(outputs, dict):
         summary["output_keys"] = sorted(outputs)
+        categories = outputs.get("model_categories")
+        if isinstance(categories, dict) and isinstance(categories.get("top_item"), dict):
+            summary["top_class"] = categories["top_item"]["class_name"]
     error = payload.get("error")
     if error:
         summary["error"] = error

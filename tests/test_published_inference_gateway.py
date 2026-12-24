@@ -315,6 +315,34 @@ def test_published_inference_gateway_reuses_process_context_within_execution_sco
     )
 
 
+def test_project_binding_survives_worker_and_cached_inference() -> None:
+    """验证跨进程传输、缓存复用和混合批次都不能改变绑定项目。"""
+    from dataclasses import replace
+
+    from backend.service.application.deployments.published_inference_gateway import (
+        _deserialize_request,
+        _serialize_request,
+    )
+    from backend.service.application.errors import InvalidRequestError
+
+    supervisor = _FakeDeploymentSupervisor()
+    gateway = DetectionDeploymentPublishedInferenceGateway(
+        deployment_service=_FakeDeploymentService(), deployment_process_supervisor=supervisor
+    )
+    local = replace(_build_gateway_request("test"), expected_project_id="target",
+                    execution_scope_id="run", auto_start_process=True)
+    other = replace(local, expected_project_id="source")
+    with pytest.raises(InvalidRequestError, match="项目"):
+        gateway.infer(_deserialize_request(_serialize_request(other)))
+    assert supervisor.ensure_calls == 0
+    gateway.infer(local)
+    with pytest.raises(InvalidRequestError, match="项目"):
+        gateway.infer(other)
+    with pytest.raises(InvalidRequestError, match="必须完全一致"):
+        gateway.infer_batch(PublishedInferenceBatchRequest(requests=(local, other)))
+    assert supervisor.inference_calls == 1
+
+
 def test_published_inference_gateway_prepares_concurrent_scope_once() -> None:
     """验证同一 run 首批并发分支通过 single-flight 只准备一次 deployment。"""
 
@@ -626,7 +654,7 @@ class _FakeDeploymentService:
         """返回测试 process_config。"""
 
         self.resolve_calls += 1
-        return SimpleNamespace(deployment_instance_id=deployment_instance_id)
+        return SimpleNamespace(deployment_instance_id=deployment_instance_id, project_id="target")
 
 
 class _FakeDeploymentSupervisor:

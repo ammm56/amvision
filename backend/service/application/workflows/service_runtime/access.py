@@ -39,8 +39,12 @@ def authorize_service(settings, session_factory, request):
         return
     metadata = request.execution_metadata
     actor, project = metadata.get("created_by"), metadata.get("project_id")
-    kind = system_action(request.node_definition.node_type_id)
+    definition = request.node_definition
+    kind = system_action(definition.node_type_id)
     required = SERVICE_SCOPES.get(kind)
+    # 核心模型节点按注册的同步通道检查权限。异步提交仍要求任务写权限。
+    if definition.node_type_id.startswith("core.model.") and definition.runtime_requirements.get("deployment_process") == "sync":
+        required = ("models:read",)
     # 目标检测训练与其他类型的训练路由使用不同的读取权限。
     if kind == "model-training.submit" and str(request.parameters.get("task_type")).strip().lower() == "detection":
         required = ("datasets:read", "tasks:write")
