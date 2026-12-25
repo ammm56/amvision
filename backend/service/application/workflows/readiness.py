@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from threading import Lock
 from time import monotonic
 
 from backend.service.application.errors import (
@@ -102,29 +103,180 @@ class WorkflowReadiness:
     def __init__(self, manager):
         self.manager = manager
         self.max_age = 5.0
-        self._snapshot = (0.0, None, {}, {}, "status_initializing")
+        self._lock = Lock()
+        self._mutation_seq = 0
+        self._runtime_seq: dict[str, int] = {}
+        self._deleted_seqs: dict[str, int] = {}
+        self._active_refresh_counts: dict[str, int] = {}
+        self._runtime_triggers: dict[str, tuple[object, ...]] = {}
+        # 原子发布元组：(global_started, global_checked_iso, scopes, models, global_problem, scope_updated)
+        # 局部刷新仅更新目标 runtime 的 scope 与 scope_updated，绝不延长 global_started 有效期。
+        self._snapshot = (0.0, None, {}, {}, "status_initializing", {})
 
-    def publish(self, started, scopes, models):
-        """用采样开始时的单调时间判定是否过期。"""
-        self._snapshot = (started, datetime.now(UTC).isoformat(), scopes, models, None)
+    def current_mutation_seq(self) -> int:
+        """读取当前全局变更代次，供全量采集在查库前记录水位。"""
+        with self._lock:
+            return self._mutation_seq
+
+    def current_models(self) -> dict:
+        """读取当前缓存的模型通道就绪映射副本，供局部刷新计算系统状态摘要。"""
+        with self._lock:
+            return dict(self._snapshot[3])
+
+    def begin_runtime_refresh(self, runtime_id: str) -> int:
+        """局部刷新查库前登记单调递增的目标代次与在途引用计数，防乱序覆写与提前回收。"""
+        with self._lock:
+            self._mutation_seq += 1
+            seq = self._mutation_seq
+            self._runtime_seq[runtime_id] = seq
+            self._active_refresh_counts[runtime_id] = (
+                self._active_refresh_counts.get(runtime_id, 0) + 1
+            )
+            return seq
+
+    def end_runtime_refresh(self, runtime_id: str) -> None:
+        """结束一次在途局部刷新并释放引用计数。"""
+        with self._lock:
+            remaining = self._active_refresh_counts.get(runtime_id, 0) - 1
+            if remaining <= 0:
+                self._active_refresh_counts.pop(runtime_id, None)
+            else:
+                self._active_refresh_counts[runtime_id] = remaining
+
+    def publish(self, started, scopes, models, *, collected_at_seq: int | None = None):
+        """用采样开始时的单调时间判定是否过期；合并时拒绝旧采集覆盖更新代次的局部变更或复活已删除实例。
+
+        返回：
+        - tuple[int, dict, dict, set]：(publish_seq, merged_scopes, superseded_triggers_by_rid, deleted_rids)
+        """
+        with self._lock:
+            _, _, current_scopes, _, _, current_updated = self._snapshot
+            now_iso = datetime.now(UTC).isoformat()
+            merged_scopes = dict(scopes)
+            merged_updated = {rid: (started, now_iso) for rid in scopes}
+            superseded_triggers: dict[str, tuple[object, ...]] = {}
+            deleted_rids: set[str] = set()
+            if collected_at_seq is not None:
+                for rid, r_seq in list(self._runtime_seq.items()):
+                    if r_seq <= collected_at_seq:
+                        continue
+                    del_seq = self._deleted_seqs.get(rid, 0)
+                    if del_seq > collected_at_seq:
+                        merged_scopes.pop(rid, None)
+                        merged_updated.pop(rid, None)
+                        deleted_rids.add(rid)
+                    elif rid in current_scopes:
+                        merged_scopes[rid] = current_scopes[rid]
+                        if rid in current_updated:
+                            merged_updated[rid] = current_updated[rid]
+                        superseded_triggers[rid] = self._runtime_triggers.get(rid, ())
+                # 仅在全量采集水位已越过且无在途局部刷新时，回收已删除/已退出实例的历史代次与墓碑。
+                for rid, r_seq in list(self._runtime_seq.items()):
+                    if (
+                        r_seq <= collected_at_seq
+                        and rid not in merged_scopes
+                        and self._active_refresh_counts.get(rid, 0) == 0
+                    ):
+                        self._deleted_seqs.pop(rid, None)
+                        self._runtime_seq.pop(rid, None)
+                        self._runtime_triggers.pop(rid, None)
+                    elif r_seq <= collected_at_seq and rid in merged_scopes:
+                        self._deleted_seqs.pop(rid, None)
+                        self._runtime_triggers.pop(rid, None)
+            self._snapshot = (started, now_iso, merged_scopes, models, None, merged_updated)
+            return self._mutation_seq, dict(merged_scopes), superseded_triggers, deleted_rids
+
+    def upsert_runtime_scope(
+        self,
+        runtime_id: str,
+        scope: RuntimeScope,
+        *,
+        mutation_seq: int,
+        runtime_triggers: tuple[object, ...] = (),
+    ) -> bool:
+        """按严格代次相等（==）局部原子更新单个运行实例目录项，绝不延长全局快照或其他资源的有效期。"""
+        with self._lock:
+            if self._runtime_seq.get(runtime_id) != mutation_seq:
+                return False
+            self._deleted_seqs.pop(runtime_id, None)
+            self._runtime_triggers[runtime_id] = tuple(runtime_triggers)
+            stamp, checked, scopes, models, problem, updated = self._snapshot
+            next_scopes = {**scopes, runtime_id: scope}
+            next_updated = {
+                **updated,
+                runtime_id: (monotonic(), datetime.now(UTC).isoformat()),
+            }
+            self._snapshot = (stamp, checked, next_scopes, models, problem, next_updated)
+            return True
+
+    def remove_runtime_scope(self, runtime_id: str, *, mutation_seq: int) -> bool:
+        """按严格代次相等（==）局部原子移除已删除运行实例并登记墓碑，防止在途旧采集或旧局部刷新复活已删实例。"""
+        with self._lock:
+            if self._runtime_seq.get(runtime_id) != mutation_seq:
+                return False
+            self._deleted_seqs[runtime_id] = mutation_seq
+            self._runtime_triggers.pop(runtime_id, None)
+            stamp, checked, scopes, models, problem, updated = self._snapshot
+            next_scopes = {k: v for k, v in scopes.items() if k != runtime_id}
+            next_updated = {k: v for k, v in updated.items() if k != runtime_id}
+            self._snapshot = (stamp, checked, next_scopes, models, problem, next_updated)
+            return True
+
+    def invalidate_runtime_scope(
+        self, runtime_id: str, reason: str, *, mutation_seq: int
+    ) -> bool:
+        """仅当失败刷新仍为当前最新代次（==）时撤销该实例旧就绪状态，防止旧刷新异常覆写新成功状态。"""
+        with self._lock:
+            if self._runtime_seq.get(runtime_id) != mutation_seq:
+                return False
+            stamp, checked, scopes, models, problem, updated = self._snapshot
+            existing = scopes.get(runtime_id)
+            if existing is not None:
+                next_scopes = {**scopes, runtime_id: replace(existing, problem=reason)}
+                next_updated = {
+                    **updated,
+                    runtime_id: (monotonic(), datetime.now(UTC).isoformat()),
+                }
+                self._snapshot = (
+                    stamp,
+                    checked,
+                    next_scopes,
+                    models,
+                    problem,
+                    next_updated,
+                )
+            return True
 
     def invalidate(self, reason):
         """采集中断或服务退出时保留资源归属，撤销成功状态。"""
-        _, _, scopes, _, _ = self._snapshot
-        self._snapshot = (0.0, None, scopes, {}, reason)
+        with self._lock:
+            _, _, scopes, _, _, updated = self._snapshot
+            self._snapshot = (0.0, None, scopes, {}, reason, updated)
 
     def _read(self):
-        stamp, checked, scopes, models, reason = self._snapshot
+        stamp, checked, scopes, models, reason, updated = self._snapshot
         if not reason and monotonic() - stamp > self.max_age:
             reason = "status_stale"
-        return checked, scopes, models, reason
+        return checked, scopes, models, reason, updated
 
     def query(self, project_id, runtime_id, entry_id=None):
         """鉴权后只返回目标范围的状态，不包含设备配置、项目路径或运行输入。"""
-        checked, scopes, models, problem = self._read()
+        checked, scopes, models, problem, updated = self._read()
         scope = scopes.get(runtime_id)
         if not scope or scope.project_id != project_id:
             raise ResourceNotFoundError("当前项目没有指定的运行实例")
+        scope_meta = updated.get(runtime_id)
+        if problem == "status_initializing" and scope_meta is not None:
+            has_model_deps = any(
+                row["channels"] or row["channels"] is None
+                for row in scope.routes.values()
+            )
+            if not has_model_deps and monotonic() - scope_meta[0] <= self.max_age:
+                problem = None
+                checked = scope_meta[1]
+        elif problem is None and scope_meta is not None and scope_meta[1]:
+            if checked is None or scope_meta[1] > checked:
+                checked = scope_meta[1]
         observed = self.manager.observe_runtime(runtime_id)
         status = scope.inspect(observed, models, problem)
         entries = list(status.pop("entries").values())
@@ -158,7 +310,7 @@ class WorkflowReadiness:
 
     def require(self, handle, key, observed):
         """受理和实际派发前复核依赖。首次采样之前由 Worker 初始化验证无外部依赖的图。"""
-        _, scopes, models, problem = self._read()
+        _, scopes, models, problem, _ = self._read()
         scope = scopes.get(handle.workflow_runtime_id)
         if not scope or (scope.generation != handle.runtime_generation
                          or scope.revision_id != handle.workflow_runtime_revision_id

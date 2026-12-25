@@ -471,6 +471,9 @@ def create_app(
         application.state.workbench_lock = Lock()
     application.state.startup_progress = _ProductionStartupView(progress) if production_host and not split_host else progress
     application.state.service_status_monitor = status_monitor
+    runtime.workflow_runtime_worker_manager.on_runtime_status_changed = (
+        status_monitor.notify_runtime_changed
+    )
     # 同步推理维持单请求执行，阻塞阶段在独立限流的工作线程中运行。
     application.state.direct_inference_limiter = CapacityLimiter(1)
 

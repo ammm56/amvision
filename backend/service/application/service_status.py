@@ -36,8 +36,17 @@ class ServiceStatusMonitor:
         self.interval = interval
         self.max_age = max_age
         self._stop = Event()
+        self._wake = Event()
         self._lifecycle_lock = Lock()
         self._collection_lock = Lock()
+        self._coalesce_lock = Lock()
+        self._publish_lock = Lock()
+        self._collect_gen = 0
+        self._active_collect_done: Event | None = None
+        self._pending_collect_done: Event | None = None
+        self._cached_resources: list[dict[str, object]] | None = None
+        self._cached_trigger_runtimes: dict[str, str] = {}
+        self._pending_runtime_patches: dict[str, dict[str, object]] = {}
         self._thread: Thread | None = None
         self._ever_ready = False
         self._last_error_type: type[Exception] | None = None
@@ -87,9 +96,131 @@ class ServiceStatusMonitor:
         with self._collection_lock:
             if not self._stop.is_set():
                 self._collect()
+                with self._coalesce_lock:
+                    self._collect_gen += 1
+
+    def request_refresh(self) -> None:
+        """非阻塞唤醒后台全量采集线程，避免高频控制面变更同步阻塞在全局锁上。"""
+        if not self._stop.is_set():
+            self._wake.set()
+
+    def refresh_coalesced(self) -> None:
+        """双槽单飞（Single-Flight）合并刷新：在途采集后的并发请求共用唯一一轮尾随采集，既不丢失新变更也不触发 N 次扫库。"""
+        if self._stop.is_set():
+            return
+        with self._coalesce_lock:
+            if self._active_collect_done is None:
+                wait_event = Event()
+                self._active_collect_done = wait_event
+                is_leader = True
+            else:
+                if self._pending_collect_done is None:
+                    self._pending_collect_done = Event()
+                wait_event = self._pending_collect_done
+                is_leader = False
+        if not is_leader:
+            wait_event.wait(timeout=max(5.0, self.max_age))
+            return
+        while True:
+            try:
+                self.refresh()
+            finally:
+                with self._coalesce_lock:
+                    wait_event.set()
+                    if self._pending_collect_done is not None and not self._stop.is_set():
+                        wait_event = self._pending_collect_done
+                        self._active_collect_done = wait_event
+                        self._pending_collect_done = None
+                        continue_loop = True
+                    else:
+                        self._active_collect_done = None
+                        if self._pending_collect_done is not None:
+                            self._pending_collect_done.set()
+                            self._pending_collect_done = None
+                        continue_loop = False
+            if not continue_loop:
+                return
+
+    @staticmethod
+    def _apply_runtime_patch(
+        resources: list[dict[str, object]],
+        trigger_runtimes: dict[str, str],
+        patch: dict[str, object],
+    ) -> list[dict[str, object]]:
+        """在保留其他运行实例与未绑定触发器的前提下，按单实例增量补丁更新系统资源列表。"""
+        rid = str(patch["runtime_id"])
+        next_items = [
+            item
+            for item in resources
+            if not (item.get("kind") == "runtimes" and item.get("id") == rid)
+            and not (
+                item.get("kind") == "triggers"
+                and trigger_runtimes.get(str(item.get("id"))) == rid
+            )
+        ]
+        for tid in [k for k, v in trigger_runtimes.items() if v == rid]:
+            trigger_runtimes.pop(tid, None)
+        runtime_item = patch.get("runtime_item")
+        if isinstance(runtime_item, dict):
+            next_items.append(runtime_item)
+        for t_item in patch.get("trigger_items", ()):
+            if isinstance(t_item, dict):
+                next_items.append(t_item)
+                trigger_runtimes[str(t_item["id"])] = rid
+        return next_items
+
+    def notify_runtime_changed(self, workflow_runtime_id: str) -> None:
+        """单实例定向刷新并同步更新系统摘要与工作流索引；捕获并隔离刷新异常，绝不影响已提交业务操作。"""
+        if self._stop.is_set():
+            return
+        refresh_runtime = getattr(self.collector, "refresh_runtime", None)
+        if callable(refresh_runtime):
+            try:
+                patch = refresh_runtime(workflow_runtime_id)
+            except Exception:  # noqa: BLE001 - 状态刷新异常不得破坏已提交的 REST/后台操作
+                LOGGER.exception(
+                    "运行实例 %s 状态变更后触发局部刷新失败", workflow_runtime_id
+                )
+                patch = None
+            if isinstance(patch, dict):
+                with self._publish_lock:
+                    rid = str(patch["runtime_id"])
+                    existing = self._pending_runtime_patches.get(rid)
+                    if existing is None or int(patch["seq"]) >= int(existing["seq"]):
+                        self._pending_runtime_patches[rid] = patch
+                        stamp, _ = self._snapshot
+                        if (
+                            self._cached_resources is not None
+                            and stamp > 0.0
+                            and not self._stop.is_set()
+                        ):
+                            next_resources = self._apply_runtime_patch(
+                                self._cached_resources,
+                                self._cached_trigger_runtimes,
+                                patch,
+                            )
+                            ready = all(
+                                item["ready"] is True for item in next_resources
+                            )
+                            state = (
+                                "ready"
+                                if ready
+                                else ("degraded" if self._ever_ready else "starting")
+                            )
+                            encoded = self._encode(next_resources, state)
+                            self._ever_ready |= ready
+                            self._cached_resources = next_resources
+                            # 保持原全局采样时间戳 stamp 不变，绝不因局部刷新延长全局 max_age 有效期。
+                            self._snapshot = (stamp, encoded)
+            self.request_refresh()
+        else:
+            try:
+                self.refresh_coalesced()
+            except Exception:  # noqa: BLE001
+                LOGGER.exception("合并刷新服务状态失败")
 
     def _collect(self) -> None:
-        """采集中断或停止时撤销作用域快照。"""
+        """采集中断或停止时撤销作用域快照；发布前合并更新代次的局部补丁，确保两类状态接口同源一致。"""
         started = monotonic()
         try:
             resources = self.collector()
@@ -97,15 +228,47 @@ class ServiceStatusMonitor:
                 if hasattr(self.collector, "invalidate"):
                     self.collector.invalidate("service_stopping")
                 return
-            if self.observe_required and monotonic() - started <= self.max_age:
-                self.observe_required(resources)
-            ready = all(item["ready"] is True for item in resources)
-            state = (
-                "ready" if ready else ("degraded" if self._ever_ready else "starting")
+            meta = getattr(self.collector, "last_collection_meta", None)
+            publish_seq = (
+                meta.get("publish_seq")
+                if isinstance(meta, dict) and isinstance(meta.get("publish_seq"), int)
+                else None
             )
-            encoded = self._encode(resources, state)
-            self._ever_ready |= ready
-            self._last_error_type = None
+            trigger_runtimes = (
+                dict(meta.get("trigger_runtimes", {}))
+                if isinstance(meta, dict)
+                and isinstance(meta.get("trigger_runtimes"), dict)
+                else {}
+            )
+            with self._publish_lock:
+                merged_resources = list(resources)
+                need_followup = False
+                if publish_seq is not None:
+                    for rid, patch in list(self._pending_runtime_patches.items()):
+                        if int(patch["seq"]) > publish_seq:
+                            merged_resources = self._apply_runtime_patch(
+                                merged_resources, trigger_runtimes, patch
+                            )
+                            need_followup = True
+                        else:
+                            self._pending_runtime_patches.pop(rid, None)
+                if self.observe_required and monotonic() - started <= self.max_age:
+                    self.observe_required(merged_resources)
+                ready = all(item["ready"] is True for item in merged_resources)
+                state = (
+                    "ready"
+                    if ready
+                    else ("degraded" if self._ever_ready else "starting")
+                )
+                encoded = self._encode(merged_resources, state)
+                self._ever_ready |= ready
+                self._last_error_type = None
+                self._cached_resources = merged_resources
+                self._cached_trigger_runtimes = trigger_runtimes
+                # 使用开始时间，慢探测不能把旧观测发布为新鲜的成功快照。
+                self._snapshot = (started, encoded)
+            if need_followup:
+                self.request_refresh()
         except Exception as error:
             if self._last_error_type is not type(error):
                 LOGGER.exception("服务状态采集失败")
@@ -113,8 +276,10 @@ class ServiceStatusMonitor:
             if hasattr(self.collector, "invalidate"):
                 self.collector.invalidate("status_collection_failed")
             encoded = self._encode([], "unavailable", "status_collection_failed")
-        # 使用开始时间，慢探测不能把旧观测发布为新鲜的成功快照。
-        self._snapshot = (started, encoded)
+            with self._publish_lock:
+                self._cached_resources = None
+                self._cached_trigger_runtimes = {}
+                self._snapshot = (started, encoded)
 
     def response(
         self, *, details: bool = False, stopping: bool = False
@@ -147,15 +312,21 @@ class ServiceStatusMonitor:
                 raise
 
     def _run(self) -> None:
-        """按固定间隔采集，调用数量不会增加后台采集频率。"""
+        """按固定间隔采集并响应非阻塞唤醒，高频局部更新不会饿死后台全量采集。"""
         while not self._stop.is_set():
+            self._wake.clear()
             self.refresh()
-            self._stop.wait(self.interval)
+            if self._stop.is_set():
+                break
+            if self._wake.wait(self.interval):
+                # 唤醒后短间隔合并突发变更，防止连续单次变更饿死或打满 CPU。
+                self._stop.wait(0.02)
 
     def stop(self) -> None:
         """立即撤销就绪；采集未退出时保留线程和被采集的依赖。"""
         with self._lifecycle_lock:
             self._stop.set()
+            self._wake.set()
             if hasattr(self.collector, "invalidate"):
                 self.collector.invalidate("service_stopping")
             thread = self._thread

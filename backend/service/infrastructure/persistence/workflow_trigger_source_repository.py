@@ -209,9 +209,15 @@ class SqlAlchemyWorkflowTriggerSourceRepository:
         return tuple(self._trigger_source_to_domain(record) for record in records)
 
     def list_trigger_sources_by_runtime(
-        self, workflow_runtime_id: str
+        self, workflow_runtime_id: str, *, enabled_only: bool = False
     ) -> tuple[WorkflowTriggerSource, ...]:
-        """按 Runtime id 列出绑定的 TriggerSource。"""
+        """按 Runtime id 列出绑定的 TriggerSource。
+
+        说明：
+        - SQL 仅以 workflow_runtime_id 作为等值过滤，避免 SQLite 在缺少统计信息时误选
+          ix_workflow_trigger_sources_enabled 全扫其他运行实例的启用触发器。
+        - enabled_only=True 在单实例已命中的极少量行上就地过滤。
+        """
 
         statement = (
             select(WorkflowTriggerSourceRecord)
@@ -228,7 +234,11 @@ class SqlAlchemyWorkflowTriggerSourceRepository:
                 "按 Runtime 列出 WorkflowTriggerSource 失败",
                 details={"error_type": error.__class__.__name__},
             ) from error
-        return tuple(self._trigger_source_to_domain(record) for record in records)
+        return tuple(
+            self._trigger_source_to_domain(record)
+            for record in records
+            if not enabled_only or record.enabled
+        )
 
     def has_trigger_sources_for_runtime(self, workflow_runtime_id: str) -> bool:
         """使用存在性查询判断 Runtime 是否仍绑定 TriggerSource。"""

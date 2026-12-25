@@ -52,10 +52,18 @@ workflow_trigger_sources_router = APIRouter(
 )
 
 
-def _refresh_status_monitor(request: Request) -> None:
-    """触发入口生命周期变更后同步刷新只读状态快照，确保入口状态查询即时一致。"""
+def _refresh_status_monitor(
+    request: Request, workflow_runtime_id: str | None = None
+) -> None:
+    """触发入口生命周期变更后局部刷新关联运行实例状态，避免反复触发全量扫描。"""
     monitor = getattr(request.app.state, "service_status_monitor", None)
-    if monitor is not None:
+    if monitor is None:
+        return
+    if workflow_runtime_id is not None and hasattr(monitor, "notify_runtime_changed"):
+        monitor.notify_runtime_changed(workflow_runtime_id)
+    elif hasattr(monitor, "refresh_coalesced"):
+        monitor.refresh_coalesced()
+    else:
         monitor.refresh()
 
 
@@ -168,7 +176,7 @@ def create_workflow_trigger_source(
         ),
         created_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, trigger_source.workflow_runtime_id)
     return build_trigger_source_contract(trigger_source, request=request)
 
 
@@ -283,7 +291,7 @@ def update_workflow_trigger_configuration(
     source = service.update_trigger_configuration(
         trigger_source_id, **body.model_dump(), updated_by=principal.principal_id
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, source.workflow_runtime_id)
     return build_trigger_source_contract(source, request=request)
 
 
@@ -352,7 +360,7 @@ def enable_workflow_trigger_source(
         trigger_source_id,
         updated_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, trigger_source.workflow_runtime_id)
     return build_trigger_source_contract(trigger_source, request=request)
 
 
@@ -377,7 +385,7 @@ def disable_workflow_trigger_source(
         trigger_source_id,
         updated_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, trigger_source.workflow_runtime_id)
     return build_trigger_source_contract(trigger_source, request=request)
 
 
@@ -425,14 +433,14 @@ def _delete_visible_trigger_source(
     """校验项目可见性，再按入口的删除方式交给服务处理。"""
 
     trigger_source_service = build_trigger_source_service(request)
-    trigger_source_service.get_visible_trigger_source(
+    existing = trigger_source_service.get_visible_trigger_source(
         trigger_source_id,
         visible_project_ids=principal.project_ids,
     )
     trigger_source_service.delete_trigger_source(
         trigger_source_id, require_stopped=require_stopped
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, existing.workflow_runtime_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

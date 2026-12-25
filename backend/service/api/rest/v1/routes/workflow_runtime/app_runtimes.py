@@ -51,10 +51,18 @@ workflow_app_runtimes_router = APIRouter()
 _status_reader = require_scopes("workflows:read")
 
 
-def _refresh_status_monitor(request: Request) -> None:
-    """控制面生命周期变更提交后同步刷新只读状态快照，查询端仍保持无锁无 I/O。"""
+def _refresh_status_monitor(
+    request: Request, workflow_runtime_id: str | None = None
+) -> None:
+    """控制面生命周期变更提交后仅局部刷新目标运行实例，避免阻塞其他实例并保持查询端无锁。"""
     monitor = getattr(request.app.state, "service_status_monitor", None)
-    if monitor is not None:
+    if monitor is None:
+        return
+    if workflow_runtime_id is not None and hasattr(monitor, "notify_runtime_changed"):
+        monitor.notify_runtime_changed(workflow_runtime_id)
+    elif hasattr(monitor, "refresh_coalesced"):
+        monitor.refresh_coalesced()
+    else:
         monitor.refresh()
 
 
@@ -138,7 +146,7 @@ def create_workflow_app_runtime(
         ),
         created_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, workflow_app_runtime.workflow_runtime_id)
     return _build_workflow_app_runtime_contract(
         workflow_app_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
@@ -228,7 +236,7 @@ def select_workflow_app_runtime_version(
         ),
         updated_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, workflow_runtime_id)
     return _build_workflow_app_runtime_contract(
         selected_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
@@ -395,7 +403,7 @@ def start_workflow_app_runtime(
         workflow_runtime_id,
         updated_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, workflow_runtime_id)
     return _build_workflow_app_runtime_contract(
         updated_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
@@ -425,7 +433,7 @@ def stop_workflow_app_runtime(
         workflow_runtime_id,
         updated_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, workflow_runtime_id)
     return _build_workflow_app_runtime_contract(
         updated_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
@@ -454,7 +462,7 @@ def delete_workflow_app_runtime(
         workflow_runtime_id,
         deleted_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, workflow_runtime_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -481,7 +489,7 @@ def restart_workflow_app_runtime(
         workflow_runtime_id,
         updated_by=principal.principal_id,
     )
-    _refresh_status_monitor(request)
+    _refresh_status_monitor(request, workflow_runtime_id)
     return _build_workflow_app_runtime_contract(
         updated_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),

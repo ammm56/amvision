@@ -50,9 +50,9 @@ class WorkflowTriggerSourceRepository(Protocol):
         ...
 
     def list_trigger_sources_by_runtime(
-        self, workflow_runtime_id: str
+        self, workflow_runtime_id: str, *, enabled_only: bool = False
     ) -> tuple[WorkflowTriggerSource, ...]:
-        """按 Runtime id 列出绑定的 TriggerSource。"""
+        """按 Runtime id 列出绑定的 TriggerSource；enabled_only=True 时仅返回已启用入口。"""
 
         ...
 
