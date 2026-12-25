@@ -14,8 +14,15 @@ import psutil
 import pytest
 from starlette.requests import Request
 
+from backend.contracts.workflows.workflow_graph import (
+    FlowApplicationBinding,
+    WorkflowGraphInput,
+)
 from backend.service.api.rest.v1.routes.workflow_runtime_support.services import (
     build_workflow_runtime_service,
+)
+from backend.service.application.workflows.runtime.invokes import (
+    WorkflowRuntimeInvokeRequest,
 )
 from backend.service.application.workflows.worker.manager import (
     WorkflowRuntimeWorkerManager,
@@ -113,11 +120,56 @@ def _collect_process_tree_metrics(manager, active_rids: list[str]) -> dict[str, 
     }
 
 
+def _build_echo_scale_app(idx: int, *, group_count: int):
+    """构造可逐次携带唯一请求令牌并原样回显业务结果的正式发布应用，防止串结果或静默失败。"""
+
+    tpl, app = _build_multi_group_app(
+        group_count=group_count,
+        with_custom_hello_in_default=True,
+        greeting=f"Inst{idx}",
+    )
+    tpl_id = f"scale-tpl-{idx}"
+    app_id = f"scale-app-{idx}"
+    tpl = tpl.model_copy(
+        update={
+            "template_id": tpl_id,
+            "template_inputs": (
+                WorkflowGraphInput(
+                    input_id="req_name",
+                    display_name="请求令牌",
+                    payload_type_id="value.v1",
+                    target_node_id="hello_default",
+                    target_port="name",
+                ),
+            ),
+        }
+    )
+    app = app.model_copy(
+        update={
+            "application_id": app_id,
+            "template_ref": app.template_ref.model_copy(
+                update={"template_id": tpl_id}
+            ),
+            "bindings": (
+                FlowApplicationBinding(
+                    binding_id="req_name",
+                    direction="input",
+                    template_port_id="req_name",
+                    binding_kind="api-request",
+                ),
+                *app.bindings,
+            ),
+        }
+    )
+    return tpl, app
+
+
 def test_workflow_multi_app_workstation_scale_profile(tmp_path: Path) -> None:
-    """按工控机梯度（1/4/8/16 正式发布实例）核对全部实例 /status、1000 次正式调用分位延迟与整树双内存。"""
+    """按工控机梯度（1/4/8/16 正式发布实例与同等 1/4/8/16 真实并发客户端）核对 1000 次业务结果一一对应与 1000 次 /status 分位。"""
 
     tiers = _parse_tiers()
     calls_per_tier = int(os.getenv("AMVAR_SCALE_CALLS_PER_TIER", "1000"))
+    status_samples_per_tier = int(os.getenv("AMVAR_SCALE_STATUS_SAMPLES", "1000"))
     client, factory, storage = _create_runtime_api_client(
         tmp_path,
         database_name="scale-profile.db",
@@ -137,36 +189,23 @@ def test_workflow_multi_app_workstation_scale_profile(tmp_path: Path) -> None:
             manager = service.worker_manager
             max_apps = max(tiers)
 
-            # 预先保存并正式发布应用版本（偶数 1 执行组、奇数 2 执行组，模拟混合产线工位）
-            published_versions: list[tuple[str, str]] = []
+            # 预先保存并正式发布应用版本（偶数 1 执行组、奇数 2 执行组，每个实例带独立问候前缀与令牌回显）
+            published_versions: list[tuple[int, str, str]] = []
             for idx in range(max_apps):
                 group_count = 2 if (idx % 2 == 1) else 1
-                tpl, app = _build_multi_group_app(
-                    group_count=group_count,
-                    with_custom_hello_in_default=(idx % 3 == 0),
-                )
-                tpl_id = f"scale-tpl-{idx}"
-                app_id = f"scale-app-{idx}"
-                tpl = tpl.model_copy(update={"template_id": tpl_id})
-                app = app.model_copy(
-                    update={
-                        "application_id": app_id,
-                        "template_ref": app.template_ref.model_copy(
-                            update={"template_id": tpl_id}
-                        ),
-                    }
-                )
+                tpl, app = _build_echo_scale_app(idx, group_count=group_count)
                 files.save_template(project_id="project-1", template=tpl)
                 files.save_application(project_id="project-1", application=app)
                 version_id = _publish_current_draft(
                     client=client,
                     headers=headers,
-                    application_id=app_id,
+                    application_id=app.application_id,
                     release_notes=f"scale-v1-{idx}",
                 )
-                published_versions.append((app_id, version_id))
+                published_versions.append((idx, app.application_id, version_id))
 
             active_rids: list[str] = []
+            rid_to_idx: dict[str, int] = {}
             for tier in tiers:
                 avail_gib = psutil.virtual_memory().available / (1024**3)
                 if avail_gib < 4.0 and tier > len(active_rids):
@@ -180,7 +219,7 @@ def test_workflow_multi_app_workstation_scale_profile(tmp_path: Path) -> None:
 
                 batch_start = perf_counter()
                 to_start = published_versions[len(active_rids) : tier]
-                for app_id, version_id in to_start:
+                for idx, app_id, version_id in to_start:
                     created = client.post(
                         "/api/v1/workflows/app-runtimes",
                         json={
@@ -198,58 +237,69 @@ def test_workflow_multi_app_workstation_scale_profile(tmp_path: Path) -> None:
                     )
                     assert started.status_code == 200, started.text
                     active_rids.append(rid)
+                    rid_to_idx[rid] = idx
                 delta_start_s = round(perf_counter() - batch_start, 3)
 
-                # 1) 不做手动 monitor.refresh()，逐一核对全部 N 个活跃实例 /status 全部 200 ready=True
-                status_latencies: list[float] = []
+                # 1) 无需手动 monitor.refresh()，先核对全部 N 个实例 /status 均即时 200 ready=True
                 for rid in active_rids:
-                    t_st = perf_counter()
                     st = client.get(
                         f"/api/v1/workflows/app-runtimes/{rid}/status?project_id=project-1",
                         headers=headers,
                     )
-                    status_latencies.append((perf_counter() - t_st) * 1000.0)
                     assert st.status_code == 200, f"{rid} status={st.status_code}: {st.text}"
                     assert st.json()["ready"] is True, st.json()
 
-                # 2) 预热调用（每个活跃实例 2 次，不计入正式延迟分位）
+                # 2) 预热调用（每个活跃实例 2 次，核对业务回显，不计入正式延迟分位）
                 for rid in active_rids:
-                    for _ in range(2):
+                    inst_idx = rid_to_idx[rid]
+                    for w_seq in range(2):
+                        tok = f"warm-{inst_idx}-{w_seq}"
                         warm = client.post(
                             f"/api/v1/workflows/app-runtimes/{rid}/invoke?response_mode=run",
-                            json={},
+                            json={"input_bindings": {"req_name": {"value": tok}}},
                             headers=headers,
                         )
                         assert warm.status_code == 200, warm.text
+                        wbody = warm.json()
+                        assert wbody["state"] == "succeeded", wbody
+                        assert (
+                            wbody["outputs"]["out_default"]["value"]
+                            == f"Inst{inst_idx}, {tok}!"
+                        )
 
-                # 3) 正式统计：每档至少 1000 次业务调用，按实例分片并行调度（同一实例组内严格串行、跨实例并行），避免测试端自造组内忙碰撞
+                # 3) 正式统计：每档 1000 次业务调用 + 1000 次并发 /status 采样，客户端并发数与实例档位一致（1/4/8/16）
                 outcomes = {
                     "succeeded": 0,
-                    "rejected": 0,
+                    "output_mismatch": 0,
+                    "rejected_409_busy": 0,
                     "failed": 0,
                     "timed_out": 0,
                 }
+                status_stats = {"ok": 0, "not_ready": 0, "timed_out": 0}
                 outcomes_lock = Lock()
                 base_per_inst, remainder = divmod(calls_per_tier, len(active_rids))
                 per_instance_plan = [
-                    (rid, base_per_inst + (1 if idx < remainder else 0))
-                    for idx, rid in enumerate(active_rids)
+                    (rid, rid_to_idx[rid], base_per_inst + (1 if pos < remainder else 0))
+                    for pos, rid in enumerate(active_rids)
                 ]
 
                 def run_instance_batch(
-                    item: tuple[str, int],
+                    item: tuple[str, int, int],
                     *,
                     _outcomes: dict[str, int] = outcomes,
                     _lock: Lock = outcomes_lock,
+                    _tier: int = tier,
                 ) -> list[float]:
-                    rid, count = item
+                    rid, inst_idx, count = item
                     local_latencies: list[float] = []
-                    for _ in range(count):
+                    for seq in range(count):
+                        token = f"t{_tier}-i{inst_idx}-s{seq}"
+                        expected_out = f"Inst{inst_idx}, {token}!"
                         t0 = perf_counter()
                         try:
                             r = client.post(
                                 f"/api/v1/workflows/app-runtimes/{rid}/invoke?response_mode=run",
-                                json={},
+                                json={"input_bindings": {"req_name": {"value": token}}},
                                 headers=headers,
                             )
                         except TimeoutError:
@@ -259,33 +309,99 @@ def test_workflow_multi_app_workstation_scale_profile(tmp_path: Path) -> None:
                         elapsed_ms = (perf_counter() - t0) * 1000.0
                         with _lock:
                             if r.status_code == 200:
-                                _outcomes["succeeded"] += 1
-                                local_latencies.append(elapsed_ms)
-                            elif r.status_code in {409, 429, 503}:
-                                _outcomes["rejected"] += 1
+                                body = r.json()
+                                actual = (
+                                    body.get("outputs", {})
+                                    .get("out_default", {})
+                                    .get("value")
+                                )
+                                if body.get("state") == "succeeded" and actual == expected_out:
+                                    _outcomes["succeeded"] += 1
+                                    local_latencies.append(elapsed_ms)
+                                else:
+                                    _outcomes["output_mismatch"] += 1
+                            elif (
+                                r.status_code == 409
+                                and r.json().get("error", {}).get("code")
+                                == "workflow_runtime_busy"
+                            ):
+                                _outcomes["rejected_409_busy"] += 1
                             elif r.status_code == 504:
                                 _outcomes["timed_out"] += 1
                             else:
                                 _outcomes["failed"] += 1
                     return local_latencies
 
-                pool_size = min(8, len(active_rids))
-                with ThreadPoolExecutor(max_workers=pool_size) as pool:
-                    batch_lists = list(pool.map(run_instance_batch, per_instance_plan))
+                def sample_status_batch(
+                    sample_count: int,
+                    *,
+                    _rids: tuple[str, ...] = tuple(active_rids),
+                    _stats: dict[str, int] = status_stats,
+                    _lock: Lock = outcomes_lock,
+                ) -> list[float]:
+                    local_st: list[float] = []
+                    n_rids = len(_rids)
+                    for i in range(sample_count):
+                        rid = _rids[i % n_rids]
+                        t0 = perf_counter()
+                        try:
+                            st_resp = client.get(
+                                f"/api/v1/workflows/app-runtimes/{rid}/status?project_id=project-1",
+                                headers=headers,
+                            )
+                        except TimeoutError:
+                            with _lock:
+                                _stats["timed_out"] += 1
+                            continue
+                        local_st.append((perf_counter() - t0) * 1000.0)
+                        with _lock:
+                            if st_resp.status_code == 200 and st_resp.json().get("ready") is True:
+                                _stats["ok"] += 1
+                            else:
+                                _stats["not_ready"] += 1
+                    return local_st
+
+                # 真实并发度：1/4/8/16 个业务客户端线程 + 4 个并发 /status 采样线程同时施压
+                status_workers = 4
+                st_base, st_rem = divmod(status_samples_per_tier, status_workers)
+                status_chunks = [
+                    st_base + (1 if idx < st_rem else 0) for idx in range(status_workers)
+                ]
+                with ThreadPoolExecutor(
+                    max_workers=len(active_rids) + status_workers
+                ) as pool:
+                    biz_futures = [
+                        pool.submit(run_instance_batch, item) for item in per_instance_plan
+                    ]
+                    st_futures = [
+                        pool.submit(sample_status_batch, chunk) for chunk in status_chunks
+                    ]
+                    batch_lists = [f.result() for f in biz_futures]
+                    st_lists = [f.result() for f in st_futures]
 
                 latencies = sorted(v for sublist in batch_lists for v in sublist)
+                status_latencies = sorted(v for sublist in st_lists for v in sublist)
                 assert outcomes["succeeded"] == calls_per_tier, outcomes
-                assert outcomes["rejected"] == 0, outcomes
+                assert outcomes["output_mismatch"] == 0, outcomes
+                assert outcomes["rejected_409_busy"] == 0, outcomes
                 assert outcomes["failed"] == 0, outcomes
                 assert outcomes["timed_out"] == 0, outcomes
+                assert status_stats["ok"] == status_samples_per_tier, status_stats
+                assert status_stats["not_ready"] == 0, status_stats
+                assert status_stats["timed_out"] == 0, status_stats
 
                 tree_metrics = _collect_process_tree_metrics(manager, active_rids)
                 results.append(
                     {
                         "tier_apps": len(active_rids),
+                        "concurrent_clients": len(active_rids),
                         "incremental_start_s": delta_start_s,
-                        "all_instances_status_checked": len(active_rids),
-                        "status_p99_ms": _percentile(sorted(status_latencies), 0.99),
+                        "status_samples": status_samples_per_tier,
+                        "status_p50_ms": _percentile(status_latencies, 0.50),
+                        "status_p95_ms": _percentile(status_latencies, 0.95),
+                        "status_p99_ms": _percentile(status_latencies, 0.99),
+                        "status_max_ms": round(status_latencies[-1], 2),
+                        "status_timeouts": status_stats["timed_out"],
                         "formal_calls": calls_per_tier,
                         "outcomes": outcomes,
                         "invoke_p50_ms": _percentile(latencies, 0.50),
@@ -308,7 +424,7 @@ def test_workflow_multi_app_workstation_scale_profile(tmp_path: Path) -> None:
             assert not manager._groups and not manager._handles
             assert not getattr(manager.project_runtime, "_hosts", {})
 
-            print("\n=== MULTI-APP WORKSTATION SCALE PROFILE (1000 CALLS/TIER) ===")
+            print("\n=== MULTI-APP WORKSTATION SCALE PROFILE (1000 CALLS + 1000 STATUS/TIER) ===")
             print(
                 json.dumps(
                     {"tiers": results, "batch_stop_s": batch_stop_s},
@@ -316,6 +432,174 @@ def test_workflow_multi_app_workstation_scale_profile(tmp_path: Path) -> None:
                     indent=2,
                 ),
                 flush=True,
+            )
+    finally:
+        factory.engine.dispose()
+
+
+def test_overload_exact_409_busy_no_ghost_execution_and_recovery(
+    tmp_path: Path,
+) -> None:
+    """验证过载精确返回 HTTP 409 + workflow_runtime_busy、被拒请求零执行、释放后立即恢复计数 1..5。"""
+
+    from backend.contracts.workflows.workflow_graph import (
+        WorkflowGraphNode,
+        WorkflowGraphOutput,
+        WorkflowGraphTemplate,
+        FlowApplication,
+        FlowTemplateReference,
+    )
+
+    client, factory, storage = _create_runtime_api_client(
+        tmp_path,
+        database_name="overload-409-busy.db",
+        enable_local_buffer_broker=False,
+    )
+    headers = build_test_headers(scopes="workflows:read,workflows:write")
+    try:
+        with client:
+            service = build_workflow_runtime_service(
+                Request({"type": "http", "app": client.app})
+            )
+            files = LocalWorkflowJsonService(
+                dataset_storage=storage,
+                node_catalog_registry=client.app.state.node_catalog_registry,
+            )
+            tpl = WorkflowGraphTemplate(
+                template_id="tpl-overload-counter",
+                template_version="1.0.0",
+                display_name="过载防幽灵执行计数应用",
+                nodes=(
+                    WorkflowGraphNode(
+                        node_id="get_node",
+                        node_type_id="core.logic.project.get",
+                        parameters={"name": "overload_exec_count", "default": 0},
+                    ),
+                    WorkflowGraphNode(
+                        node_id="inc_node",
+                        node_type_id="core.logic.project.increment",
+                        parameters={"name": "overload_exec_count"},
+                    ),
+                ),
+                edges=(),
+                template_inputs=(),
+                template_outputs=(
+                    WorkflowGraphOutput(
+                        output_id="before_count",
+                        display_name="调用前累计次数",
+                        payload_type_id="value.v1",
+                        source_node_id="get_node",
+                        source_port="value",
+                    ),
+                    WorkflowGraphOutput(
+                        output_id="delta",
+                        display_name="本次增量",
+                        payload_type_id="value.v1",
+                        source_node_id="inc_node",
+                        source_port="value",
+                    ),
+                ),
+            )
+            app = FlowApplication(
+                application_id="app-overload-counter",
+                display_name="过载防幽灵执行计数应用",
+                template_ref=FlowTemplateReference(
+                    template_id="tpl-overload-counter",
+                    template_version="1.0.0",
+                    source_uri="templates/tpl-overload-counter/1.0.0.json",
+                ),
+                bindings=(
+                    FlowApplicationBinding(
+                        binding_id="before_count",
+                        direction="output",
+                        template_port_id="before_count",
+                        binding_kind="http-response",
+                    ),
+                    FlowApplicationBinding(
+                        binding_id="delta",
+                        direction="output",
+                        template_port_id="delta",
+                        binding_kind="http-response",
+                    ),
+                ),
+                metadata={"project_id": "project-1"},
+            )
+            files.save_template(project_id="project-1", template=tpl)
+            files.save_application(project_id="project-1", application=app)
+            version_id = _publish_current_draft(
+                client=client,
+                headers=headers,
+                application_id=app.application_id,
+                release_notes="overload-v1",
+            )
+            created = client.post(
+                "/api/v1/workflows/app-runtimes",
+                json={
+                    "project_id": "project-1",
+                    "workflow_app_version_id": version_id,
+                    "display_name": "过载测试实例",
+                },
+                headers=headers,
+            )
+            assert created.status_code == 201, created.text
+            rid = created.json()["workflow_runtime_id"]
+            assert (
+                client.post(
+                    f"/api/v1/workflows/app-runtimes/{rid}/start", headers=headers
+                ).status_code
+                == 200
+            )
+
+            # 1) 通过正式准入锁住唯一执行权，模拟工位正忙
+            admitted = service.admit_sync_workflow_run(
+                rid,
+                WorkflowRuntimeInvokeRequest(input_bindings={}),
+                created_by="overload-holder",
+            )
+            try:
+                def fire_busy(_: int) -> tuple[int, str | None]:
+                    r = client.post(
+                        f"/api/v1/workflows/app-runtimes/{rid}/invoke?response_mode=run",
+                        json={},
+                        headers=headers,
+                    )
+                    code = (
+                        r.json().get("error", {}).get("code")
+                        if r.headers.get("content-type", "").startswith("application/json")
+                        else None
+                    )
+                    return r.status_code, code
+
+                with ThreadPoolExecutor(max_workers=12) as pool:
+                    busy_results = list(pool.map(fire_busy, range(12)))
+                assert all(
+                    status == 409 and code == "workflow_runtime_busy"
+                    for status, code in busy_results
+                ), busy_results
+            finally:
+                held_result = service.invoke_admitted_sync_workflow_run(admitted)
+            assert held_result.raw_outputs["before_count"]["value"] == 0, held_result.raw_outputs
+            assert held_result.raw_outputs["delta"]["value"] == 1, held_result.raw_outputs
+
+            # 2) 释放执行权后，负载下降恢复：前 5 次真实业务调用读取的调用前累计次数严格为 1, 2, 3, 4, 5（证明被拒的 12 次 0 幽灵执行）
+            observed_counts: list[int] = []
+            for _ in range(5):
+                r = client.post(
+                    f"/api/v1/workflows/app-runtimes/{rid}/invoke?response_mode=run",
+                    json={},
+                    headers=headers,
+                )
+                assert r.status_code == 200, r.text
+                body = r.json()
+                assert body["state"] == "succeeded", body
+                observed_counts.append(body["outputs"]["before_count"]["value"])
+            assert observed_counts == [1, 2, 3, 4, 5], observed_counts
+
+            assert (
+                client.post(
+                    f"/api/v1/workflows/app-runtimes/{rid}/stop", headers=headers
+                ).status_code
+                == 200
             )
     finally:
         factory.engine.dispose()

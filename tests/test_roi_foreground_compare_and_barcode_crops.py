@@ -15,11 +15,15 @@ from backend.service.application.workflows.graph_executor import (
     WorkflowNodeExecutionRequest,
 )
 from custom_nodes.opencv_nodes.categories.defect.backend.nodes.roi_foreground_compare import (
-    handle_node as compare,
+    handle_node as _compare_node,
 )
 from custom_nodes.barcode_nodes.categories.compose.backend.nodes.crop_decode import (
     handle_node as decode_crops,
 )
+from tests.sdk_invocation import vision_call
+
+
+compare = vision_call(_compare_node)
 
 
 def decode(req):
@@ -51,11 +55,11 @@ def image_ref(tmp_path, name, matrix):
 
 def request(kind, values, parameters=None):
     """使用真实目录定义构造节点请求。"""
-    path = (
-        "custom_nodes/opencv_nodes/categories/defect/workflow/catalog_sources/nodes/roi_foreground_compare.json"
-        if kind == "compare"
-        else "custom_nodes/barcode_nodes/categories/compose/workflow/nodes/crop_decode.json"
-    )
+    path = {
+        "compare": "custom_nodes/opencv_nodes/categories/defect/workflow/catalog_sources/nodes/roi_foreground_compare.json",
+        "crop": "custom_nodes/opencv_nodes/categories/basic/workflow/catalog_sources/nodes/crop_export.json",
+        "decode": "custom_nodes/barcode_nodes/categories/compose/workflow/nodes/crop_decode.json",
+    }[kind]
     definition = NodeDefinition.model_validate(
         json.loads(Path(path).read_text(encoding="utf-8"))
     )
@@ -130,7 +134,7 @@ def test_invalid_reference_duplicate_outside_and_order(tmp_path):
         and item["missing_ratio"] is None
     )
     for rois in ([roi(), roi()], [roi(bbox=[-1, 0, 160, 120])], []):
-        with pytest.raises(InvalidRequestError):
+        with pytest.raises((InvalidRequestError, NodeError)):
             compare(replace(req, input_values=req.input_values | {"rois": rois}))
     a, b = roi("a", [0, 0, 80, 120]), roi("b", [80, 0, 160, 120])
     output = compare(replace(req, input_values=req.input_values | {"rois": [b, a]}))
@@ -239,17 +243,18 @@ def test_real_data_matrix_decode_and_parent_coordinates(tmp_path, decode_scale):
 def test_crop_sources_preserve_identity_and_allow_empty(tmp_path):
     """ROI 值列表及规范化 regions 都可裁剪，空列表跳过，冲突来源拒绝。"""
     from custom_nodes.opencv_nodes.categories.basic.backend.nodes.crop_export import (
-        _resolve_crop_specs,
+        _resolve_crop_specs as _raw_resolve_crop_specs,
     )
 
-    base = request("decode", {})
+    resolve_crop_specs = vision_call(_raw_resolve_crop_specs)
+    base = request("crop", {})
     items = [roi("slot-b"), roi("slot-a")]
-    specs = _resolve_crop_specs(
+    specs = resolve_crop_specs(
         replace(base, input_values={"roi_items": {"value": items}})
     )
     assert [s["roi_id"] for s in specs] == ["slot-b", "slot-a"]
     assert (
-        _resolve_crop_specs(replace(base, input_values={"roi_items": {"value": []}}))
+        resolve_crop_specs(replace(base, input_values={"roi_items": {"value": []}}))
         == []
     )
     source = image_ref(tmp_path, "source.png", np.full((120, 160), 255, np.uint8))
@@ -267,7 +272,7 @@ def test_crop_sources_preserve_identity_and_allow_empty(tmp_path):
             }
         ],
     }
-    specs = _resolve_crop_specs(replace(base, input_values={"regions": regions}))
+    specs = resolve_crop_specs(replace(base, input_values={"regions": regions}))
     assert specs[0]["region_id"] == "code-a" and specs[0]["bbox_xyxy"] == (
         10,
         20,
@@ -275,13 +280,13 @@ def test_crop_sources_preserve_identity_and_allow_empty(tmp_path):
         90,
     )
     assert (
-        _resolve_crop_specs(
+        resolve_crop_specs(
             replace(base, input_values={"regions": regions | {"items": []}})
         )
         == []
     )
-    with pytest.raises(InvalidRequestError):
-        _resolve_crop_specs(
+    with pytest.raises((InvalidRequestError, NodeError)):
+        resolve_crop_specs(
             replace(base, input_values={"regions": regions, "roi_items": {"value": []}})
         )
 
@@ -390,7 +395,168 @@ def test_boundary_observes_outside_without_changing_crop_source(tmp_path):
     assert (
         result["summary"]["value"]["items"][0]["result"]["state"] == "invalid_reference"
     )
-    with pytest.raises(InvalidRequestError, match="大于"):
+    with pytest.raises((InvalidRequestError, NodeError), match="大于"):
         compare(replace(req, parameters=req.parameters | {"tolerance_pixels": 12}))
-    with pytest.raises(InvalidRequestError, match="超出"):
+    with pytest.raises((InvalidRequestError, NodeError), match="超出"):
         compare(replace(req, parameters=req.parameters | {"search_margin_pixels": 40}))
+
+
+def test_roi_foreground_compare_crop_and_barcode_in_formal_workflow_graph(
+    tmp_path: Path,
+) -> None:
+    """正式节点包加载与 WorkflowGraphExecutor 端到端链路：前景比较 -> 裁剪导出 -> DataMatrix 条码解码。"""
+    import zxingcpp
+
+    from backend.contracts.workflows.workflow_graph import (
+        WorkflowGraphEdge,
+        WorkflowGraphInput,
+        WorkflowGraphNode,
+        WorkflowGraphOutput,
+        WorkflowGraphTemplate,
+    )
+    from backend.nodes.local_node_pack_loader import LocalNodePackLoader
+    from backend.nodes.node_catalog_registry import NodeCatalogRegistry
+    from backend.service.application.workflows.graph_executor import (
+        WorkflowGraphExecutor,
+    )
+    from backend.service.application.workflows.runtime_registry_loader import (
+        WorkflowNodeRuntimeRegistryLoader,
+    )
+
+    loader = LocalNodePackLoader(
+        Path("custom_nodes").resolve(),
+        required_node_pack_ids={"opencv.nodes", "barcode.nodes"},
+        dependency_scan={},
+    )
+    loader.refresh()
+    catalog = NodeCatalogRegistry(node_pack_loader=loader)
+    runtime_loader = WorkflowNodeRuntimeRegistryLoader(
+        node_catalog_registry=catalog,
+        node_pack_loader=loader,
+        required_node_type_ids={
+            "custom.opencv.roi-foreground-compare",
+            "custom.opencv.crop-export",
+            "custom.barcode.crop-decode",
+        },
+    )
+    runtime_loader.refresh()
+    executor = WorkflowGraphExecutor(registry=runtime_loader.get_runtime_registry())
+
+    dm = np.asarray(
+        zxingcpp.write_barcode_to_image(
+            zxingcpp.create_barcode(
+                "amvar-workflow-dm-2026", zxingcpp.BarcodeFormat.DataMatrix
+            ),
+            scale=5,
+            add_quiet_zones=True,
+        )
+    )
+    dh, dw = dm.shape[:2]
+    canvas = np.full((dh + 60, dw + 60), 255, np.uint8)
+    canvas[30 : 30 + dh, 30 : 30 + dw] = dm
+    img_payload = image_ref(tmp_path, "scene.png", canvas)
+    slot_roi = roi("slot-dm-1", [20, 20, 40 + dw, 40 + dh])
+
+    template = WorkflowGraphTemplate(
+        template_id="tpl-roi-crop-barcode-e2e",
+        template_version="1.0.0",
+        display_name="前景比较裁剪读码正式工作流",
+        nodes=(
+            WorkflowGraphNode(
+                node_id="cmp",
+                node_type_id="custom.opencv.roi-foreground-compare",
+                parameters={"threshold": 120, "foreground": "dark"},
+            ),
+            WorkflowGraphNode(
+                node_id="crop",
+                node_type_id="custom.opencv.crop-export",
+                parameters={"save_to_disk": False},
+            ),
+            WorkflowGraphNode(
+                node_id="dec",
+                node_type_id="custom.barcode.crop-decode",
+                parameters={"format": "data-matrix"},
+            ),
+        ),
+        edges=(
+            WorkflowGraphEdge(
+                edge_id="e1",
+                source_node_id="cmp",
+                source_port="regions",
+                target_node_id="crop",
+                target_port="regions",
+            ),
+            WorkflowGraphEdge(
+                edge_id="e2",
+                source_node_id="crop",
+                source_port="crops",
+                target_node_id="dec",
+                target_port="crops",
+            ),
+        ),
+        template_inputs=(
+            WorkflowGraphInput(
+                input_id="in_image",
+                display_name="当前图",
+                payload_type_id="image-ref.v1",
+                target_node_id="cmp",
+                target_port="image",
+            ),
+            WorkflowGraphInput(
+                input_id="in_ref",
+                display_name="参考图",
+                payload_type_id="image-ref.v1",
+                target_node_id="cmp",
+                target_port="reference_image",
+            ),
+            WorkflowGraphInput(
+                input_id="in_rois",
+                display_name="ROI",
+                payload_type_id="roi-list.v1",
+                target_node_id="cmp",
+                target_port="rois",
+            ),
+            WorkflowGraphInput(
+                input_id="in_crop_image",
+                display_name="裁图源",
+                payload_type_id="image-ref.v1",
+                target_node_id="crop",
+                target_port="image",
+            ),
+        ),
+        template_outputs=(
+            WorkflowGraphOutput(
+                output_id="cmp_summary",
+                display_name="比较汇总",
+                payload_type_id="value.v1",
+                source_node_id="cmp",
+                source_port="summary",
+            ),
+            WorkflowGraphOutput(
+                output_id="barcode_results",
+                display_name="条码结果",
+                payload_type_id="barcode-results.v1",
+                source_node_id="dec",
+                source_port="results",
+            ),
+        ),
+    )
+
+    run = executor.execute(
+        template=template,
+        input_values={
+            "in_image": img_payload,
+            "in_ref": img_payload,
+            "in_rois": {
+                "format_id": "amvision.roi-list.v1",
+                "items": [slot_roi],
+                "count": 1,
+            },
+            "in_crop_image": img_payload,
+        },
+    )
+    assert run.outputs["cmp_summary"]["value"]["passed"] is True
+    barcodes = run.outputs["barcode_results"]["items"]
+    assert len(barcodes) == 1
+    assert barcodes[0]["text"] == "amvar-workflow-dm-2026"
+    assert barcodes[0]["extra"]["item_id"] == "slot-dm-1"

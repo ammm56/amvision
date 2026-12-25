@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import shutil
 import statistics
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic, perf_counter, sleep
@@ -324,7 +326,15 @@ def _install_all_15_packs_with_sim_camera(root: Path) -> Path:
         "        devices.nDeviceNum = len(devices.pDeviceInfo)\n"
         "        return self.event('enum')\n\n"
         "    def MV_CC_IsDeviceConnected(self):\n"
-        "        return True\n"
+        "        return True\n\n"
+        "    def MV_CC_GetImageBuffer(self, frame, timeout):\n"
+        "        code = super().MV_CC_GetImageBuffer(frame, timeout)\n"
+        "        if code == 0:\n"
+        "            pid_part = os.getpid() % 47\n"
+        "            marker = ((pid_part * 5 + len(self.shots)) % 250) + 1\n"
+        "            ctypes.memset(frame.pBufAddr, marker, len(self.buffer))\n"
+        "            frame.stFrameInfo.nFrameNum = (os.getpid() % 1000) * 1000 + len(self.shots)\n"
+        "        return code\n"
     )
     (cam_pack / "backend/camera_fixture.py").write_text(fixture, encoding="utf-8")
 
@@ -826,6 +836,20 @@ def _build_plc_camera_mixed_app() -> tuple[WorkflowGraphTemplate, FlowApplicatio
                 source_node_id="plc_read",
                 source_port="result",
             ),
+            WorkflowGraphOutput(
+                output_id="cam_meta",
+                display_name="相机采集信息",
+                payload_type_id="value.v1",
+                source_node_id="cam_acq",
+                source_port="result",
+            ),
+            WorkflowGraphOutput(
+                output_id="cam_image",
+                display_name="相机图像",
+                payload_type_id="image-ref.v1",
+                source_node_id="cam_acq",
+                source_port="image",
+            ),
         ),
         metadata={
             "execution_groups": [
@@ -846,6 +870,18 @@ def _build_plc_camera_mixed_app() -> tuple[WorkflowGraphTemplate, FlowApplicatio
                 binding_id="plc_val",
                 direction="output",
                 template_port_id="plc_val",
+                binding_kind="http-response",
+            ),
+            FlowApplicationBinding(
+                binding_id="cam_meta",
+                direction="output",
+                template_port_id="cam_meta",
+                binding_kind="http-response",
+            ),
+            FlowApplicationBinding(
+                binding_id="cam_image",
+                direction="output",
+                template_port_id="cam_image",
                 binding_kind="http-response",
             ),
         ),
@@ -887,8 +923,10 @@ def _measure_single_group_recovery(
     manager,
     runtime_id: str,
     group_id: str,
-) -> float:
-    """杀死指定执行组 Worker，测量从崩溃到自动拉起新 PID 且 /status 恢复 200 的耗时（秒）。"""
+    *,
+    invoke_after_ready=None,
+) -> tuple[float, dict[str, object]]:
+    """杀死指定执行组 Worker，测量同一条单次时间线从崩溃到自动恢复、/status 200 及首次有效数据的全分段耗时。"""
 
     if runtime_id in manager._groups:
         old_handle = manager._groups[runtime_id].members[group_id]
@@ -911,15 +949,101 @@ def _measure_single_group_recovery(
             and current.process.pid != old_pid
             and current.process.is_alive()
         ):
-            client.app.state.service_status_monitor.refresh()
+            # 不再人工调用 monitor.refresh()，端到端验收后台恢复自动触发局部状态刷新
             st = client.get(
                 f"/api/v1/workflows/app-runtimes/{runtime_id}/status?project_id=project-1",
                 headers=headers,
             )
             if st.status_code == 200 and st.json().get("ready") is True:
-                return round(perf_counter() - kill_started, 3)
+                ready_perf = perf_counter()
+                elapsed_s = round(ready_perf - kill_started, 3)
+                first_data_ms = None
+                if callable(invoke_after_ready):
+                    t_data = perf_counter()
+                    data_deadline = monotonic() + 10.0
+                    while True:
+                        try:
+                            invoke_after_ready()
+                            break
+                        except AssertionError:
+                            if monotonic() >= data_deadline:
+                                raise
+                            sleep(0.05)
+                    first_data_ms = round((perf_counter() - t_data) * 1000.0, 2)
+                breakdown: dict[str, object] = {}
+                groups_obj = manager._groups.get(runtime_id)
+                if groups_obj is not None:
+                    raw = dict(
+                        groups_obj.last_group_recovery_timings_ms.get(group_id) or {}
+                    )
+                    detect_perf = raw.pop("detect_perf", None)
+                    raw.pop("cleanup_done_perf", None)
+                    raw.pop("schedule_perf", None)
+                    spawn_done_perf = raw.pop("spawn_done_perf", None)
+                    if isinstance(detect_perf, float):
+                        breakdown["kill_to_detect_ms"] = round(
+                            (detect_perf - kill_started) * 1000.0, 2
+                        )
+                    breakdown.update(raw)
+                    if isinstance(spawn_done_perf, float):
+                        breakdown["spawn_done_to_status_ready_ms"] = round(
+                            (ready_perf - spawn_done_perf) * 1000.0, 2
+                        )
+                if first_data_ms is not None:
+                    breakdown["ready_to_first_valid_data_ms"] = first_data_ms
+                breakdown["kill_to_status_ready_ms"] = round(
+                    (ready_perf - kill_started) * 1000.0, 2
+                )
+                return elapsed_s, breakdown
         sleep(0.1)
     raise AssertionError(f"{runtime_id}/{group_id} 未在 30s 内完成自动恢复")
+
+
+def _measure_driver_host_recovery(
+    manager,
+    invoke_fn,
+    runtime_id: str,
+    seq: int,
+) -> tuple[float, dict[str, object]]:
+    """强杀当前应用对应的全部 DriverHost 子进程，测量自动重建并完成首次有效设备读取的耗时（秒）。"""
+
+    hosts = list(manager.project_runtime._hosts.values())
+    assert hosts, "未找到已连接的 DriverHost 进程"
+    old_pids = {key: h.process.pid for key, h in manager.project_runtime._hosts.items()}
+    kill_started = perf_counter()
+    for host in hosts:
+        host.process.kill()
+        host.process.join(timeout=5)
+    def _host_recovered(key, host_obj) -> bool:
+        proc = host_obj.process
+        if proc is None:
+            return False
+        try:
+            if not proc.is_alive() or proc.pid == old_pids[key]:
+                return False
+        except ValueError:
+            return False
+        snap = dict(host_obj._snapshot)
+        return bool(snap) and all(row.get("available") for row in snap.values())
+
+    deadline = monotonic() + 30.0
+    while monotonic() < deadline:
+        cur_hosts = dict(manager.project_runtime._hosts)
+        if set(cur_hosts.keys()) == set(old_pids.keys()) and all(
+            _host_recovered(k, h) for k, h in cur_hosts.items()
+        ):
+            try:
+                invoke_fn(runtime_id, seq)
+            except AssertionError:
+                sleep(0.1)
+                continue
+            elapsed = round(perf_counter() - kill_started, 3)
+            timings = {
+                str(k): dict(h.startup_timings_ms) for k, h in cur_hosts.items()
+            }
+            return elapsed, timings
+        sleep(0.1)
+    raise AssertionError(f"{runtime_id} 的 DriverHost 未在 30s 内完成自动恢复")
 
 
 def test_three_startup_concurrency_parameters_are_orthogonal(
@@ -1269,6 +1393,120 @@ def test_status_sampling_sync_and_fingerprint_guards(tmp_path: Path) -> None:
         factory.engine.dispose()
 
 
+def test_status_partial_refresh_staleness_and_generation_guards() -> None:
+    """验证局部刷新不延长全局/他实例有效期、旧全量采集不得覆写新变更或复活已删墓碑、且并发刷新单飞合并。"""
+
+    from backend.service.application.errors import ResourceNotFoundError
+    from backend.service.application.service_status import ServiceStatusMonitor
+    from backend.service.application.workflows.readiness import (
+        RuntimeScope,
+        WorkflowReadiness,
+    )
+
+    class _FakeManager:
+        def __init__(self) -> None:
+            self.obs: dict[str, dict[str, object]] = {
+                "rt-a": {
+                    "ready": True,
+                    "revision_id": "rev-a1",
+                    "generation": 1,
+                    "fingerprint": "fp-a1",
+                },
+                "rt-b": {
+                    "ready": True,
+                    "revision_id": "rev-b1",
+                    "generation": 1,
+                    "fingerprint": "fp-b1",
+                },
+            }
+
+        def observe_runtime(self, runtime_id: str) -> dict[str, object]:
+            return dict(self.obs.get(runtime_id, {}))
+
+    sample_routes = {
+        "invoke": {
+            "entry_id": "call",
+            "kind": "invoke",
+            "group_id": "default",
+            "allow_when_degraded": True,
+            "required": True,
+            "channels": (),
+        }
+    }
+    mgr = _FakeManager()
+    readiness = WorkflowReadiness(mgr)
+    readiness.max_age = 0.25
+    scope_a1 = RuntimeScope(
+        "project-1", "rt-a", "ver-a1", "rev-a1", 1, "fp-a1", sample_routes
+    )
+    scope_b1 = RuntimeScope(
+        "project-1", "rt-b", "ver-b1", "rev-b1", 1, "fp-b1", sample_routes
+    )
+    readiness.publish(monotonic(), {"rt-a": scope_a1, "rt-b": scope_b1}, {})
+    assert readiness.query("project-1", "rt-a")["ready"] is True
+    assert readiness.query("project-1", "rt-b")["ready"] is True
+
+    # 1) 模拟并发全量采集在局部变更前开始：旧全量采集（collected_at_seq）晚到时不得覆写 v2 或复活已删除的 rt-b
+    stale_seq = readiness.current_mutation_seq()
+    scope_a2 = RuntimeScope(
+        "project-1", "rt-a", "ver-a2", "rev-a2", 2, "fp-a2", sample_routes
+    )
+    mgr.obs["rt-a"] = {
+        "ready": True,
+        "revision_id": "rev-a2",
+        "generation": 2,
+        "fingerprint": "fp-a2",
+    }
+    seq_a = readiness.begin_runtime_refresh("rt-a")
+    try:
+        assert readiness.upsert_runtime_scope("rt-a", scope_a2, mutation_seq=seq_a)
+    finally:
+        readiness.end_runtime_refresh("rt-a")
+    seq_b = readiness.begin_runtime_refresh("rt-b")
+    try:
+        assert readiness.remove_runtime_scope("rt-b", mutation_seq=seq_b)
+    finally:
+        readiness.end_runtime_refresh("rt-b")
+
+    # 迟到的旧全量采集试图写回 rt-a=ver-a1 与已删的 rt-b
+    readiness.publish(
+        monotonic(),
+        {"rt-a": scope_a1, "rt-b": scope_b1},
+        {},
+        collected_at_seq=stale_seq,
+    )
+    qa = readiness.query("project-1", "rt-a")
+    assert qa["ready"] is True and qa["workflow_app_version_id"] == "ver-a2", qa
+    with pytest.raises(ResourceNotFoundError):
+        readiness.query("project-1", "rt-b")
+
+    # 2) 高频局部更新 rt-a 绝不能延长全局 stamp（max_age=0.25s）；后台全量停摆后 rt-b 与 rt-a 均按时过期为 status_stale
+    readiness.publish(monotonic(), {"rt-a": scope_a2, "rt-b": scope_b1}, {})
+    for _ in range(5):
+        sleep(0.07)
+        seq_loop = readiness.begin_runtime_refresh("rt-a")
+        try:
+            readiness.upsert_runtime_scope("rt-a", scope_a2, mutation_seq=seq_loop)
+        finally:
+            readiness.end_runtime_refresh("rt-a")
+    assert readiness.query("project-1", "rt-b")["reason"] == "status_stale"
+    assert readiness.query("project-1", "rt-a")["reason"] == "status_stale"
+
+    # 3) 16 并发调用 refresh_coalesced() 单飞合并，实际 collector 调用次数 <= 2
+    call_count = 0
+
+    def slow_collector() -> list[dict[str, object]]:
+        nonlocal call_count
+        call_count += 1
+        sleep(0.08)
+        return [{"kind": "service", "id": "database", "ready": True, "code": "ok"}]
+
+    monitor = ServiceStatusMonitor(slow_collector, "test-inst", interval=60.0)
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        list(pool.map(lambda _: monitor.refresh_coalesced(), range(16)))
+    assert 1 <= call_count <= 2, f"并发刷新未合并: call_count={call_count}"
+
+
 def test_startup_timings_memory_and_recovery_benchmark(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1481,7 +1719,9 @@ def test_startup_timings_memory_and_recovery_benchmark(
                 )
                 assert r_plc.status_code == 200, r_plc.text
                 assert r_plc.json().get("state") == "succeeded", r_plc.json()
-                assert "plc_val" in r_plc.json().get("outputs", {}), r_plc.json()
+                plc_out = r_plc.json().get("outputs", {}).get("plc_val", {}).get("value", {})
+                assert plc_out.get("value") == plc.registers.get((1, 0), 0), r_plc.json()
+                assert plc_out.get("connection_id"), r_plc.json()
                 r_cam = client.post(
                     f"/api/v1/workflows/app-runtimes/{rid}/entries/cam_evt/events",
                     json={"sequence": seq, "value": {}},
@@ -1489,6 +1729,10 @@ def test_startup_timings_memory_and_recovery_benchmark(
                 )
                 assert r_cam.status_code == 200, r_cam.text
                 assert r_cam.json().get("state") == "succeeded", r_cam.json()
+                cam_outputs = r_cam.json().get("outputs", {})
+                cam_meta = cam_outputs.get("cam_meta", {}).get("value", {})
+                assert cam_meta.get("frame_number") and cam_meta.get("connection_id"), r_cam.json()
+                assert "cam_image" in cam_outputs, r_cam.json()
 
             benchmark_cases = [
                 ("1g_lightweight", t1, a1, 1, "default", _invoke_hello),
@@ -1499,6 +1743,7 @@ def test_startup_timings_memory_and_recovery_benchmark(
                 ("plc_camera_mixed_app", t_mixed, a_mixed, 2, "cam_group", _invoke_plc_cam),
             ]
 
+            trials = max(1, int(os.getenv("AMVAR_BENCHMARK_TRIALS", "1")))
             for label, tpl, flow_app, expected_groups, recovery_group, invoke_fn in benchmark_cases:
                 files.save_template(project_id="project-1", template=tpl)
                 files.save_application(project_id="project-1", application=flow_app)
@@ -1506,126 +1751,193 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     client, headers, flow_app.application_id, f"基准-{label}"
                 )
 
-                # 冷启动
-                t_cold = perf_counter()
-                start_resp = client.post(
-                    f"/api/v1/workflows/app-runtimes/{rid}/start", headers=headers
-                )
-                assert start_resp.status_code == 200, start_resp.text
-                cold_start_s = round(perf_counter() - t_cold, 3)
+                cold_trials: list[float] = []
+                warm_trials: list[float] = []
+                group_rec_trials: list[float] = []
+                driver_rec_trials: list[float] = []
+                first_invoke_trials: list[float] = []
+                warm_invoke_trials: list[float] = []
+                last_worker_metrics: dict[str, dict[str, object]] = {}
+                last_driver_timings: dict[str, object] = {}
+                last_recovery_breakdown: dict[str, object] = {}
 
-                # 启动后立即查 /status（无手动 refresh），应直接 200 ready=True
-                st = client.get(
-                    f"/api/v1/workflows/app-runtimes/{rid}/status?project_id=project-1",
-                    headers=headers,
-                )
-                assert st.status_code == 200 and st.json()["ready"] is True, st.text
-
-                worker_metrics = _collect_worker_metrics(manager, rid)
-                assert len(worker_metrics) == expected_groups
-                for gid, info in worker_metrics.items():
-                    timings = info["startup_timings_ms"]
-                    assert isinstance(timings, dict)
-                    for req_key in (
-                        "spawn_and_import_ms",
-                        "bootstrap_init_ms",
-                        "catalog_load_ms",
-                        "snapshot_verify_ms",
-                        "handler_register_ms",
-                        "project_resource_ms",
-                        "model_prepare_ms",
-                        "lifecycle_start_ms",
-                        "child_total_ms",
-                        "parent_total_group_spawn_ms",
-                    ):
-                        assert req_key in timings, f"{label}/{gid} missing {req_key}"
-                    if label == "4g_lightweight":
-                        loaded = timings.get("loaded_custom_node_packs", [])
-                        if gid == "default":
-                            assert loaded == ["hello.world-nodes"], loaded
-                        else:
-                            assert loaded == [], f"{gid} 不应加载无关自定义节点包: {loaded}"
-
-                # 首次有效业务调用（核对延迟加载未将过多耗时转移到首次业务）
-                t_first = perf_counter()
-                invoke_fn(rid, 1)
-                first_invoke_ms = round((perf_counter() - t_first) * 1000.0, 2)
-
-                # 5 次热调用中位数
-                warm_latencies: list[float] = []
-                for seq in range(2, 7):
-                    t0 = perf_counter()
-                    invoke_fn(rid, seq)
-                    warm_latencies.append(round((perf_counter() - t0) * 1000.0, 2))
-
-                # 停机后再热启动
-                assert (
-                    client.post(
-                        f"/api/v1/workflows/app-runtimes/{rid}/stop", headers=headers
-                    ).status_code
-                    == 200
-                )
-                t_warm_start = perf_counter()
-                assert (
-                    client.post(
+                for trial_idx in range(trials):
+                    seq_base = trial_idx * 20
+                    # 冷启动（每次试验独立测冷起/停机/热起/恢复）
+                    t_cold = perf_counter()
+                    start_resp = client.post(
                         f"/api/v1/workflows/app-runtimes/{rid}/start", headers=headers
-                    ).status_code
-                    == 200
-                )
-                warm_start_s = round(perf_counter() - t_warm_start, 3)
+                    )
+                    assert start_resp.status_code == 200, start_resp.text
+                    cold_trials.append(round(perf_counter() - t_cold, 3))
 
-                # 单组崩溃自动恢复耗时
-                recovery_s = _measure_single_group_recovery(
-                    client, headers, manager, rid, recovery_group
-                )
+                    # 启动后立即查 /status（无手动 refresh），应直接 200 ready=True
+                    st = client.get(
+                        f"/api/v1/workflows/app-runtimes/{rid}/status?project_id=project-1",
+                        headers=headers,
+                    )
+                    assert st.status_code == 200 and st.json()["ready"] is True, st.text
 
-                assert (
-                    client.post(
-                        f"/api/v1/workflows/app-runtimes/{rid}/stop", headers=headers
-                    ).status_code
-                    == 200
-                )
+                    worker_metrics = _collect_worker_metrics(manager, rid)
+                    last_worker_metrics = worker_metrics
+                    assert len(worker_metrics) == expected_groups
+                    for gid, info in worker_metrics.items():
+                        timings = info["startup_timings_ms"]
+                        assert isinstance(timings, dict)
+                        for req_key in (
+                            "spawn_and_import_ms",
+                            "bootstrap_init_ms",
+                            "catalog_load_ms",
+                            "snapshot_verify_ms",
+                            "handler_register_ms",
+                            "project_resource_ms",
+                            "model_prepare_ms",
+                            "lifecycle_start_ms",
+                            "child_total_ms",
+                            "parent_total_group_spawn_ms",
+                        ):
+                            assert req_key in timings, f"{label}/{gid} missing {req_key}"
+                        if label == "4g_lightweight":
+                            loaded = timings.get("loaded_custom_node_packs", [])
+                            if gid == "default":
+                                assert loaded == ["hello.world-nodes"], loaded
+                            else:
+                                assert (
+                                    loaded == []
+                                ), f"{gid} 不应加载无关自定义节点包: {loaded}"
+                        # 纯逻辑 / PLC / 界面 Worker 启动期禁止加载任何重型视觉依赖
+                        if label in {
+                            "1g_lightweight",
+                            "2g_app",
+                            "4g_lightweight",
+                        } or (
+                            label == "19node_4g_9panel_vue_combo"
+                            and gid in {"default", "meter_b", "plc_poll"}
+                        ):
+                            assert (
+                                timings.get("loaded_heavy_modules") == []
+                            ), f"{label}/{gid} 加载了无关重型模块: {timings.get('loaded_heavy_modules')}"
 
-                summary_rows.append(
-                    {
-                        "app": label,
-                        "nodes": len(tpl.nodes),
-                        "groups": expected_groups,
-                        "cold_start_s": cold_start_s,
-                        "warm_start_s": warm_start_s,
-                        "single_group_recovery_s": recovery_s,
-                        "first_invoke_ms": first_invoke_ms,
-                        "warm_invoke_median_ms": round(
-                            statistics.median(warm_latencies), 2
+                    if manager.project_runtime._hosts:
+                        for host_key, host_obj in manager.project_runtime._hosts.items():
+                            last_driver_timings[str(host_key)] = dict(
+                                host_obj.startup_timings_ms
+                            )
+                            assert (
+                                host_obj.startup_timings_ms.get("loaded_heavy_modules")
+                                == []
+                            ), host_obj.startup_timings_ms
+
+                    # 首次有效业务调用（核对延迟加载未将过多耗时转移到首次业务）
+                    t_first = perf_counter()
+                    invoke_fn(rid, seq_base + 1)
+                    first_invoke_trials.append(round((perf_counter() - t_first) * 1000.0, 2))
+
+                    # 5 次热调用中位数
+                    warm_latencies: list[float] = []
+                    for offset in range(2, 7):
+                        t0 = perf_counter()
+                        invoke_fn(rid, seq_base + offset)
+                        warm_latencies.append(round((perf_counter() - t0) * 1000.0, 2))
+                    warm_invoke_trials.append(round(statistics.median(warm_latencies), 2))
+
+                    # 停机后再热启动
+                    assert (
+                        client.post(
+                            f"/api/v1/workflows/app-runtimes/{rid}/stop", headers=headers
+                        ).status_code
+                        == 200
+                    )
+                    t_warm_start = perf_counter()
+                    assert (
+                        client.post(
+                            f"/api/v1/workflows/app-runtimes/{rid}/start", headers=headers
+                        ).status_code
+                        == 200
+                    )
+                    warm_trials.append(round(perf_counter() - t_warm_start, 3))
+
+                    # 单组崩溃自动恢复耗时与单次时间线全分段剖析（全程无人工 refresh）
+                    rec_s, rec_breakdown = _measure_single_group_recovery(
+                        client,
+                        headers,
+                        manager,
+                        rid,
+                        recovery_group,
+                        invoke_after_ready=lambda r=rid, s=seq_base + 9, fn=invoke_fn: fn(r, s),
+                    )
+                    group_rec_trials.append(rec_s)
+                    last_recovery_breakdown = rec_breakdown
+
+                    # 带模拟设备的应用额外测量 DriverHost 崩溃自动恢复耗时
+                    if label in {"19node_4g_9panel_vue_combo", "plc_camera_mixed_app"}:
+                        drv_rec_s, drv_rec_timings = _measure_driver_host_recovery(
+                            manager, invoke_fn, rid, seq_base + 10
+                        )
+                        driver_rec_trials.append(drv_rec_s)
+                        last_driver_timings = drv_rec_timings
+
+                    assert (
+                        client.post(
+                            f"/api/v1/workflows/app-runtimes/{rid}/stop", headers=headers
+                        ).status_code
+                        == 200
+                    )
+
+                row_summary: dict[str, object] = {
+                    "app": label,
+                    "trials": trials,
+                    "nodes": len(tpl.nodes),
+                    "groups": expected_groups,
+                    "cold_start_p50_s": round(statistics.median(cold_trials), 3),
+                    "cold_start_max_s": max(cold_trials),
+                    "warm_start_p50_s": round(statistics.median(warm_trials), 3),
+                    "warm_start_max_s": max(warm_trials),
+                    "single_group_recovery_p50_s": round(
+                        statistics.median(group_rec_trials), 3
+                    ),
+                    "single_group_recovery_max_s": max(group_rec_trials),
+                    "first_invoke_p50_ms": round(
+                        statistics.median(first_invoke_trials), 2
+                    ),
+                    "warm_invoke_p50_ms": round(
+                        statistics.median(warm_invoke_trials), 2
+                    ),
+                    "total_private_mib": round(
+                        sum(item["private_mib"] for item in last_worker_metrics.values()),
+                        2,
+                    ),
+                    "avg_private_mib": round(
+                        statistics.mean(
+                            item["private_mib"] for item in last_worker_metrics.values()
                         ),
-                        "total_private_mib": round(
-                            sum(item["private_mib"] for item in worker_metrics.values()),
-                            2,
+                        2,
+                    ),
+                    "total_rss_mib": round(
+                        sum(item["rss_mib"] for item in last_worker_metrics.values()), 2
+                    ),
+                    "avg_rss_mib": round(
+                        statistics.mean(
+                            item["rss_mib"] for item in last_worker_metrics.values()
                         ),
-                        "avg_private_mib": round(
-                            statistics.mean(
-                                item["private_mib"] for item in worker_metrics.values()
-                            ),
-                            2,
-                        ),
-                        "total_rss_mib": round(
-                            sum(item["rss_mib"] for item in worker_metrics.values()), 2
-                        ),
-                        "avg_rss_mib": round(
-                            statistics.mean(
-                                item["rss_mib"] for item in worker_metrics.values()
-                            ),
-                            2,
-                        ),
-                        "total_threads": sum(
-                            item["threads"] for item in worker_metrics.values()
-                        ),
-                        "total_handles": sum(
-                            item["handles"] for item in worker_metrics.values()
-                        ),
-                        "workers": worker_metrics,
-                    }
-                )
+                        2,
+                    ),
+                    "total_threads": sum(
+                        item["threads"] for item in last_worker_metrics.values()
+                    ),
+                    "total_handles": sum(
+                        item["handles"] for item in last_worker_metrics.values()
+                    ),
+                    "workers": last_worker_metrics,
+                    "last_group_recovery_timings_ms": last_recovery_breakdown,
+                }
+                if driver_rec_trials:
+                    row_summary["driver_host_recovery_p50_s"] = round(
+                        statistics.median(driver_rec_trials), 3
+                    )
+                    row_summary["driver_host_recovery_max_s"] = max(driver_rec_trials)
+                    row_summary["driver_hosts"] = last_driver_timings
+                summary_rows.append(row_summary)
 
             assert (
                 client.post(
@@ -1921,3 +2233,208 @@ def test_hardware_bounded_startup_parallelism_limit(
         lambda: SimpleNamespace(available=16 * 1024**3),
     )
     assert startup_parallelism_limit(4) == 4
+
+
+def test_true_fresh_backend_process_cold_start_benchmark(tmp_path: Path) -> None:
+    """真正独立新进程冷启动基准：每次试验拉起全新 Python 子进程，独立测量 backend 启动、模型加载、Worker 启动与首次有效推理结果。"""
+
+    import subprocess
+    import sys
+
+    trials = max(1, int(os.getenv("AMVAR_FRESH_COLD_TRIALS", "3")))
+    runner_script = tmp_path / "fresh_cold_runner.py"
+    runner_script.write_text(
+        """
+import base64, hashlib, json, sys
+from pathlib import Path
+from time import perf_counter
+
+
+def main() -> None:
+    from fastapi.testclient import TestClient
+    from backend.contracts.deployments.model_package import ImportOptions, PortableBuild
+    from backend.service.api.app import create_app
+    from backend.service.application.deployments.transfer_service import ModelDeploymentTransferService
+    from backend.service.application.local_buffers import LocalBufferBrokerSettings
+    from backend.service.application.local_memory import LocalMemorySettings
+    from backend.service.application.workflows.workflow_service import LocalWorkflowJsonService
+    from backend.service.domain.deployments.deployment_runtime_configuration import (
+        build_default_runtime_configuration,
+        serialize_deployment_runtime_configuration,
+    )
+    from backend.service.infrastructure.object_store.model_package_archive import write_package
+    from backend.service.settings import (
+        BackendServiceCustomNodesConfig,
+        BackendServiceDatabaseConfig,
+        BackendServiceDatasetStorageConfig,
+        BackendServiceInferenceDaemonConfig,
+        BackendServiceQueueConfig,
+        BackendServiceSettings,
+    )
+    from tests.api_test_support import build_test_headers, build_valid_test_png_bytes, create_test_runtime
+    from tests.test_model_deployment_package_archive import sample_package
+    from tests.test_workflow_startup_baseline_and_cropping import (
+        _build_model_deployment_app,
+        _build_tiny_classification_onnx,
+        _publish_and_create_runtime,
+    )
+
+    trial_dir = Path(sys.argv[1]).resolve()
+    custom_root = Path(sys.argv[2]).resolve()
+    t_all = perf_counter()
+    factory, storage, queue = create_test_runtime(trial_dir, database_name="fresh-cold.db")
+    app = create_app(
+        settings=BackendServiceSettings(
+            database=BackendServiceDatabaseConfig(url=factory.settings.url),
+            dataset_storage=BackendServiceDatasetStorageConfig(root_dir=str(storage.root_dir)),
+            queue=BackendServiceQueueConfig(root_dir=str(queue.root_dir)),
+            custom_nodes=BackendServiceCustomNodesConfig(root_dir=str(custom_root)),
+            inference_daemon=BackendServiceInferenceDaemonConfig(runtime_owner="embedded"),
+            local_memory=LocalMemorySettings(root_dir=str(trial_dir / "local-buffer-broker")),
+            local_buffer_broker=LocalBufferBrokerSettings(enabled=True),
+        ),
+        session_factory=factory,
+        dataset_storage=storage,
+        queue_backend=queue,
+    )
+    headers = build_test_headers(scopes="workflows:read,workflows:write,models:read,models:write")
+    img_payload = {
+        "image_base64": base64.b64encode(build_valid_test_png_bytes()).decode("ascii"),
+        "media_type": "image/png",
+    }
+    try:
+        with TestClient(app) as client:
+            backend_boot_s = round(perf_counter() - t_all, 3)
+
+            t_model = perf_counter()
+            onnx_file = _build_tiny_classification_onnx(trial_dir / "tiny_cls.onnx")
+            onnx_bytes = onnx_file.read_bytes()
+            transfer = ModelDeploymentTransferService(factory, storage)
+            pkg = sample_package()
+            pkg.model_build = PortableBuild(
+                model_build_id="build-fresh-cold",
+                build_format="onnx",
+                runtime_backend="onnxruntime",
+                runtime_precision="fp32",
+            )
+            pkg.deployment.runtime_backend = "onnxruntime"
+            pkg.deployment.runtime_configuration = serialize_deployment_runtime_configuration(
+                build_default_runtime_configuration(runtime_backend="onnxruntime", device_name="cpu")
+            )
+            pkg.inference.input_size = {"width": 64, "height": 64}
+            pkg.inference.checkpoint_file = None
+            pkg.files[0].owner = "build"
+            pkg.files[0].path = "model.onnx"
+            pkg.files[0].logical_name = "model.onnx"
+            pkg.files[0].file_type = "onnx"
+            pkg.files[0].sha256 = hashlib.sha256(onnx_bytes).hexdigest()
+            pkg.files[0].byte_size = len(onnx_bytes)
+            op = transfer.create("project-1", "import")
+            write_package(storage.resolve(f"{transfer.root(op)}/package.zip"), pkg, {"weights": onnx_file})
+            transfer.uploaded(op["operation_id"])
+            transfer.run(op["operation_id"])
+            ready_op = transfer.get(op["operation_id"])
+            transfer.commit(
+                op["operation_id"],
+                ImportOptions(analysis_revision=ready_op["analysis_revision"], idempotency_key="fresh-cold-import"),
+            )
+            transfer.run(op["operation_id"])
+            assert client.post(
+                "/api/v1/models/classification/deployment-instances/deployment-1/sync/start",
+                headers=headers,
+            ).status_code == 200
+            model_load_s = round(perf_counter() - t_model, 3)
+
+            files = LocalWorkflowJsonService(
+                dataset_storage=storage,
+                node_catalog_registry=client.app.state.node_catalog_registry,
+            )
+            tpl, flow_app = _build_model_deployment_app("deployment-1")
+            files.save_template(project_id="project-1", template=tpl)
+            files.save_application(project_id="project-1", application=flow_app)
+            _, rid = _publish_and_create_runtime(client, headers, flow_app.application_id, "真正冷启动")
+
+            t_worker = perf_counter()
+            assert client.post(f"/api/v1/workflows/app-runtimes/{rid}/start", headers=headers).status_code == 200
+            worker_start_s = round(perf_counter() - t_worker, 3)
+
+            t_infer = perf_counter()
+            resp = client.post(
+                f"/api/v1/workflows/app-runtimes/{rid}/invoke?response_mode=run",
+                json={"input_bindings": {"request_image_base64": img_payload}},
+                headers=headers,
+            )
+            assert resp.status_code == 200, resp.text
+            cats = resp.json()["outputs"]["categories"]["items"]
+            assert cats and cats[0]["class_name"] in {"good", "bad"}, cats
+            first_valid_result_s = round(perf_counter() - t_infer, 3)
+            end_to_end_cold_s = round(perf_counter() - t_all, 3)
+
+            assert client.post(f"/api/v1/workflows/app-runtimes/{rid}/stop", headers=headers).status_code == 200
+            assert client.post(
+                "/api/v1/models/classification/deployment-instances/deployment-1/sync/stop",
+                headers=headers,
+            ).status_code == 200
+            print("FRESH_COLD_JSON:" + json.dumps({
+                "backend_boot_s": backend_boot_s,
+                "model_load_s": model_load_s,
+                "worker_start_s": worker_start_s,
+                "first_valid_result_s": first_valid_result_s,
+                "end_to_end_cold_s": end_to_end_cold_s,
+                "top_class": cats[0]["class_name"],
+            }, ensure_ascii=False))
+    finally:
+        factory.engine.dispose()
+
+
+if __name__ == "__main__":
+    main()
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    custom_root = tmp_path / "custom_nodes"
+    shutil.copytree(
+        Path("custom_nodes/hello_world_nodes"), custom_root / "hello_world_nodes"
+    )
+    rows: list[dict[str, object]] = []
+    env = {**os.environ, "PYTHONPATH": str(Path.cwd())}
+    for idx in range(trials):
+        trial_dir = tmp_path / f"trial_{idx}"
+        trial_dir.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run(
+            [sys.executable, str(runner_script), str(trial_dir), str(custom_root)],
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        assert proc.returncode == 0, (
+            f"fresh cold trial {idx} failed rc={proc.returncode}\n"
+            f"stdout={proc.stdout}\nstderr={proc.stderr}"
+        )
+        marker_lines = [
+            ln for ln in proc.stdout.splitlines() if ln.startswith("FRESH_COLD_JSON:")
+        ]
+        assert marker_lines, proc.stdout
+        rows.append(json.loads(marker_lines[-1].removeprefix("FRESH_COLD_JSON:")))
+
+    summary = {
+        "trials": trials,
+        "backend_boot_p50_s": round(statistics.median(r["backend_boot_s"] for r in rows), 3),
+        "backend_boot_max_s": max(r["backend_boot_s"] for r in rows),
+        "model_load_p50_s": round(statistics.median(r["model_load_s"] for r in rows), 3),
+        "model_load_max_s": max(r["model_load_s"] for r in rows),
+        "worker_start_p50_s": round(statistics.median(r["worker_start_s"] for r in rows), 3),
+        "worker_start_max_s": max(r["worker_start_s"] for r in rows),
+        "first_valid_result_p50_s": round(statistics.median(r["first_valid_result_s"] for r in rows), 3),
+        "first_valid_result_max_s": max(r["first_valid_result_s"] for r in rows),
+        "end_to_end_cold_p50_s": round(statistics.median(r["end_to_end_cold_s"] for r in rows), 3),
+        "end_to_end_cold_max_s": max(r["end_to_end_cold_s"] for r in rows),
+        "samples": rows,
+    }
+    print("\n=== TRUE FRESH-BACKEND SUBPROCESS COLD START BENCHMARK ===")
+    print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
