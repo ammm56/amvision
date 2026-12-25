@@ -542,21 +542,83 @@ class SnapshotExecutionService:
             },
         )
 
+    def prime_validated_snapshots(
+        self,
+        *,
+        project_id: str,
+        application_snapshot_object_key: str,
+        template_snapshot_object_key: str,
+        application: FlowApplication,
+        template: WorkflowGraphTemplate,
+    ) -> float:
+        """基于已反序列化的发布快照执行一次完整应用与契约校验，并写入进程内复用缓存。
+
+        绝不跳过 validate_application()；仅消除二次磁盘 JSON 读取与二次 Pydantic 反序列化。
+        """
+
+        started = perf_counter()
+        cache_key = (
+            project_id,
+            application_snapshot_object_key,
+            template_snapshot_object_key,
+        )
+        with self._validated_snapshots_lock:
+            cached = self._validated_snapshots.get(cache_key)
+            if cached is not None:
+                self._validated_snapshots.move_to_end(cache_key)
+                return round((perf_counter() - started) * 1000.0, 3)
+            workflow_service = LocalWorkflowJsonService(
+                dataset_storage=self.dataset_storage,
+                node_catalog_registry=self.node_catalog_registry,
+            )
+            workflow_service.validate_application(
+                project_id=project_id,
+                application=application,
+                template_override=template,
+            )
+            self._validated_snapshots[cache_key] = (application, template)
+            self._validated_snapshots.move_to_end(cache_key)
+            while len(self._validated_snapshots) > _MAX_VALIDATED_SNAPSHOT_PAIRS:
+                self._validated_snapshots.popitem(last=False)
+        return round((perf_counter() - started) * 1000.0, 3)
+
     def prepare_worker_resources(
         self, request: WorkflowSnapshotExecutionRequest
     ) -> tuple:
         """正式进程仅在启动时通知已注册的节点，预览和单次执行不走此入口。"""
         if self.runtime_context.worker_identity is None or request.target_node_id:
             raise ServiceConfigurationError("仅正式 Worker 可初始化完整工作流资源")
-        self.prepare_model_sessions(request)
-        _, template = self._load_validated_snapshots(request=request)
+        sub_timings: dict[str, float] = {}
+        t0 = perf_counter()
+        _application, full_template = self._load_validated_snapshots(request=request)
+        sub_timings["snapshot_validate_ms"] = round((perf_counter() - t0) * 1000.0, 3)
+
         from backend.contracts.workflows.entries import graph_entries, startup_scope
 
-        entries = tuple(entry for entry in graph_entries(template)
-                        if not request.execution_group_id or entry.group_id == request.execution_group_id)
-        if not entries and any(n.node_type_id.startswith("core.event.") for n in template.nodes):
+        template = startup_scope(full_template, request.execution_group_id)
+        t1 = perf_counter()
+        self._prepare_measurement_resources(template, request.project_id)
+        sub_timings["measurement_prepare_ms"] = round((perf_counter() - t1) * 1000.0, 3)
+
+        t2 = perf_counter()
+        self._prepare_model_sessions(
+            request=request,
+            full_template=full_template,
+            execution_template=template,
+        )
+        sub_timings["model_session_prepare_ms"] = round((perf_counter() - t2) * 1000.0, 3)
+
+        entries = tuple(
+            entry
+            for entry in graph_entries(full_template)
+            if not request.execution_group_id or entry.group_id == request.execution_group_id
+        )
+        if not entries and any(n.node_type_id.startswith("core.event.") for n in full_template.nodes):
             raise ServiceConfigurationError("所有工作流入口均已禁用，至少启用一个入口才能启动实例")
-        self.runtime_registry.prepare_worker_resources(startup_scope(template, request.execution_group_id), self.runtime_context)
+        t3 = perf_counter()
+        self.runtime_registry.prepare_worker_resources(template, self.runtime_context)
+        sub_timings["node_startup_hook_ms"] = round((perf_counter() - t3) * 1000.0, 3)
+        self.last_prepare_timings_ms = sub_timings
         return entries
 
     def prepare_model_sessions(

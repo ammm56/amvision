@@ -50,6 +50,11 @@ class RuntimeGroups:
     failures: dict[str, str] = field(default_factory=dict)
     recovery: dict[str, dict] = field(default_factory=dict)
     next_attempt: dict[str, float] = field(default_factory=dict)
+    group_exit_detected_perf: dict[str, float] = field(default_factory=dict)
+    group_cleanup_done_perf: dict[str, float] = field(default_factory=dict)
+    last_group_recovery_timings_ms: dict[str, dict[str, object]] = field(
+        default_factory=dict
+    )
     closing: bool = False
     started_at: str | None = None
     event_admission: Lock = field(default_factory=Lock, repr=False)

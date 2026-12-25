@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from threading import Thread
 from concurrent.futures import ThreadPoolExecutor
-from time import monotonic
+from time import monotonic, perf_counter
 
 from backend.service.application.errors import (
     OperationTimeoutError, ResourceConflictError, ServiceConfigurationError, WorkflowRuntimeBusyError,
@@ -244,9 +244,11 @@ class ExecutionGroups:
         """保持逻辑身份、组外状态和其他正在执行的任务，禁止自动重放启动分支。"""
         runtime_id, group = key
         handle = None
+        schedule_perf = perf_counter()
         try:
             handle, _ = self._spawn_group(runtime, groups.revision_id, groups.generation,
                                           groups.fingerprint, group, groups=groups, recovering=True)
+            spawn_done_perf = perf_counter()
             with self._lock:
                 if (self._stopping.is_set() or groups.closing or self._groups.get(runtime_id) is not groups
                         or group in groups.members):
@@ -255,6 +257,40 @@ class ExecutionGroups:
                 groups.failures.pop(group, None)
                 groups.recovery.pop(group, None)
                 groups.next_attempt.pop(group, None)
+                detect_perf = groups.group_exit_detected_perf.pop(group, None)
+                cleanup_perf = groups.group_cleanup_done_perf.pop(group, None)
+                worker_timings = dict(getattr(handle, "startup_timings_ms", None) or {})
+                breakdown: dict[str, object] = {
+                    "detect_perf": detect_perf,
+                    "cleanup_done_perf": cleanup_perf,
+                    "schedule_perf": schedule_perf,
+                    "spawn_done_perf": spawn_done_perf,
+                    "detect_to_cleanup_done_ms": (
+                        round((cleanup_perf - detect_perf) * 1000.0, 2)
+                        if detect_perf is not None and cleanup_perf is not None
+                        else None
+                    ),
+                    "cleanup_to_schedule_ms": (
+                        round((schedule_perf - cleanup_perf) * 1000.0, 2)
+                        if cleanup_perf is not None
+                        else None
+                    ),
+                    "schedule_to_spawn_done_ms": round(
+                        (spawn_done_perf - schedule_perf) * 1000.0, 2
+                    ),
+                }
+                for timing_key in (
+                    "spawn_and_import_ms",
+                    "catalog_load_ms",
+                    "handler_register_ms",
+                    "project_resource_ms",
+                    "model_prepare_ms",
+                    "child_total_ms",
+                    "parent_total_group_spawn_ms",
+                ):
+                    if timing_key in worker_timings:
+                        breakdown[timing_key] = worker_timings[timing_key]
+                groups.last_group_recovery_timings_ms[group] = breakdown
                 state = groups.state(self.project_runtime)
             self._start_dispatch(handle)
             handle = None

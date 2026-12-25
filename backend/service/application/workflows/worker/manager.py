@@ -322,6 +322,21 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
         # 同时仅有一次 Run 清理借用常驻通道，其他调用可立即取得独立直达路由。
         self._owner_cleanup_lock = Lock()
         self._cleanup_local_buffer_client: LocalBufferBrokerClient | None = None
+        # 运行实例后台恢复或状态事件落库后的局部状态刷新回调，由应用装配层注入。
+        self.on_runtime_status_changed: Callable[[str], None] | None = None
+
+    def _notify_runtime_status_changed(self, workflow_runtime_id: str) -> None:
+        """通知状态监控器局部刷新指定运行实例；异常不中断后台恢复线程。"""
+        callback = self.on_runtime_status_changed
+        if callback is None:
+            return
+        try:
+            callback(workflow_runtime_id)
+        except Exception:  # noqa: BLE001 - 状态刷新异常不得破坏后台恢复与监督主路径
+            LOGGER.exception(
+                "运行实例 %s 状态变更后触发局部刷新失败",
+                workflow_runtime_id,
+            )
 
     def get_preview_channel(
         self, workflow_runtime_id: str, *, revision_id: str, generation: int,
@@ -2847,12 +2862,22 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
                         source_handle=handle,
                     )
                 if remove_handle:
+                    detect_perf = perf_counter()
+                    with self._lock:
+                        groups_for_timing = self._groups.get(workflow_runtime_id)
+                        if groups_for_timing is not None:
+                            groups_for_timing.group_exit_detected_perf[handle.group_id] = detect_perf
                     try:
                         self._cleanup_handle(handle)
                     except Exception:
                         LOGGER.exception("Workflow 进程组未完成回收，保留归属并阻止自动恢复")
                         continue
                     if self._remove_handle_if_current(workflow_runtime_id, handle):
+                        cleanup_done_perf = perf_counter()
+                        with self._lock:
+                            groups_for_timing = self._groups.get(workflow_runtime_id)
+                            if groups_for_timing is not None:
+                                groups_for_timing.group_cleanup_done_perf[handle.group_id] = cleanup_done_perf
                         self._recovery_scan_requested.set()
             scan_now = monotonic()
             if scan_now >= next_recovery_scan_at or self._recovery_scan_requested.is_set():
@@ -3324,6 +3349,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             event_type=event_type,
             message=message,
         )
+        self._notify_runtime_status_changed(workflow_runtime_id)
         return True
 
     def _resolve_runtime_start_timeout_seconds(

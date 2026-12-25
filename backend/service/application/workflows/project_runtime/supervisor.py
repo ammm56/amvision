@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from contextlib import suppress
 from threading import Event, RLock, Thread
-from time import monotonic
+from time import monotonic, perf_counter
 
 from amvar_node_sdk.devices import DeviceConflict, DeviceError, DeviceFault, DeviceOutcomeUnknown
 
@@ -30,11 +30,13 @@ class DriverHost:
         self._retry = {}
         self._snapshot = {}
         self._updated = 0.0
+        self.startup_timings_ms = {}
         # 独立于生命周期锁，状态查询不等待驱动 I/O。按连接代次隔离迟到的回执。
         self._activity_lock = RLock()
         self._active = {}
         self._faults = {}
         self._pid = None
+        self.startup_timings_ms: dict[str, object] = {}
 
     @property
     def unused(self):
@@ -47,19 +49,31 @@ class DriverHost:
         parent, child = context.Pipe()
         try:
             self.broker = self.manager._resolve_local_buffer_broker_event_channel()
+            spawn_started = perf_counter()
             self.process = context.Process(
                 target=run_device_owner,
                 kwargs=dict(
-                    pipe=child, spec=self.spec, broker=self.broker,
+                    pipe=child,
+                    spec=self.spec,
+                    broker=self.broker,
                     settings_payload=self.manager.settings.model_dump(mode="python"),
+                    spawn_started_perf=spawn_started,
                 ),
-                name=f"workflow-device-{self.spec['driver']}", daemon=False,
+                name=f"workflow-device-{self.spec['driver']}",
+                daemon=False,
             )
             self.process.start()
             child.close()
             self.client = Client(parent)
             self._pid = self.process.pid
+            status_started = perf_counter()
             self._refresh(deadline)
+            self.startup_timings_ms["first_status_ipc_ms"] = round(
+                (perf_counter() - status_started) * 1000.0, 3
+            )
+            self.startup_timings_ms["parent_total_owner_start_ms"] = round(
+                (perf_counter() - spawn_started) * 1000.0, 3
+            )
         except BaseException:
             parent.close()
             self._halt()
@@ -73,6 +87,7 @@ class DriverHost:
 
         self._snapshot = {}
         self._updated = 0.0
+        self.startup_timings_ms = {}
         if self.client is not None:
             if not self.client.closed.is_set():
                 with suppress(DeviceError, OSError):
@@ -86,6 +101,27 @@ class DriverHost:
         if self.broker:
             close_local_buffer_broker_channel(self.broker)
         self.process = self.client = self.broker = self._pid = None
+        self._release_device_buffers(tuple(self._leases.keys()))
+
+    def _release_device_buffers(self, worker_ids: tuple[str, ...]) -> None:
+        """回收已失效 Worker 或崩溃设备宿主名下的 LocalBufferBroker 临时帧租约。"""
+        owner_cleanup = getattr(self.manager, "_owner_cleanup_client", None)
+        if not callable(owner_cleanup) or not worker_ids:
+            return
+        try:
+            with owner_cleanup() as client:
+                if client is None:
+                    return
+                for worker_id in worker_ids:
+                    client.release_owner(
+                        owner_kind="workflow-device", owner_id=worker_id
+                    )
+        except Exception:  # noqa: BLE001 - 清理路径不可阻塞主回收
+            LOG.debug(
+                "回收 workflow-device 缓冲租约失败: workers=%s",
+                worker_ids,
+                exc_info=True,
+            )
 
     def _refresh(self, deadline, reconnect=()):
         """记录带代次的完整快照，不合并过期设备。"""
@@ -93,6 +129,8 @@ class DriverHost:
         response = self.client.call({"kind": "status", "reconnect": list(reconnect)}, deadline)
         if response["pid"] != self._pid:
             raise DeviceConflict("持有进程身份不匹配")
+        if isinstance(response.get("startup_timings_ms"), dict) and not self.startup_timings_ms:
+            self.startup_timings_ms = dict(response["startup_timings_ms"])
         self._snapshot = {tuple(row["slot"]): row for row in response["connections"]}
         with self._activity_lock:
             self._faults = {key: stamp for key, stamp in self._faults.items() if stamp >= started}
@@ -107,9 +145,14 @@ class DriverHost:
             if self.process is None:
                 self._start(deadline)
             try:
+                attach_started = perf_counter()
                 for lease in leases:
                     self.client.call({"kind": "attach", "lease": lease.model_dump()}, deadline, cancelled)
                 self._refresh(deadline)
+                if "first_attach_connect_ms" not in self.startup_timings_ms:
+                    self.startup_timings_ms["first_attach_connect_ms"] = round(
+                        (perf_counter() - attach_started) * 1000.0, 3
+                    )
                 self._leases[worker] = leases
                 if self._monitor is None:
                     self._monitor = Thread(target=self._monitor_loop, name="workflow-device-watch", daemon=True)
@@ -134,6 +177,7 @@ class DriverHost:
         with self._lock:
             if self._leases.pop(worker, None) is not None:
                 self._release(worker)
+                self._release_device_buffers((worker,))
 
     def close(self):
         """停止恢复后退出，停机时不能再启动任何重连。"""

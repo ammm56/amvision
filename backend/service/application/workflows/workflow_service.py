@@ -68,10 +68,29 @@ class LocalWorkflowJsonService:
         catalog, _ = self.execution_snapshot
         self.payload_contracts = payload_contracts or catalog.payload_contracts
         self.node_definitions = node_definitions or catalog.node_definitions
-        validate_node_definition_catalog(
-            node_definitions=self.node_definitions,
-            payload_contracts=self.payload_contracts,
-        )
+        catalog_rev: str | None = None
+        use_cached_catalog_check = False
+        if (
+            payload_contracts is None
+            and node_definitions is None
+            and hasattr(registry, "get_versioned_catalog_snapshot")
+            and hasattr(registry, "is_catalog_revision_validated")
+            and hasattr(registry, "mark_catalog_revision_validated")
+        ):
+            catalog_rev, versioned_snapshot = registry.get_versioned_catalog_snapshot()
+            use_cached_catalog_check = (
+                versioned_snapshot.node_definitions is self.node_definitions
+                and versioned_snapshot.payload_contracts is self.payload_contracts
+            )
+        if not use_cached_catalog_check or not registry.is_catalog_revision_validated(
+            catalog_rev
+        ):
+            validate_node_definition_catalog(
+                node_definitions=self.node_definitions,
+                payload_contracts=self.payload_contracts,
+            )
+            if use_cached_catalog_check and catalog_rev is not None:
+                registry.mark_catalog_revision_validated(catalog_rev)
         self.template_documents = WorkflowTemplateDocumentStore(
             dataset_storage=self.dataset_storage,
             node_definitions=self.node_definitions,

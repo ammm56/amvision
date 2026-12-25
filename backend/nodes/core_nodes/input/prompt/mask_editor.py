@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import cv2
 import numpy as np
 
 from backend.contracts.workflows.workflow_graph import (
@@ -133,6 +132,8 @@ def _load_applied_mask(
     object_key: str,
 ) -> dict[str, object]:
     """加载并验证已经绑定到当前源图的二值 Mask。"""
+
+    import cv2
 
     mask_payload = {
         "transport_kind": "storage",

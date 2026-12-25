@@ -12,7 +12,6 @@ import sys
 import tempfile
 from typing import Any
 
-import cv2
 import numpy as np
 
 from backend.service.application.errors import InvalidRequestError
@@ -286,6 +285,8 @@ def _probe_video_metadata_with_ffprobe(video_path: Path, *, ffprobe_path: Path) 
 def _probe_video_metadata_with_opencv(video_path: Path) -> dict[str, object]:
     """通过 OpenCV 读取视频元数据。"""
 
+    import cv2
+
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
         raise InvalidRequestError(
@@ -364,6 +365,8 @@ def _decode_video_frames_with_ffmpeg(
                 },
             )
 
+        import cv2
+
         frame_items: list[dict[str, Any]] = []
         for frame_index, output_file in zip(frame_indices, output_files, strict=False):
             content = output_file.read_bytes()
@@ -395,6 +398,8 @@ def _decode_video_frames_with_opencv(
     fps_hint: float,
 ) -> list[dict[str, Any]]:
     """通过 OpenCV 解码指定帧。"""
+
+    import cv2
 
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
@@ -446,6 +451,8 @@ def _encode_video_frames_with_ffmpeg(
 ) -> None:
     """通过 ffmpeg 把帧序列编码为视频。"""
 
+    import cv2
+
     with tempfile.TemporaryDirectory(prefix="amvision-video-encode-") as temp_dir:
         temp_dir_path = Path(temp_dir)
         for frame_offset, frame_item in enumerate(frame_items, start=1):
@@ -492,6 +499,8 @@ def _encode_video_frames_with_opencv(
 ) -> None:
     """通过 OpenCV 把帧序列编码为视频。"""
 
+    import cv2
+
     first_frame = _decode_video_frame_content(content=bytes(frame_items[0]["content"]))
     frame_width = int(first_frame.shape[1])
     frame_height = int(first_frame.shape[0])
@@ -517,6 +526,8 @@ def _decode_video_frame_content(*, content: bytes) -> Any:
 
     if not content:
         raise InvalidRequestError("视频帧图片字节不能为空")
+    import cv2
+
     decoded_frame = cv2.imdecode(np.frombuffer(content, dtype=np.uint8), cv2.IMREAD_COLOR)
     if decoded_frame is None:
         raise InvalidRequestError("无法解码视频帧图片字节")

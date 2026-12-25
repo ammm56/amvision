@@ -6,7 +6,7 @@ import os
 from contextlib import ExitStack
 from pathlib import Path
 from threading import Event
-from time import monotonic
+from time import monotonic, perf_counter
 
 from amvar_node_sdk.devices import DeviceConflict, DeviceFault
 from backend.contracts.workflows.devices import DeviceLease
@@ -39,8 +39,8 @@ def _publish(reading, buffers, worker_id):
     return result.buffer_ref.model_dump(mode="json")
 
 
-def _load_provider(settings, stack, spec):
-    """按包和版本复核登记的节点，不允许操作层传模块名、类名或方法名。"""
+def _load_provider(settings, stack, spec, timings: dict[str, object]):
+    """按包和版本复核登记的节点，仅加载目标设备包及传递依赖闭包，不加载无关包和核心节点。"""
     import sys
 
     from backend.nodes.local_node_pack_loader import LocalNodePackLoader
@@ -49,6 +49,7 @@ def _load_provider(settings, stack, spec):
     from backend.service.application.workflows.node_pack_execution import require_selected
     from backend.service.application.workflows.runtime_registry_loader import WorkflowNodeRuntimeRegistryLoader
 
+    stage_started = perf_counter()
     root = settings.custom_nodes.installation_root
     if root:
         sys.dont_write_bytecode = True
@@ -57,11 +58,22 @@ def _load_provider(settings, stack, spec):
             raise DeviceConflict("设备节点缺少发布凭据")
         stack.enter_context(pack_usage(Path(root), locked))
         require_selected(Path(root), locked)
-    loader = LocalNodePackLoader(settings.custom_nodes.root_dir)
+    required_packs = set(spec["digests"]) if spec.get("digests") else {spec["pack_id"]}
+    loader = LocalNodePackLoader(
+        settings.custom_nodes.root_dir,
+        required_node_pack_ids=required_packs,
+        dependency_scan={},
+    )
     loader.refresh()
-    catalog = NodeCatalogRegistry(node_pack_loader=loader)
+    catalog = NodeCatalogRegistry(node_pack_loader=loader, include_core_nodes=False)
+    timings["pack_catalog_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+
+    stage_started = perf_counter()
     runtime = WorkflowNodeRuntimeRegistryLoader(
-        node_catalog_registry=catalog, node_pack_loader=loader, required_node_type_ids={spec["type_id"]},
+        node_catalog_registry=catalog,
+        node_pack_loader=loader,
+        required_node_type_ids={spec["type_id"]},
+        register_core_handlers=False,
     )
     runtime.refresh()
     registry = runtime.get_runtime_registry()
@@ -73,11 +85,24 @@ def _load_provider(settings, stack, spec):
         for node in registry.list_node_definitions()
         if node.node_pack_id == pack and node.metadata.get("device_operation_v1", {}).get("driver") == spec["driver"]
     }
+    timings["driver_register_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+    timings["loaded_node_packs"] = list(runtime.loaded_node_pack_ids)
     return provider, approved
 
 
-def run_device_owner(*, pipe, spec, settings_payload, broker):
+def run_device_owner(*, pipe, spec, settings_payload, broker, spawn_started_perf: float | None = None):
     """由 Workflow 监督器建立的有界驱动进程，不监听外部端口。"""
+    import sys
+
+    child_entered = perf_counter()
+    timings: dict[str, object] = {
+        "spawn_and_import_ms": (
+            round(max(0.0, (child_entered - float(spawn_started_perf)) * 1000.0), 3)
+            if isinstance(spawn_started_perf, (int, float))
+            else 0.0
+        ),
+    }
+
     from backend.service.application.local_buffers import LocalBufferBrokerClient
     from backend.service.application.workflows.process_threads import configure_workflow_process_threads
     from backend.service.settings import BackendServiceSettings
@@ -87,12 +112,20 @@ def run_device_owner(*, pipe, spec, settings_payload, broker):
     configure_workflow_process_threads(1)
     with ExitStack() as stack:
         stack.callback(pipe.close)
-        provider, approved = _load_provider(settings, stack, spec)
+        provider, approved = _load_provider(settings, stack, spec, timings)
+        broker_started = perf_counter()
         buffers = LocalBufferBrokerClient(broker) if broker else None
         if buffers is not None:
             stack.callback(buffers.close)
         connections = ProjectConnections(spec["project_id"], Path(spec["root"]), provider)
         stack.callback(connections.close)
+        timings["broker_pipe_ms"] = round((perf_counter() - broker_started) * 1000.0, 3)
+        timings["child_total_ms"] = round((perf_counter() - child_entered) * 1000.0, 3)
+        timings["loaded_heavy_modules"] = sorted(
+            mod
+            for mod in ("torch", "cv2", "onnxruntime", "openvino", "scipy", "trimesh", "PIL")
+            if mod in sys.modules
+        )
         stop = Event()
 
         def handle(message, deadline, cancelled):
@@ -112,7 +145,11 @@ def run_device_owner(*, pipe, spec, settings_payload, broker):
                 connections.detach(message["worker_id"])
                 return True
             if kind == "status":
-                return {"pid": os.getpid(), "connections": connections.maintain(message.get("reconnect", ()))}
+                return {
+                    "pid": os.getpid(),
+                    "connections": connections.maintain(message.get("reconnect", ())),
+                    "startup_timings_ms": dict(timings),
+                }
             if kind == "stop":
                 stop.set()
                 return True

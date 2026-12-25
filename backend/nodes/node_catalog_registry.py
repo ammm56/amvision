@@ -22,17 +22,25 @@ from backend.nodes.node_pack_loader import NodeCatalogSnapshot, NodePackLoader
 class NodeCatalogRegistry:
     """把内建 core nodes 与自定义节点包合并为统一目录。"""
 
-    def __init__(self, *, node_pack_loader: NodePackLoader | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        node_pack_loader: NodePackLoader | None = None,
+        include_core_nodes: bool = True,
+    ) -> None:
         """初始化统一节点目录注册表。
 
         参数：
         - node_pack_loader：可选的节点包加载器；提供时合并自定义节点目录。
+        - include_core_nodes：是否合并内建核心流程节点定义；设备宿主进程设为 False 可避免导入全部核心视觉节点，同时保留核心 payload 契约。
         """
 
         self.node_pack_loader = node_pack_loader
+        self.include_core_nodes = bool(include_core_nodes)
         self._catalog_snapshot: NodeCatalogSnapshot | None = None
         self._source_snapshot: NodeCatalogSnapshot | None = None
         self._catalog_revision = uuid4().hex
+        self._validated_catalog_revisions: set[str] = set()
         self._catalog_snapshot_lock = RLock()
         # 仅服务进程在取目录时核对跨进程指针。Worker 在安全任务边界自行刷新。
         self.sync_on_read = False
@@ -75,6 +83,19 @@ class NodeCatalogRegistry:
             snapshot = self.get_catalog_snapshot()
             return self._catalog_revision, snapshot
 
+    def is_catalog_revision_validated(self, revision: str) -> bool:
+        """检查指定目录版本是否已完成节点定义契约校验。"""
+
+        with self._catalog_snapshot_lock:
+            return revision in self._validated_catalog_revisions
+
+    def mark_catalog_revision_validated(self, revision: str) -> None:
+        """登记已完成节点定义契约校验的当前目录版本。"""
+
+        with self._catalog_snapshot_lock:
+            if revision == self._catalog_revision:
+                self._validated_catalog_revisions.add(revision)
+
     def invalidate_cache(self) -> None:
         """清空已合并的节点目录快照缓存。
 
@@ -86,6 +107,7 @@ class NodeCatalogRegistry:
         with self._catalog_snapshot_lock:
             self._catalog_snapshot = None
             self._source_snapshot = None
+            self._validated_catalog_revisions.clear()
 
     def refresh(self) -> None:
         """刷新下层 node pack loader 并清空合并目录快照。"""
@@ -97,6 +119,9 @@ class NodeCatalogRegistry:
     def _build_catalog_snapshot(self, custom_node_catalog: NodeCatalogSnapshot) -> NodeCatalogSnapshot:
         """构建一次合并后的节点目录快照。"""
 
+        core_node_definitions = (
+            get_core_workflow_node_definitions() if self.include_core_nodes else ()
+        )
         return NodeCatalogSnapshot(
             node_pack_manifests=custom_node_catalog.node_pack_manifests,
             payload_contracts=_merge_payload_contracts(
@@ -104,7 +129,7 @@ class NodeCatalogRegistry:
                 custom_node_catalog.payload_contracts,
             ),
             node_definitions=_merge_node_definitions(
-                get_core_workflow_node_definitions(),
+                core_node_definitions,
                 custom_node_catalog.node_definitions,
             ),
         )

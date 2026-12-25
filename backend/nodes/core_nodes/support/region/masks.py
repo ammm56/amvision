@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 
-import cv2
 import numpy as np
 
 from backend.nodes.core_nodes.support.region.images import resolve_region_source_image_size
@@ -86,6 +85,8 @@ def build_polygon_mask(
 ) -> np.ndarray:
     """把 polygon_xy 栅格化为二值 mask。"""
 
+    import cv2
+
     polygon_array = np.array(
         [[[int(round(point[0])), int(round(point[1]))] for point in polygon_xy]],
         dtype=np.int32,
@@ -106,6 +107,8 @@ def build_region_binary_mask(
 
     mask_payload = region_item.get("mask_image")
     if isinstance(mask_payload, dict):
+        import cv2
+
         normalized_payload, image_bytes = load_image_bytes_from_payload(
             request,
             image_payload=mask_payload,

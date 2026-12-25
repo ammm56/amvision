@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 
 
@@ -12,6 +11,8 @@ def compute_component_areas(mask_matrix: np.ndarray) -> list[int]:
     binary_mask = (mask_matrix > 0).astype(np.uint8)
     if int(np.count_nonzero(binary_mask)) <= 0:
         return []
+    import cv2
+
     label_count, _labels, stats, _centroids = cv2.connectedComponentsWithStats(
         binary_mask,
         connectivity=8,
@@ -31,6 +32,8 @@ def compute_hole_areas(mask_matrix: np.ndarray) -> list[int]:
     binary_mask = (mask_matrix > 0).astype(np.uint8)
     padded_mask = np.pad(binary_mask, pad_width=1, mode="constant", constant_values=0)
     background_mask = (padded_mask == 0).astype(np.uint8)
+    import cv2
+
     label_count, labels, stats, _centroids = cv2.connectedComponentsWithStats(
         background_mask,
         connectivity=8,
@@ -68,6 +71,8 @@ def compute_span_metrics(mask_matrix: np.ndarray) -> dict[str, object]:
         short_span_pixels = 1.0
         orientation_deg = 0.0
     else:
+        import cv2
+
         point_cloud = np.column_stack((x_values.astype(np.float32), y_values.astype(np.float32)))
         _center, size, angle = cv2.minAreaRect(point_cloud)
         width_value = max(1.0, float(size[0]))

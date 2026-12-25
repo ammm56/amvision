@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 
 from backend.nodes.runtime_support import load_image_bytes_from_payload, require_image_payload
@@ -52,6 +51,8 @@ def resolve_region_source_image_size(
         and height_value > 0
     ):
         return resolved_payload, width_value, height_value
+    import cv2
+
     normalized_payload, image_bytes = load_image_bytes_from_payload(
         request,
         image_payload=resolved_payload,

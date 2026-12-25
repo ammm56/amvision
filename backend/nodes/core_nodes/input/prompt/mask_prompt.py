@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 
 from backend.contracts.workflows.workflow_graph import (
@@ -25,6 +24,8 @@ from backend.service.application.workflows.graph_executor import (
 
 def _handle_mask_prompt(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     """用 image-ref.v1 构造 Mask Prompt。"""
+
+    import cv2
 
     mask_image = request.input_values.get("mask_image")
     if not isinstance(mask_image, dict):

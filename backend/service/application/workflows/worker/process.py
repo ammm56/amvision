@@ -576,8 +576,20 @@ def run_workflow_runtime_worker_process(
                                    snapshot_project_id, worker_identity)
         startup_timings_ms["project_resource_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
         stage_started = perf_counter()
+        prime_validate_ms = snapshot_execution_service.prime_validated_snapshots(
+            project_id=snapshot_project_id,
+            application_snapshot_object_key=application_snapshot_object_key,
+            template_snapshot_object_key=template_snapshot_object_key,
+            application=snapshot_application,
+            template=snapshot_template,
+        )
         entries = snapshot_execution_service.prepare_worker_resources(startup_request)
         startup_timings_ms["model_prepare_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+        prepare_sub = dict(getattr(snapshot_execution_service, "last_prepare_timings_ms", {}) or {})
+        prepare_sub["snapshot_validate_ms"] = round(
+            prime_validate_ms + float(prepare_sub.get("snapshot_validate_ms", 0.0)), 3
+        )
+        startup_timings_ms["model_prepare_breakdown_ms"] = prepare_sub
         stage_started = perf_counter()
         timers = [
             {"key": entry.key, "interval_ms": entry.interval_ms, "mode": entry.mode}
@@ -601,7 +613,7 @@ def run_workflow_runtime_worker_process(
         startup_timings_ms["child_total_ms"] = round((perf_counter() - child_entry_perf) * 1000.0, 3)
         startup_timings_ms["loaded_heavy_modules"] = sorted(
             mod
-            for mod in ("torch", "cv2", "onnxruntime", "openvino", "scipy", "trimesh")
+            for mod in ("torch", "cv2", "onnxruntime", "openvino", "scipy", "trimesh", "PIL")
             if mod in sys.modules
         )
         startup_timings_ms["loaded_custom_node_packs"] = list(

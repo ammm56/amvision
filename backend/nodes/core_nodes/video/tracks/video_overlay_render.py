@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 
-import cv2
 import numpy as np
 
 from backend.contracts.workflows.workflow_graph import (
@@ -167,6 +166,8 @@ def _draw_overlay_items(
 ) -> None:
     """把一帧内的结果叠加到图像矩阵上。"""
 
+    import cv2
+
     mask_cache: dict[str, np.ndarray] = {}
     for overlay_item in overlay_items:
         color = _pick_overlay_color(overlay_item)
@@ -223,6 +224,8 @@ def _load_mask_binary(
 ) -> np.ndarray:
     """读取并规范化 mask image。"""
 
+    import cv2
+
     cache_key = str(mask_payload)
     cached_mask = cache.get(cache_key)
     if cached_mask is not None:
@@ -255,6 +258,8 @@ def _blend_mask(
 
     if binary_mask.size == 0 or not np.any(binary_mask):
         return
+    import cv2
+
     overlay_matrix = np.zeros_like(frame_matrix)
     overlay_matrix[:, :] = color
     mask_selector = binary_mask.astype(bool)
@@ -289,6 +294,8 @@ def _pick_overlay_color(item: dict[str, object]) -> tuple[int, int, int]:
     )
     identity_hash = sum((index + 1) * ord(character) for index, character in enumerate(identity_text))
     hue = identity_hash % 180
+    import cv2
+
     hsv_pixel = np.uint8([[[hue, 220, 255]]])
     bgr_pixel = cv2.cvtColor(hsv_pixel, cv2.COLOR_HSV2BGR)[0, 0]
     return int(bgr_pixel[0]), int(bgr_pixel[1]), int(bgr_pixel[2])
@@ -299,6 +306,8 @@ def _decode_image_matrix(image_bytes: bytes, *, image_payload: object) -> np.nda
 
     if not image_bytes:
         raise InvalidRequestError("video-overlay-render 输入帧图片字节不能为空")
+    import cv2
+
     return decode_image_bytes_to_matrix(
         cv2_module=cv2,
         np_module=np,
@@ -312,6 +321,8 @@ def _decode_image_matrix(image_bytes: bytes, *, image_payload: object) -> np.nda
 
 def _encode_frame_matrix(frame_matrix: np.ndarray, *, output_format: str) -> tuple[bytes, str]:
     """把帧矩阵编码成目标图片格式。"""
+
+    import cv2
 
     file_suffix = ".png" if output_format == "png" else ".jpg"
     media_type = "image/png" if output_format == "png" else "image/jpeg"

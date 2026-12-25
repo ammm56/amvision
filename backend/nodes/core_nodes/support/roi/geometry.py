@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 
 from backend.service.application.errors import InvalidRequestError
@@ -65,6 +64,8 @@ def polygon_bbox_xyxy(polygon_xy: list[list[float]]) -> list[float]:
 
 def polygon_area(polygon_xy: list[list[float]]) -> int:
     """计算 polygon 面积。"""
+
+    import cv2
 
     polygon_array = np.array(polygon_xy, dtype=np.float32)
     return max(0, int(round(abs(float(cv2.contourArea(polygon_array))))))

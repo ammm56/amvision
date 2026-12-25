@@ -277,7 +277,7 @@ class _Session:
 
     def _attach(self, message, deadline, cancelled):
         """从只读发布图还原资源参数，不接受调用者控制的路径、连接配置或使用者 ID。"""
-        from ..node_pack_execution import locked_digests
+        from ..node_pack_execution import locked_package_closure
 
         if self._prepared or cancelled():
             raise DeviceConflict("重复或过期的实例登记")
@@ -302,10 +302,9 @@ class _Session:
         references, operations = device_operations(self.template, definitions)
         settings = self.parent.manager.settings.custom_nodes
         managed = settings.installation_root
-        digests = {}
+        dependencies = None
         if managed and operations:
             dependencies = self.parent.storage.read_json(self.runtime.metadata["dependency_manifest_object_key"])
-            digests = locked_digests(dependencies)
         routes = {}
         with ExitStack() as stack:
             leases = stack.enter_context(self.parent.catalog.bind(caller, references, operations))
@@ -325,7 +324,7 @@ class _Session:
                 spec = {
                     "project_id": self.runtime.project_id, "driver": driver,
                     "type_id": op.node_type_id, "pack_id": pack, "version": info["version"],
-                    "digests": {pack: digests[pack]} if managed else {},
+                    "digests": locked_package_closure(dependencies, pack) if managed else {},
                     "root": str(managed or self.parent.storage.root_dir),
                 }
                 host = stack.enter_context(self.parent.acquire(spec, group, deadline, cancelled))

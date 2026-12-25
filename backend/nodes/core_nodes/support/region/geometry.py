@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 
-import cv2
 import numpy as np
 
 from backend.nodes.core_nodes.support.region.components import compute_component_areas
@@ -163,6 +162,8 @@ def _compute_region_linearity_item(
             "rms_distance_ratio": None,
             "max_distance_ratio": None,
         }
+    import cv2
+
     fit_result = cv2.fitLine(point_cloud, distType=cv2.DIST_L2, param=0, reps=0.01, aeps=0.01)
     direction_x = float(fit_result[0][0])
     direction_y = float(fit_result[1][0])
@@ -226,6 +227,8 @@ def _compute_region_circularity_item(
             "min_enclosing_circle_radius": None,
             "min_enclosing_circle_fill_ratio": None,
         }
+
+    import cv2
 
     contours, _hierarchy = cv2.findContours(binary_mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     perimeter_pixels = float(

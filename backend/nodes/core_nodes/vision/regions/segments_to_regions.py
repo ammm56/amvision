@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import Counter
 
-import cv2
 import numpy as np
 
 from backend.contracts.workflows.workflow_graph import (
@@ -362,6 +361,8 @@ def _extract_mask_geometry(
     source_image: dict[str, object] | None,
 ) -> tuple[list[float], list[list[float]], int, int]:
     """从 mask_image 提取 bbox、polygon 和 area。"""
+
+    import cv2
 
     normalized_payload, image_bytes = load_image_bytes_from_payload(
         request,

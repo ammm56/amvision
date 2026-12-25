@@ -7,8 +7,6 @@ import io
 import os
 from pathlib import Path
 
-from PIL import Image
-
 from backend.nodes.core_nodes.support.logic import (
     build_value_payload,
     require_value_payload,
@@ -115,6 +113,8 @@ def decode_local_image_header(
             "本地图像文件不能为空",
             details={"local_path": str(file_path)},
         )
+    from PIL import Image
+
     try:
         with Image.open(io.BytesIO(image_bytes)) as image:
             width, height = image.size

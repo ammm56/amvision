@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from backend.nodes.parameter_utils import is_empty_parameter
 
-import cv2
 import numpy as np
 
 from backend.contracts.workflows.workflow_graph import (
@@ -267,6 +266,8 @@ def _build_polygon_points(
     if polygon_mode == "bbox":
         normalized_bbox = normalize_bbox_xyxy(bbox_xyxy, field_name="bbox_xyxy")
         return _build_bbox_polygon(normalized_bbox)
+
+    import cv2
 
     contour_matrix = contour_points_to_matrix(
         points=[[int(round(point[0])), int(round(point[1]))] for point in source_points],

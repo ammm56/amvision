@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import io
 
-from PIL import Image, ImageDraw, ImageFont
-
 from backend.contracts.workflows.workflow_graph import (
     NODE_IMPLEMENTATION_CORE,
     NODE_RUNTIME_PYTHON_CALLABLE,
@@ -160,6 +158,8 @@ def _build_blank_image_response(
                 "max_pixels": max_pixels,
             },
         )
+    from PIL import Image, ImageDraw, ImageFont
+
     with Image.new("RGB", (width, height), color=(0, 0, 0)) as blank_image:
         if blank_reason == "missing-file":
             draw = ImageDraw.Draw(blank_image)

@@ -170,6 +170,32 @@ def locked_digests(dependencies: dict) -> dict[str, str]:
     return result
 
 
+def locked_package_closure(dependencies: dict, root_pack_id: str) -> dict[str, str]:
+    """从发布执行锁提取指定节点包及其全部传递依赖的摘要闭包，复用唯一依赖真源。"""
+    all_digests = locked_digests(dependencies)
+    locked = dependencies.get("execution_lock") if isinstance(dependencies, dict) else None
+    packages = locked.get("packages") if isinstance(locked, dict) else None
+    if not isinstance(packages, dict) or root_pack_id not in packages or root_pack_id not in all_digests:
+        raise _mismatch({root_pack_id})
+    closure: dict[str, str] = {}
+    pending = [root_pack_id]
+    while pending:
+        current = pending.pop()
+        if current in closure:
+            continue
+        entry = packages.get(current)
+        digest = all_digests.get(current)
+        if not isinstance(entry, dict) or digest is None:
+            raise _mismatch({root_pack_id, current})
+        closure[current] = digest
+        raw_deps = entry.get("dependencies")
+        if isinstance(raw_deps, dict):
+            for dep_id in raw_deps:
+                if dep_id not in closure:
+                    pending.append(dep_id)
+    return {key: closure[key] for key in sorted(closure)}
+
+
 def require_selected(root: Path, expected: dict[str, str]) -> None:
     """锁定后检查是否在等待期间切版。无关包和整机代次变化不影响执行。"""
     if not expected:
