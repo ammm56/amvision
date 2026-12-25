@@ -15,7 +15,11 @@ from backend.contracts.workflows.devices import DEVICE_MARKER, DEVICE_PREFIX, de
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.service.application.errors import InvalidRequestError, ResourceConflictError, WorkflowRuntimeBusyError
 
-from .catalog import ProjectDeviceCatalog
+from .catalog import (
+    ProjectDeviceCatalog,
+    find_incompatible_device_references,
+    inspect_project_device_references,
+)
 from .channel import serve
 from .supervisor import DriverHost
 from .variables import ProjectVariables
@@ -131,16 +135,60 @@ class ProjectRuntime:
                     if node is None or not pending:
                         del self._claims[connection]
 
-    def list_devices(self, project_id):
-        """工作台仅显示当前项目的设备与实际使用关系。"""
+    def list_devices(self, project_id, *, node_definitions=()):
+        """工作台仅显示当前项目的设备、实际使用关系及静态引用。"""
         with self._lock:
             hosts = dict(self._hosts)
+        rows = self.catalog.list_devices(project_id)
+        active_map = {row["device_id"]: set(row["runtime_ids"]) for row in rows}
+        references_by_device, _ = inspect_project_device_references(
+            self.storage,
+            getattr(self.manager, "session_factory", None),
+            project_id,
+            active_runtime_ids_by_device=active_map,
+        )
         result = []
-        for row in self.catalog.list_devices(project_id):
+        for row in rows:
             host = hosts.get((project_id, row["driver"]))
             status = host.status((project_id, "shared", row["device_id"])) if host else {}
-            result.append({**row, "status": status})
+            references = references_by_device.get(
+                row["device_id"],
+                {
+                    "stopped_runtime_ids": [],
+                    "draft_application_ids": [],
+                    "version_ids": [],
+                },
+            )
+            result.append({**row, "status": status, "references": references})
         return result
+
+    def inspect_device_references(self, project_id):
+        """盘点项目内各共享设备的静态引用与对应模板集合。"""
+        rows = self.catalog.list_devices(project_id)
+        active_map = {row["device_id"]: set(row["runtime_ids"]) for row in rows}
+        return inspect_project_device_references(
+            self.storage,
+            getattr(self.manager, "session_factory", None),
+            project_id,
+            active_runtime_ids_by_device=active_map,
+        )
+
+    def find_incompatible_references(
+        self,
+        project_id,
+        *,
+        device_id: str,
+        candidate,
+        node_definitions,
+    ):
+        """检查共享设备候选配置是否会破坏已引用它的草稿、停止实例或发布版本。"""
+        _, entries_by_device = self.inspect_device_references(project_id)
+        return find_incompatible_device_references(
+            entries_by_device.get(device_id, []),
+            device_id=device_id,
+            candidate=candidate,
+            node_definitions=node_definitions,
+        )
 
     def bind_reader(self, trigger_source, node_id, driver):
         """为触发器借用正式运行版本已有的读取节点，不接受任意地址、写入或新连接。"""

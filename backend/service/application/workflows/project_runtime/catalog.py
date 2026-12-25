@@ -5,11 +5,257 @@ from __future__ import annotations
 from contextlib import contextmanager
 from threading import RLock
 
-from backend.contracts.workflows.devices import DEVICE_PREFIX, DeviceLease, DeviceSettings, ProjectDevice
+from backend.contracts.workflows.devices import (
+    DEVICE_PREFIX,
+    DeviceLease,
+    DeviceSettings,
+    ProjectDevice,
+    device_operations,
+)
+from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
 from backend.service.application.errors import InvalidRequestError, ResourceConflictError
 from backend.service.application.project_bootstrap import build_project_root_object_key
+from backend.service.application.workflows.documents.storage import (
+    build_applications_dir_key,
+    build_template_version_directory_key,
+)
+from backend.service.application.workflows.lifecycle_resource_keys import (
+    is_workflow_lifecycle_resource_key,
+)
+from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
 _FORMAT = "amvar.workflow-project-devices.v1"
+
+
+def _extract_shared_device_ids(template: WorkflowGraphTemplate) -> set[str]:
+    """提取模板中所有启用设备连接节点引用的项目共享设备标识。"""
+
+    found: set[str] = set()
+    for node in template.nodes:
+        if not node.enabled or not node.node_type_id.startswith(DEVICE_PREFIX):
+            continue
+        device_id = node.parameters.get("device_id")
+        if isinstance(device_id, str) and device_id.strip():
+            found.add(device_id.strip())
+    return found
+
+
+def _read_template_safely(storage, object_key: str) -> WorkflowGraphTemplate | None:
+    """安全读取并解析模板快照，缺失或损坏时跳过，不中断其他资源盘点。"""
+
+    try:
+        if not object_key or not storage.resolve(object_key).is_file():
+            return None
+        return WorkflowGraphTemplate.model_validate(storage.read_json(object_key))
+    except Exception:  # noqa: BLE001 - 静态盘点容忍单个坏文件
+        return None
+
+
+def inspect_project_device_references(
+    storage,
+    session_factory,
+    project_id: str,
+    *,
+    active_runtime_ids_by_device: dict[str, set[str]] | None = None,
+) -> tuple[dict[str, dict[str, list[str]]], dict[str, list[dict[str, object]]]]:
+    """盘点项目内草稿、已停止实例与已发布版本对共享设备的静态引用。"""
+
+    active_map = active_runtime_ids_by_device or {}
+    refs_sets: dict[str, dict[str, set[str]]] = {}
+    entries_by_device: dict[str, list[dict[str, object]]] = {}
+
+    def record(
+        device_id: str,
+        bucket: str,
+        source_kind: str,
+        source_id: str,
+        application_id: str,
+        template: WorkflowGraphTemplate,
+    ) -> None:
+        item = refs_sets.setdefault(
+            device_id,
+            {
+                "stopped_runtime_ids": set(),
+                "draft_application_ids": set(),
+                "version_ids": set(),
+            },
+        )
+        item[bucket].add(source_id)
+        entries_by_device.setdefault(device_id, []).append(
+            {
+                "source_kind": source_kind,
+                "source_id": source_id,
+                "application_id": application_id,
+                "template": template,
+            }
+        )
+
+    # 1. 盘点项目内已保存的草稿应用及关联模板
+    apps_root = storage.resolve(build_applications_dir_key(project_id=project_id))
+    if apps_root.is_dir():
+        for app_dir in sorted(apps_root.iterdir()):
+            if not app_dir.is_dir() or is_workflow_lifecycle_resource_key(app_dir.name):
+                continue
+            app_file = app_dir / "application.json"
+            if not app_file.is_file():
+                continue
+            try:
+                app_payload = storage.read_json(
+                    app_file.relative_to(storage.root_dir).as_posix()
+                )
+            except Exception:  # noqa: BLE001 - 跳过无法读取的草稿
+                continue
+            if not isinstance(app_payload, dict):
+                continue
+            app_id = app_payload.get("application_id")
+            template_ref = app_payload.get("template_ref")
+            if not isinstance(app_id, str) or not isinstance(template_ref, dict):
+                continue
+            tpl_id = template_ref.get("template_id")
+            tpl_ver = template_ref.get("template_version")
+            if not isinstance(tpl_id, str) or not isinstance(tpl_ver, str):
+                continue
+            tpl_key = (
+                f"{build_template_version_directory_key(project_id=project_id, template_id=tpl_id, template_version=tpl_ver)}"
+                "/template.json"
+            )
+            template = _read_template_safely(storage, tpl_key)
+            if template is None:
+                continue
+            for dev_id in _extract_shared_device_ids(template):
+                record(dev_id, "draft_application_ids", "draft", app_id, app_id, template)
+
+    # 2. 盘点数据库中的已停止实例与未归档发布版本
+    if session_factory is not None:
+        uow = SqlAlchemyUnitOfWork(session_factory.create_session())
+        try:
+            runtimes = uow.workflow_runtime.list_workflow_app_runtimes(project_id)
+            versions = [
+                ver
+                for ver in uow.workflow_runtime.list_workflow_app_versions_by_state("published")
+                if ver.project_id == project_id
+            ]
+        finally:
+            uow.close()
+
+        for rt in runtimes:
+            template = _read_template_safely(storage, rt.template_snapshot_object_key)
+            if template is None:
+                continue
+            for dev_id in _extract_shared_device_ids(template):
+                if rt.workflow_runtime_id in active_map.get(dev_id, ()):
+                    continue
+                record(
+                    dev_id,
+                    "stopped_runtime_ids",
+                    "stopped_runtime",
+                    rt.workflow_runtime_id,
+                    rt.application_id,
+                    template,
+                )
+
+        for ver in versions:
+            template = _read_template_safely(storage, ver.template_snapshot_object_key)
+            if template is None:
+                continue
+            for dev_id in _extract_shared_device_ids(template):
+                record(
+                    dev_id,
+                    "version_ids",
+                    "published_version",
+                    ver.workflow_app_version_id,
+                    ver.application_id,
+                    template,
+                )
+
+    summary = {
+        dev_id: {
+            "stopped_runtime_ids": sorted(buckets["stopped_runtime_ids"]),
+            "draft_application_ids": sorted(buckets["draft_application_ids"]),
+            "version_ids": sorted(buckets["version_ids"]),
+        }
+        for dev_id, buckets in refs_sets.items()
+    }
+    return summary, entries_by_device
+
+
+def find_incompatible_device_references(
+    template_entries: list[dict[str, object]],
+    *,
+    device_id: str,
+    candidate: ProjectDevice,
+    node_definitions: tuple | list,
+) -> list[dict[str, object]]:
+    """检查修改后的共享设备是否与已引用它的草稿、已停止实例或发布版本冲突。"""
+
+    definitions_by_id = {item.node_type_id: item for item in node_definitions}
+    incompatibilities: list[dict[str, object]] = []
+    for entry in template_entries:
+        source_kind = str(entry["source_kind"])
+        source_id = str(entry["source_id"])
+        application_id = str(entry["application_id"])
+        template = entry["template"]
+        assert isinstance(template, WorkflowGraphTemplate)
+
+        for node in template.nodes:
+            if not node.enabled or not node.node_type_id.startswith(DEVICE_PREFIX):
+                continue
+            if node.parameters.get("device_id") != device_id:
+                continue
+            declared_driver = node.parameters.get("driver")
+            if isinstance(declared_driver, str) and declared_driver and declared_driver != candidate.driver:
+                incompatibilities.append(
+                    {
+                        "source_kind": source_kind,
+                        "source_id": source_id,
+                        "application_id": application_id,
+                        "node_id": node.node_id,
+                        "channel": None,
+                        "reason": "driver_mismatch",
+                    }
+                )
+
+        if all(node.node_type_id in definitions_by_id for node in template.nodes if node.enabled):
+            try:
+                refs, actions = device_operations(template, definitions_by_id)
+            except ValueError as exc:
+                incompatibilities.append(
+                    {
+                        "source_kind": source_kind,
+                        "source_id": source_id,
+                        "application_id": application_id,
+                        "node_id": "",
+                        "channel": None,
+                        "reason": str(exc),
+                    }
+                )
+                continue
+            for op in actions:
+                ref = refs.get(op.resource_id)
+                if ref is None or ref.device_id != device_id:
+                    continue
+                point = next((p for p in candidate.channels if p.key == op.channel), None)
+                reason: str | None = None
+                if point is None:
+                    reason = "channel_missing"
+                elif op.action not in point.actions:
+                    reason = "action_not_allowed"
+                elif op.sample_ms > point.freshness_ms:
+                    reason = "freshness_too_small"
+                elif point.applications and application_id not in point.applications:
+                    reason = "application_not_allowed"
+                if reason is not None:
+                    incompatibilities.append(
+                        {
+                            "source_kind": source_kind,
+                            "source_id": source_id,
+                            "application_id": application_id,
+                            "node_id": op.node_id,
+                            "channel": op.channel,
+                            "reason": reason,
+                        }
+                    )
+    return incompatibilities
 
 
 def validate_bindings(service, project_id, application_id, template):

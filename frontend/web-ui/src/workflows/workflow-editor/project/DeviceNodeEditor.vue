@@ -74,6 +74,12 @@
               <small v-for="id in selected.runtime_ids" :key="id">{{ id }}</small>
               <small>{{ t('inUse') }}</small>
             </details>
+            <details v-if="staticReferenceCount > 0">
+              <summary>{{ t('staticRefs') }} · {{ staticReferenceCount }}</summary>
+              <small v-for="id in selected?.references?.draft_application_ids" :key="'d-' + id">draft: {{ id }}</small>
+              <small v-for="id in selected?.references?.stopped_runtime_ids" :key="'r-' + id">stopped: {{ id }}</small>
+              <small v-for="id in selected?.references?.version_ids" :key="'v-' + id">version: {{ id }}</small>
+            </details>
             <small v-if="selected?.status.reason" class="warn">{{ t(reason(selected.status.reason)) }}</small>
             <details v-for="channel in details.channels" :key="channel.key">
               <summary>{{ channel.name }} · {{ channel.key }} · {{ channel.actions.map(a => t(a)).join(' / ') }}</summary>
@@ -86,11 +92,16 @@
             </details>
           </div>
         </template>
-        <div v-if="!shared || selected && !selected.runtime_ids.length" class="footer">
-          <Button v-if="selected" size="sm" :disabled="locked" :variant="confirm ? 'danger' : 'secondary'" @click="remove">
-            {{ t(confirm ? 'confirm' : 'clear') }}
+        <div v-if="!shared || selected" class="footer">
+          <Button v-if="shared && selected" size="sm" variant="secondary" :disabled="locked" @click="unbindNode">
+            {{ t('unbind') }}
           </Button>
-          <Button size="sm" :disabled="locked" @click="edit(details)">{{ t(shared ? 'edit' : 'configure') }}</Button>
+          <template v-if="!shared || (selected && !selected.runtime_ids.length)">
+            <Button v-if="selected" size="sm" :disabled="locked" :variant="confirm ? 'danger' : 'secondary'" @click="remove">
+              {{ t(confirm ? 'confirm' : 'clear') }}
+            </Button>
+            <Button size="sm" :disabled="locked" @click="edit(details)">{{ t(shared ? 'edit' : 'configure') }}</Button>
+          </template>
         </div>
       </template>
     </template>
@@ -133,6 +144,11 @@ const filtered = computed(() => choices.value.filter(d =>
   [d.name, d.area, d.device_id, ...Object.values(d.connection)].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))
   .map(d => ({label:[d.name,d.area,d.device_id].filter(Boolean).join(' · '), value:d.device_id})))
 const selected = computed(() => shared.value && choices.value.find(row => row.device_id === parameters.value.device_id) || undefined)
+const staticReferenceCount = computed(() => {
+  const refs = selected.value?.references
+  if (!refs) return 0
+  return refs.draft_application_ids.length + refs.stopped_runtime_ids.length + refs.version_ids.length
+})
 const details = computed(() => shared.value ? selected.value : parameters.value.channels ? deviceDraft(parameters.value) : undefined)
 const state = computed(() => !selected.value?.runtime_ids.length ? 'idle' :
   !selected.value.status.available ? 'offline' : selected.value.status.busy ? 'busy' : 'online')
@@ -189,6 +205,11 @@ function bind(key: string) {
   const row = choices.value.find(d => d.device_id === key)
   if (locked.value || !row) return
   editor.apply(props.nodeId, bindingUpdate(row, true))
+  cancel()
+}
+function unbindNode() {
+  if (locked.value || !binding.value) return
+  editor.apply(props.nodeId, { device_id: undefined })
   cancel()
 }
 async function remove() {

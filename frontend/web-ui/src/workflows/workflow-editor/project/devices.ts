@@ -42,6 +42,11 @@ export interface Device {
 }
 export interface DeviceRow extends Device {
   runtime_ids: string[]
+  references?: {
+    stopped_runtime_ids: string[]
+    draft_application_ids: string[]
+    version_ids: string[]
+  }
   status: {
     connection_id?: string
     available?: boolean
@@ -128,8 +133,16 @@ export const saveDevice = (project: string, body: Device) =>
   apiRequest<Device>(endpoint(project) + '/' + encodeURIComponent(body.device_id), { method: 'PUT', body })
 export const checkDevice = (project: string, {driver, connection, channels}: Device) =>
   apiRequest<{valid: true}>(endpoint(project) + '/validate', { method: 'POST', body: {driver, connection, channels} })
-export const deleteDevice = (project: string, row: DeviceRow) =>
-  apiRequest<void>(endpoint(project) + '/' + encodeURIComponent(row.device_id) + '?revision=' + row.revision, { method: 'DELETE' })
+export const deleteDevice = (project: string, row: DeviceRow, allowReferenced = false) =>
+  apiRequest<void>(
+    endpoint(project)
+      + '/'
+      + encodeURIComponent(row.device_id)
+      + '?revision='
+      + row.revision
+      + (allowReferenced ? '&allow_referenced=true' : ''),
+    { method: 'DELETE' },
+  )
 
 /** 仅回填静态登记字段，不能把运行时状态传回后端。 */
 export function deviceDraft(row?: Partial<Device>): Device {

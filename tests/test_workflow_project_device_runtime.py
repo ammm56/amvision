@@ -191,7 +191,11 @@ def test_project_owner_is_independent_and_recovers_without_replay(tmp_path):
             assert client.post(BASE + b + "/stop", headers=headers).is_success
             assert plc.wait_for(lambda: plc.closes == 2)
             assert not project._hosts
-            assert client.delete(target + "?revision=1", headers=headers).status_code == 204
+            # 仍有已停止实例、草稿和已发布版本引用该设备，默认删除返回 409 静态引用保护
+            blocked = client.delete(target + "?revision=1", headers=headers)
+            assert blocked.status_code == 409, blocked.text
+            assert blocked.json()["error"]["details"]["reason"] == "device_referenced"
+            assert client.delete(target + "?revision=1&allow_referenced=true", headers=headers).status_code == 204
             assert not client.get(url, headers=headers).json()["devices"]
     finally:
         ctx.session_factory.engine.dispose()

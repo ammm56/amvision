@@ -60,12 +60,19 @@ it('选择读取节点只显示已授权的通道，复用时限受测点有效�
   expect(apply).toHaveBeenCalledWith({ sample_ms:300 })
   wrapper.unmount()
 })
-it('在用设备显示使用实例，禁止修改与删除', async () => {
+it('在用设备显示使用实例，禁止修改与删除，但允许仅解除当前节点引用', async () => {
   const wrapper = open()
   await flushPromises()
   expect(wrapper.text()).toContain('app-one')
   expect(wrapper.text()).toContain('original')
   expect(wrapper.findAll('button').some(b => ['删除共享连接','修改共享连接'].includes(b.text()))).toBe(false)
+  const unbindBtn = wrapper.findAll('button').find(b => b.text() === '解除节点引用')
+  expect(unbindBtn).toBeTruthy()
+  await unbindBtn!.trigger('click')
+  await flushPromises()
+  expect(apply).toHaveBeenCalledWith({ device_id: undefined })
+  // 解除节点引用绝不向后端发送 DELETE 删除共享连接
+  expect(vi.mocked(apiRequest).mock.calls.some(([, opts]) => (opts as { method?: string } | undefined)?.method === 'DELETE')).toBe(false)
   wrapper.unmount()
 })
 
