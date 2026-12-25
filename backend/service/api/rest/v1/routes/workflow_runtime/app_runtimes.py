@@ -51,6 +51,13 @@ workflow_app_runtimes_router = APIRouter()
 _status_reader = require_scopes("workflows:read")
 
 
+def _refresh_status_monitor(request: Request) -> None:
+    """控制面生命周期变更提交后同步刷新只读状态快照，查询端仍保持无锁无 I/O。"""
+    monitor = getattr(request.app.state, "service_status_monitor", None)
+    if monitor is not None:
+        monitor.refresh()
+
+
 def _workflow_status(request, response, principal, project_id, runtime_id, entry_id=None):
     """只读后台采样和当前执行权。项目可见性与资源归属分别检查。"""
     _status_reader(principal)
@@ -131,6 +138,7 @@ def create_workflow_app_runtime(
         ),
         created_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return _build_workflow_app_runtime_contract(
         workflow_app_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
@@ -220,6 +228,7 @@ def select_workflow_app_runtime_version(
         ),
         updated_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return _build_workflow_app_runtime_contract(
         selected_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
@@ -386,6 +395,7 @@ def start_workflow_app_runtime(
         workflow_runtime_id,
         updated_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return _build_workflow_app_runtime_contract(
         updated_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
@@ -415,6 +425,7 @@ def stop_workflow_app_runtime(
         workflow_runtime_id,
         updated_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return _build_workflow_app_runtime_contract(
         updated_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),
@@ -443,6 +454,7 @@ def delete_workflow_app_runtime(
         workflow_runtime_id,
         deleted_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -469,6 +481,7 @@ def restart_workflow_app_runtime(
         workflow_runtime_id,
         updated_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return _build_workflow_app_runtime_contract(
         updated_runtime,
         workflow_service=_build_workflow_json_service_from_request(request),

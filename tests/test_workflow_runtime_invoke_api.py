@@ -21,6 +21,7 @@ from backend.contracts.workflows.workflow_graph import (
     WorkflowGraphTemplate,
 )
 from backend.service.application.local_buffers import LocalBufferBrokerSettings
+from backend.service.application.local_memory import LocalMemorySettings
 from backend.service.application.errors import ServiceConfigurationError
 from backend.service.api.app import create_app
 from backend.service.api.rest.v1.routes.workflow_runtime_support.services import (
@@ -33,6 +34,7 @@ from backend.service.settings import (
     BackendServiceCustomNodesConfig,
     BackendServiceDatabaseConfig,
     BackendServiceDatasetStorageConfig,
+    BackendServiceInferenceDaemonConfig,
     BackendServiceQueueConfig,
     BackendServiceSettings,
     BackendServiceWorkflowRuntimeConfig,
@@ -1329,6 +1331,12 @@ def _create_runtime_api_client(
             queue=BackendServiceQueueConfig(root_dir=str(queue_backend.root_dir)),
             custom_nodes=BackendServiceCustomNodesConfig(
                 root_dir=str(custom_nodes_root_dir)
+            ),
+            inference_daemon=BackendServiceInferenceDaemonConfig(
+                runtime_owner="embedded"
+            ),
+            local_memory=LocalMemorySettings(
+                root_dir=str(tmp_path / "local-buffer-broker")
             ),
             local_buffer_broker=LocalBufferBrokerSettings(
                 enabled=enable_local_buffer_broker

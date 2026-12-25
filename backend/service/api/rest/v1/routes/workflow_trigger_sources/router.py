@@ -52,6 +52,13 @@ workflow_trigger_sources_router = APIRouter(
 )
 
 
+def _refresh_status_monitor(request: Request) -> None:
+    """触发入口生命周期变更后同步刷新只读状态快照，确保入口状态查询即时一致。"""
+    monitor = getattr(request.app.state, "service_status_monitor", None)
+    if monitor is not None:
+        monitor.refresh()
+
+
 @workflow_trigger_sources_router.get(
     "/configuration/capabilities", response_model=WorkflowTriggerCapabilitiesResponse
 )
@@ -161,6 +168,7 @@ def create_workflow_trigger_source(
         ),
         created_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return build_trigger_source_contract(trigger_source, request=request)
 
 
@@ -275,6 +283,7 @@ def update_workflow_trigger_configuration(
     source = service.update_trigger_configuration(
         trigger_source_id, **body.model_dump(), updated_by=principal.principal_id
     )
+    _refresh_status_monitor(request)
     return build_trigger_source_contract(source, request=request)
 
 
@@ -343,6 +352,7 @@ def enable_workflow_trigger_source(
         trigger_source_id,
         updated_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return build_trigger_source_contract(trigger_source, request=request)
 
 
@@ -367,6 +377,7 @@ def disable_workflow_trigger_source(
         trigger_source_id,
         updated_by=principal.principal_id,
     )
+    _refresh_status_monitor(request)
     return build_trigger_source_contract(trigger_source, request=request)
 
 
@@ -421,6 +432,7 @@ def _delete_visible_trigger_source(
     trigger_source_service.delete_trigger_source(
         trigger_source_id, require_stopped=require_stopped
     )
+    _refresh_status_monitor(request)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

@@ -159,6 +159,8 @@ class ServiceStatusCollector:
                 problem = "runtime_stopped"
             elif not broker_ready:
                 problem = "local_buffer_unavailable"
+            elif workflow.active_revision_id is None:
+                problem = "runtime_not_running"
             elif (revision is None or revision.state != "active"
                   or workflow.active_revision_id != workflow.desired_revision_id
                   or revision.generation != workflow.revision_generation):
