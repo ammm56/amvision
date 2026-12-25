@@ -109,6 +109,9 @@ class RuntimeGroups:
             if group_id in self.recovery:
                 row["recovery"] = self.recovery[group_id]
             if state:
+                timings = getattr(handle, "startup_timings_ms", None) or state.health_summary.get("startup_timings_ms")
+                if timings:
+                    row["startup_timings_ms"] = dict(timings)
                 devices.update(project_runtime.status(handle.worker_instance_id))
                 resources.extend(state.health_summary.get("worker_resources", {}).get("devices", ()))
             rows.append(row)

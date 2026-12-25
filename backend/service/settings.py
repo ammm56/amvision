@@ -387,7 +387,19 @@ class BackendServiceWorkflowRuntimeConfig(BaseModel):
         description="等待 Workflow AppRuntime 模型 session 全部 ready 的最长秒数",
     )
     runtime_startup_parallelism: int = Field(
-        default=2, ge=1, le=8, description="不同工作流实例启动恢复的并发上限",
+        default=2, ge=1, le=8, description="跨应用同时恢复工作流运行实例的并发上限",
+    )
+    group_startup_parallelism: int = Field(
+        default=4,
+        ge=1,
+        le=8,
+        description="单个工作流应用内允许同时启动的执行组数量上限；受主机 CPU 与可用内存限幅",
+    )
+    worker_spawn_parallelism: int = Field(
+        default=4,
+        ge=1,
+        le=16,
+        description="整机全局同时创建与初始化 Worker 子进程的并发槽位上限；受主机 CPU 与可用内存限幅",
     )
     model_startup_parallelism: int = Field(
         default=2,

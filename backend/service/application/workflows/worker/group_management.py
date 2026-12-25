@@ -69,7 +69,14 @@ class ExecutionGroups:
                     runtime, groups.revision_id, groups.generation, groups.fingerprint, group, groups=groups,
                 )
 
-            with ThreadPoolExecutor(max_workers=self._spawn_limit, thread_name_prefix="workflow-prepare") as pool:
+            pool_workers = max(
+                1,
+                min(
+                    len(groups.definitions),
+                    getattr(self, "_group_spawn_limit", self._spawn_limit),
+                ),
+            )
+            with ThreadPoolExecutor(max_workers=pool_workers, thread_name_prefix="workflow-prepare") as pool:
                 pending = {g: pool.submit(start_member, g) for g in groups.definitions if g != startup}
                 failures = []
                 for group, future in pending.items():

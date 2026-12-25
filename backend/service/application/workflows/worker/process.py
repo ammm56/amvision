@@ -119,6 +119,30 @@ _SUPERVISOR_POLL_SECONDS = 0.5
 _SUPERVISOR_FORCE_EXIT_GRACE_SECONDS = 5.0
 
 
+def _extract_version_node_pack_ids(frozen_dependencies: object) -> frozenset[str] | None:
+    """从不可变发布依赖清单提取整份版本所需的节点包标识集合；结构异常时返回 None 交由后续校验报错。"""
+
+    if not isinstance(frozen_dependencies, dict):
+        return None
+    nodes = frozen_dependencies.get("nodes")
+    node_packs = frozen_dependencies.get("node_packs")
+    if not isinstance(nodes, list) or not isinstance(node_packs, list):
+        return None
+    pack_ids: set[str] = set()
+    for item in node_packs:
+        if isinstance(item, dict) and isinstance(item.get("node_pack_id"), str) and item["node_pack_id"]:
+            pack_ids.add(item["node_pack_id"])
+    for item in nodes:
+        if isinstance(item, dict) and isinstance(item.get("node_pack_id"), str) and item["node_pack_id"]:
+            pack_ids.add(item["node_pack_id"])
+    execution_lock = frozen_dependencies.get("execution_lock")
+    if isinstance(execution_lock, dict) and isinstance(execution_lock.get("packages"), dict):
+        for pack_id in execution_lock["packages"]:
+            if isinstance(pack_id, str) and pack_id:
+                pack_ids.add(pack_id)
+    return frozenset(pack_ids)
+
+
 def _close_worker_resources(
     actions: list[tuple[str, Callable[[], object]]],
 ) -> list[dict[str, str]]:
@@ -152,6 +176,22 @@ def run_workflow_runtime_worker_process(
     | None = None,
 ) -> None:
     """workflow runtime worker 子进程入口。"""
+
+    import sys
+
+    child_entry_perf = perf_counter()
+    parent_spawn_perf = runtime_payload.get("parent_spawn_started_perf")
+    spawn_and_import_ms = (
+        round(max(0.0, (child_entry_perf - float(parent_spawn_perf)) * 1000.0), 3)
+        if isinstance(parent_spawn_perf, (int, float))
+        else None
+    )
+    startup_timings_ms: dict[str, object] = {
+        "parent_slot_wait_ms": runtime_payload.get("parent_slot_wait_ms", 0.0),
+        "parent_prepare_ms": runtime_payload.get("parent_prepare_ms", 0.0),
+        "spawn_and_import_ms": spawn_and_import_ms,
+    }
+    stage_started = child_entry_perf
 
     configure_managed_child_signals()
     runtime_context: WorkflowServiceNodeRuntimeContext | None = None
@@ -286,25 +326,45 @@ def run_workflow_runtime_worker_process(
         snapshot_template = WorkflowGraphTemplate.model_validate(
             snapshot_template_payload
         )
+        from backend.contracts.workflows.entries import ROUTE_KEY, startup_scope
+
+        group_id = str(runtime_payload.get("group_id", "default"))
         required_node_type_ids = {
             node.node_type_id for node in snapshot_template.nodes if node.enabled
         }
+        group_scope_template = startup_scope(snapshot_template, group_id)
+        group_required_node_type_ids = {
+            node.node_type_id for node in group_scope_template.nodes if node.enabled
+        }
+        startup_timings_ms["bootstrap_init_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+        stage_started = perf_counter()
         managed_root = settings.custom_nodes.installation_root
         frozen_dependencies = None
         if dependency_manifest_object_key is not None:
             frozen_dependencies = dataset_storage.read_json(dependency_manifest_object_key)
         if managed_root:
             # 先按完整发布闭包取得使用权，覆盖子进程所有资源退出动作。
-            import sys
-
             sys.dont_write_bytecode = True
             if frozen_dependencies is not None:
                 package_digests = package_scope.enter_context(
                     publication_usage(Path(managed_root), frozen_dependencies)
                 )
-        node_pack_loader = LocalNodePackLoader(settings.custom_nodes.root_dir)
+        version_pack_ids = (
+            _extract_version_node_pack_ids(frozen_dependencies)
+            if contract_snapshot_object_key is not None
+            and dependency_manifest_object_key is not None
+            else None
+        )
+        dependency_scan: dict | None = {} if version_pack_ids is not None else None
+        node_pack_loader = LocalNodePackLoader(
+            settings.custom_nodes.root_dir,
+            required_node_pack_ids=version_pack_ids,
+            dependency_scan=dependency_scan,
+        )
         node_pack_loader.refresh()
         node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
+        startup_timings_ms["catalog_load_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+        stage_started = perf_counter()
         if (
             contract_snapshot_object_key is not None
             and dependency_manifest_object_key is not None
@@ -323,6 +383,7 @@ def run_workflow_runtime_worker_process(
                 template=snapshot_template,
                 dependencies=frozen_dependencies,
                 node_catalog_registry=node_catalog_registry,
+                scan=dependency_scan,
             )
         else:
             # 仅兼容没有 WorkflowAppVersion 身份的早期 Runtime；当前发布路径
@@ -360,6 +421,8 @@ def run_workflow_runtime_worker_process(
                 },
             )
         expected_snapshot_fingerprint = snapshot_fingerprint
+        startup_timings_ms["snapshot_verify_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+        stage_started = perf_counter()
         # 先验发布文件和当前执行身份，再允许加载自定义处理器或申请设备。
         local_buffer_reader = build_local_buffer_reader(
             local_buffer_broker_event_channel
@@ -370,7 +433,7 @@ def run_workflow_runtime_worker_process(
         runtime_registry_loader = WorkflowNodeRuntimeRegistryLoader(
             node_catalog_registry=node_catalog_registry,
             node_pack_loader=node_pack_loader,
-            required_node_type_ids=required_node_type_ids,
+            required_node_type_ids=group_required_node_type_ids,
         )
         runtime_registry_loader.refresh()
         model_session_manager = WorkflowModelSessionManager(
@@ -442,6 +505,8 @@ def run_workflow_runtime_worker_process(
             workflow_storage_image_cache=storage_image_cache,
             point_cloud_policy=settings.workflow_runtime.point_cloud,
         )
+        startup_timings_ms["handler_register_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+        stage_started = perf_counter()
         from backend.runtime.processes.cpu_cores import bind_workflow_cpu_cores
 
         core_type = snapshot_template.cpu_core_policy().core_type
@@ -496,10 +561,6 @@ def run_workflow_runtime_worker_process(
         }
         from dataclasses import replace
 
-        from backend.contracts.workflows.entries import ROUTE_KEY, startup_scope
-
-        group_id = runtime_payload.get("group_id", "default")
-
         startup_request = WorkflowSnapshotExecutionRequest(
             project_id=snapshot_project_id,
             application_id=application_id,
@@ -513,7 +574,11 @@ def run_workflow_runtime_worker_process(
         if project_worker is not None:
             project_worker.prepare(startup_scope(snapshot_template, group_id), runtime_registry_loader.get_runtime_registry(),
                                    snapshot_project_id, worker_identity)
+        startup_timings_ms["project_resource_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+        stage_started = perf_counter()
         entries = snapshot_execution_service.prepare_worker_resources(startup_request)
+        startup_timings_ms["model_prepare_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+        stage_started = perf_counter()
         timers = [
             {"key": entry.key, "interval_ms": entry.interval_ms, "mode": entry.mode}
             for entry in entries if entry.kind == "interval"
@@ -532,6 +597,16 @@ def run_workflow_runtime_worker_process(
         if managed_root:
             require_selected(Path(managed_root), package_digests)
         startup_changes = {} if runtime_payload.get("recovering_group") else execute_lifecycle("start")
+        startup_timings_ms["lifecycle_start_ms"] = round((perf_counter() - stage_started) * 1000.0, 3)
+        startup_timings_ms["child_total_ms"] = round((perf_counter() - child_entry_perf) * 1000.0, 3)
+        startup_timings_ms["loaded_heavy_modules"] = sorted(
+            mod
+            for mod in ("torch", "cv2", "onnxruntime", "openvino", "scipy", "trimesh")
+            if mod in sys.modules
+        )
+        startup_timings_ms["loaded_custom_node_packs"] = list(
+            runtime_registry_loader.loaded_node_pack_ids
+        )
         enabled_keys = {entry.key for entry in entries} if entries else {"invoke", "trigger"}
         enabled_keys.difference_update({"start", "stop"})
         worker_started_at = now_isoformat()
@@ -564,6 +639,7 @@ def run_workflow_runtime_worker_process(
                 summary["graph_intervals"] = timers
             if selected_cpus:
                 summary["cpu_core_policy"] = {"core_type": core_type, "logical_cpus": list(selected_cpus)}
+            summary["startup_timings_ms"] = dict(startup_timings_ms)
             return summary
 
         def attach_worker_identity(
@@ -619,7 +695,9 @@ def run_workflow_runtime_worker_process(
             daemon=True,
         )
         heartbeat_thread.start()
+        startup_timings_ms["_state_sent_perf"] = perf_counter()
         response_queue.put({**build_state_message(message_type="runtime-state"), "instance_changes": startup_changes})
+        startup_timings_ms.pop("_state_sent_perf", None)
         startup_completed = True
         while not supervisor_lost_event.is_set():
             try:

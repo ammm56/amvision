@@ -87,14 +87,28 @@ def _available_packages(enabled: Mapping[str, NodePackManifest]) -> set[str]:
 class LocalNodePackLoader:
     """从本地 custom_nodes 目录扫描 manifest 和自定义节点目录文件。"""
 
-    def __init__(self, custom_nodes_root_dir: str | Path) -> None:
+    def __init__(
+        self,
+        custom_nodes_root_dir: str | Path,
+        *,
+        required_node_pack_ids: set[str] | frozenset[str] | None = None,
+        dependency_scan: dict | None = None,
+    ) -> None:
         """初始化本地文件系统节点包加载器。
 
         参数：
         - custom_nodes_root_dir：自定义节点根目录。
+        - required_node_pack_ids：可选限定加载的节点包标识集合；为 None 时保持全量加载。
+        - dependency_scan：可选跨阶段复用的 Python 分发依赖扫描缓存字典。
         """
 
         self.custom_nodes_root_dir = Path(custom_nodes_root_dir).resolve()
+        self._required_node_pack_ids = (
+            frozenset(required_node_pack_ids)
+            if required_node_pack_ids is not None
+            else None
+        )
+        self._dependency_scan = dependency_scan
         self._catalog_snapshot = NodeCatalogSnapshot()
         self._runtime_module_prefixes: dict[tuple[str, str], str] = {}
         self._last_refresh_at: str | None = None
@@ -127,10 +141,29 @@ class LocalNodePackLoader:
         """装载不可变后端。暂存校验使用显式候选目录，坏包及其依赖不进入执行集。"""
         from backend.nodes.node_pack_archive import content_digest
 
+        needed: set[str] | None = None
+        if self._required_node_pack_ids is not None:
+            needed = set()
+            pending = set(self._required_node_pack_ids) & set(snapshot.packages)
+            while pending:
+                key = pending.pop()
+                if key in needed:
+                    continue
+                needed.add(key)
+                art = snapshot.packages[key].runtime
+                if art is not None:
+                    pending.update(
+                        dep
+                        for dep in art.dependencies
+                        if dep in snapshot.packages and dep not in needed
+                    )
+
         discovered = []
         directories: dict[str, Path] = {}
         errors = {}
         for key, package in snapshot.packages.items():
+            if needed is not None and key not in needed:
+                continue
             artifact = package.runtime
             if artifact is None:
                 continue
@@ -155,7 +188,12 @@ class LocalNodePackLoader:
         active = {node.node_pack_id for node in self._catalog_snapshot.node_definitions}
         self._directories = {key: path for key, path in directories.items() if key in active}
         self.runtime_digests = {key: digest for key, digest in snapshot.digests().items() if key in active}
-        for key in snapshot.digests().keys() - self.runtime_digests.keys():
+        expected_keys = (
+            snapshot.digests().keys() & needed
+            if needed is not None
+            else snapshot.digests().keys()
+        )
+        for key in expected_keys - self.runtime_digests.keys():
             errors.setdefault(key, "目录、兼容性或依赖校验失败")
         self.load_errors = errors
         self.load_diagnostics = {}
@@ -179,6 +217,9 @@ class LocalNodePackLoader:
                 "custom_nodes 根目录不是有效目录",
                 details={"custom_nodes_root_dir": str(self.custom_nodes_root_dir)},
             )
+        if self._required_node_pack_ids is not None and not self._required_node_pack_ids:
+            self._adopt([])
+            return
 
         discovered: list[tuple[Path, NodePackManifest]] = []
         for directory in self._discover_node_pack_directories():
@@ -189,6 +230,27 @@ class LocalNodePackLoader:
                 discovered.append((directory, self._load_manifest(manifest_path)))
             except ServiceConfigurationError:
                 continue
+
+        if self._required_node_pack_ids is not None:
+            manifest_by_id: dict[str, list[NodePackManifest]] = {}
+            for _, manifest in discovered:
+                manifest_by_id.setdefault(manifest.node_pack_id, []).append(manifest)
+            needed: set[str] = set()
+            pending = set(self._required_node_pack_ids)
+            while pending:
+                pack_id = pending.pop()
+                if pack_id in needed:
+                    continue
+                needed.add(pack_id)
+                for manifest in manifest_by_id.get(pack_id, ()):
+                    for dep in manifest.dependencies:
+                        if dep.node_pack_id not in needed:
+                            pending.add(dep.node_pack_id)
+            discovered = [
+                (directory, manifest)
+                for directory, manifest in discovered
+                if manifest.node_pack_id in needed
+            ]
 
         self._adopt(discovered)
 
@@ -526,7 +588,7 @@ class LocalNodePackLoader:
         catalogs: dict[str, CustomNodeCatalogDocument] = {}
         issues: dict[str, list[NodePackStatusIssue]] = {}
         available = _available_packages(enabled)
-        scan = {}
+        scan = self._dependency_scan if self._dependency_scan is not None else {}
         for directory, manifest in discovered:
             key = manifest.node_pack_id
             if key not in available:

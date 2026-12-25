@@ -131,6 +131,7 @@ class _WorkflowRuntimeProcessHandle:
     # 内部事件沿用实例创建人，外部调用者不能用同名字符串替代。
     runtime_owner: str | None = None
     interval_stats: dict = field(default_factory=dict, repr=False)
+    startup_timings_ms: dict[str, object] | None = field(default=None, repr=False)
     startup_changes: dict[str, object] = field(default_factory=dict, repr=False)
     workflow_runtime_revision_id: str | None = None
     runtime_generation: int = 0
@@ -272,7 +273,9 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
         self.settings = resolve_backend_service_settings(settings)
         from backend.service.settings import startup_parallelism_limit
         self._spawn_limit = startup_parallelism_limit(self.settings.workflow_runtime.runtime_startup_parallelism)
-        self._spawn_slots = BoundedSemaphore(self._spawn_limit)
+        self._group_spawn_limit = startup_parallelism_limit(self.settings.workflow_runtime.group_startup_parallelism)
+        self._worker_spawn_limit = startup_parallelism_limit(self.settings.workflow_runtime.worker_spawn_parallelism)
+        self._spawn_slots = BoundedSemaphore(self._worker_spawn_limit)
         self.session_factory = session_factory
         self.dataset_storage = dataset_storage
         self.service_event_bus = session_factory.service_event_bus
@@ -398,10 +401,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             progress.workflow_total = len(targets)
         pending = iter(item for item in targets if progress is None or item.workflow_runtime_id in priority_ids)
         deferred = [item for item in targets if progress is not None and item.workflow_runtime_id not in priority_ids]
-        from backend.service.settings import startup_parallelism_limit
-
-        settings = self.settings.workflow_runtime
-        max_parallel = startup_parallelism_limit(getattr(settings, "runtime_startup_parallelism", settings.model_startup_parallelism))
+        max_parallel = self._spawn_limit
         completed: SimpleQueue[str] = SimpleQueue()
         running: dict[str, Thread] = {}
 
@@ -657,14 +657,18 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
 
     def _spawn_group(self, *args, **kwargs):
         """各应用及组共享原启动并发预算，不能按应用数乘以组数放大。"""
+        slot_wait_started = perf_counter()
         with self._spawn_slots:
+            slot_wait_ms = round((perf_counter() - slot_wait_started) * 1000.0, 3)
             if self._stopping.is_set():
                 raise ServiceConfigurationError("工作流管理器已停止")
-            return self._spawn_worker(*args, **kwargs)
+            return self._spawn_worker(*args, _slot_wait_ms=slot_wait_ms, **kwargs)
 
     def _spawn_worker(self, workflow_app_runtime, resolved_revision_id, resolved_generation,
-                     resolved_fingerprint, group_id, *, routes=None, groups=None, recovering=False):
+                     resolved_fingerprint, group_id, *, routes=None, groups=None, recovering=False,
+                     _slot_wait_ms: float = 0.0):
         """独立核对每个进程的完整快照和身份。只初始化当前执行组使用的资源。"""
+        prepare_started = perf_counter()
         worker_instance_id = f"{workflow_app_runtime.workflow_runtime_id}-{uuid4().hex}"
 
         from backend.service.application.workflows.node_pack_execution import (
@@ -728,35 +732,36 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             project_pipe = self.project_runtime.open(workflow_app_runtime, handle, startup_template)
             if project_pipe is not None:
                 setup.callback(project_pipe.close)
+            runtime_payload: dict[str, object] = {
+                "workflow_runtime_id": workflow_app_runtime.workflow_runtime_id,
+                "application_id": workflow_app_runtime.application_id,
+                "runtime_owner": workflow_app_runtime.created_by,
+                "application_snapshot_object_key": workflow_app_runtime.application_snapshot_object_key,
+                "template_snapshot_object_key": workflow_app_runtime.template_snapshot_object_key,
+                "contract_snapshot_object_key": workflow_app_runtime.metadata.get(
+                    "contract_snapshot_object_key"
+                ),
+                "dependency_manifest_object_key": workflow_app_runtime.metadata.get(
+                    "dependency_manifest_object_key"
+                ),
+                "workflow_app_version_id": workflow_app_runtime.metadata.get(
+                    "workflow_app_version_id"
+                ),
+                "heartbeat_interval_seconds": workflow_app_runtime.heartbeat_interval_seconds,
+                "workflow_runtime_revision_id": resolved_revision_id,
+                "runtime_generation": resolved_generation,
+                "expected_snapshot_fingerprint": resolved_fingerprint,
+                "worker_instance_id": worker_instance_id,
+                "instance_snapshot": handle.variables.snapshot(),
+                "group_id": group_id,
+                "recovering_group": recovering,
+            }
             process = self._context.Process(
                 target=worker_process.run_workflow_runtime_worker_process,
                 kwargs={
                     **({"project_pipe": project_pipe} if project_pipe is not None else {}),
                     "settings_payload": self.settings.model_dump(mode="python"),
-                    "runtime_payload": {
-                        "workflow_runtime_id": workflow_app_runtime.workflow_runtime_id,
-                        "application_id": workflow_app_runtime.application_id,
-                        "runtime_owner": workflow_app_runtime.created_by,
-                        "application_snapshot_object_key": workflow_app_runtime.application_snapshot_object_key,
-                        "template_snapshot_object_key": workflow_app_runtime.template_snapshot_object_key,
-                        "contract_snapshot_object_key": workflow_app_runtime.metadata.get(
-                            "contract_snapshot_object_key"
-                        ),
-                        "dependency_manifest_object_key": workflow_app_runtime.metadata.get(
-                            "dependency_manifest_object_key"
-                        ),
-                        "workflow_app_version_id": workflow_app_runtime.metadata.get(
-                            "workflow_app_version_id"
-                        ),
-                        "heartbeat_interval_seconds": workflow_app_runtime.heartbeat_interval_seconds,
-                        "workflow_runtime_revision_id": resolved_revision_id,
-                        "runtime_generation": resolved_generation,
-                        "expected_snapshot_fingerprint": resolved_fingerprint,
-                        "worker_instance_id": worker_instance_id,
-                        "instance_snapshot": handle.variables.snapshot(),
-                        "group_id": group_id,
-                        "recovering_group": recovering,
-                    },
+                    "runtime_payload": runtime_payload,
                     "local_buffer_broker_event_channel": local_buffer_broker_event_channel,
                     "published_inference_gateway_event_channel": gateway_channel,
                     "request_queue": request_queue,
@@ -775,6 +780,12 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             try:
                 if gateway_dispatcher is not None:
                     gateway_dispatcher.start()
+                spawn_started = perf_counter()
+                runtime_payload["parent_spawn_started_perf"] = spawn_started
+                runtime_payload["parent_slot_wait_ms"] = _slot_wait_ms
+                runtime_payload["parent_prepare_ms"] = round(
+                    (spawn_started - prepare_started) * 1000.0, 3
+                )
                 process.start()
             finally:
                 preview_child_socket.close()
@@ -793,6 +804,41 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
                     has_model_loaders=self._template_has_model_loaders(startup_template)
                 ),
             )
+            ready_at = perf_counter()
+            raw_timings = (
+                runtime_state.health_summary.get("startup_timings_ms")
+                if isinstance(runtime_state.health_summary, dict)
+                else None
+            )
+            if isinstance(raw_timings, dict):
+                enriched = dict(raw_timings)
+                state_sent_perf = enriched.pop("_state_sent_perf", None)
+                if isinstance(state_sent_perf, (int, float)):
+                    enriched["first_heartbeat_ipc_ms"] = round(
+                        max(0.0, (ready_at - float(state_sent_perf)) * 1000.0), 3
+                    )
+                else:
+                    child_total = enriched.get("child_total_ms")
+                    spawn_import = enriched.get("spawn_and_import_ms")
+                    if isinstance(child_total, (int, float)) and isinstance(spawn_import, (int, float)):
+                        enriched["first_heartbeat_ipc_ms"] = round(
+                            max(0.0, (ready_at - spawn_started) * 1000.0 - float(spawn_import) - float(child_total)),
+                            3,
+                        )
+                enriched["parent_total_group_spawn_ms"] = round(
+                    (ready_at - prepare_started) * 1000.0 + _slot_wait_ms, 3
+                )
+                handle.startup_timings_ms = enriched
+                updated_summary = dict(runtime_state.health_summary)
+                updated_summary["startup_timings_ms"] = enriched
+                runtime_state = replace(runtime_state, health_summary=updated_summary)
+                with handle.state_lock:
+                    if handle.latest_runtime_state is not None:
+                        latest_summary = dict(handle.latest_runtime_state.health_summary)
+                        latest_summary["startup_timings_ms"] = enriched
+                        handle.latest_runtime_state = replace(
+                            handle.latest_runtime_state, health_summary=latest_summary
+                        )
             if runtime_state.instance_id != worker_instance_id:
                 raise ServiceConfigurationError(
                     "workflow runtime worker instance id 不匹配"
@@ -2257,6 +2303,8 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
         health_summary = dict(runtime_state.health_summary)
         if getattr(handle, "interval_stats", None):
             health_summary["interval_stats"] = dict(handle.interval_stats)
+        if getattr(handle, "startup_timings_ms", None):
+            health_summary["startup_timings_ms"] = dict(handle.startup_timings_ms)
         if getattr(self, "project_runtime", None):
             devices = self.project_runtime.status(handle.worker_instance_id)
             if devices:

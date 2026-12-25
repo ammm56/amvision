@@ -6,7 +6,7 @@ import importlib
 import importlib.machinery
 import importlib.util
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from threading import RLock
@@ -53,6 +53,30 @@ def _pack_path_hook(path: str):
     raise ImportError
 
 
+class _LazyPayloadValidatorMap(Mapping[str, Draft202012Validator]):
+    """按首次访问惰性编译并缓存 Draft202012Validator，避免启动期编译无关契约。"""
+
+    def __init__(self, raw_schemas: Mapping[str, dict]) -> None:
+        """保存原始 payload JSON Schema 索引。"""
+
+        self._raw = dict(raw_schemas)
+        self._compiled: dict[str, Draft202012Validator] = {}
+
+    def __getitem__(self, key: str) -> Draft202012Validator:
+        validator = self._compiled.get(key)
+        if validator is None:
+            raw_schema = self._raw[key]
+            validator = Draft202012Validator(raw_schema)
+            self._compiled[key] = validator
+        return validator
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._raw)
+
+    def __len__(self) -> int:
+        return len(self._raw)
+
+
 class WorkflowNodeRuntimeRegistryLoader:
     """根据统一节点目录与 node pack entrypoint 刷新 workflow 运行时注册表。"""
 
@@ -83,6 +107,13 @@ class WorkflowNodeRuntimeRegistryLoader:
         )
         self._runtime_registry = WorkflowNodeRuntimeRegistry()
         self._module_roots: set[str] = set()
+        self._loaded_node_pack_ids: tuple[str, ...] = ()
+
+    @property
+    def loaded_node_pack_ids(self) -> tuple[str, ...]:
+        """返回本轮实际加载过后端入口的自定义节点包标识。"""
+
+        return self._loaded_node_pack_ids
 
     def refresh(self) -> None:
         """完整登记后再替换运行中的注册表，失败时旧节点和回调仍可用。"""
@@ -129,6 +160,7 @@ class WorkflowNodeRuntimeRegistryLoader:
         register_core_node_handlers(registry)
 
         if not self.load_custom_node_handlers:
+            self._loaded_node_pack_ids = ()
             return
 
         node_definitions_by_pack_key = self._build_node_pack_definition_index()
@@ -176,10 +208,14 @@ class WorkflowNodeRuntimeRegistryLoader:
                 continue
             include(manifest, ())
         algorithms = {}
-        schemas = {}
+        schemas: Mapping[str, Draft202012Validator] = {}
         if packages:
-            schemas = {item.payload_type_id: Draft202012Validator(item.json_schema)
-                       for item in self.node_catalog_registry.get_workflow_payload_contracts()}
+            schemas = _LazyPayloadValidatorMap(
+                {
+                    item.payload_type_id: item.json_schema
+                    for item in self.node_catalog_registry.get_workflow_payload_contracts()
+                }
+            )
         with self._registration_modules(roots | self._module_roots):
             for manifest, node_definitions in packages:
                 register_sdk(
@@ -190,6 +226,9 @@ class WorkflowNodeRuntimeRegistryLoader:
                     schemas, algorithms, registry,
                 )
         self._module_roots = roots
+        self._loaded_node_pack_ids = tuple(
+            sorted({manifest.node_pack_id for manifest, _ in packages})
+        )
 
     def get_runtime_registry(self) -> WorkflowNodeRuntimeRegistry:
         """返回当前 workflow 节点运行时注册表。"""
