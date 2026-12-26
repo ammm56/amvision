@@ -13,8 +13,9 @@ from backend.service.api.rest.v1.routes.workflow_trigger_sources.health import (
 from backend.service.application.workflows.application_lifecycle import WorkflowApplicationLifecycleService
 from backend.service.application.workflows.lifecycle_resource_keys import build_workflow_lifecycle_resource_key
 from backend.service.infrastructure.integrations.modbus import ModbusBitsReadResponse
-from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppRuntime
-from backend.service.infrastructure.db.session import SessionFactory
+from backend.service.domain.workflows.workflow_runtime_records import (
+    WorkflowAppRuntime, WorkflowAppVersion, WorkflowRuntimeRevision,
+)
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.integrations.directory._directory_trigger_support import (
     parse_directory_poll_trigger_config,
@@ -63,7 +64,7 @@ def test_trigger_creation_result_fences_late_requests_and_checks_directories(
     }
     result_path = f"{base}/configuration/creation-result"
     with context.client as client:
-        _save_runtime(context.session_factory, observed_state="stopped")
+        _save_runtime(context, observed_state="stopped")
         lifecycle = WorkflowApplicationLifecycleService(
             session_factory=context.session_factory,
             dataset_storage=context.dataset_storage,
@@ -169,6 +170,7 @@ def test_stopped_directory_trigger_configuration_and_scan_progress(
     context = create_api_test_context(
         tmp_path,
         database_name="trigger-configuration.db",
+        reference_node_root=Path("custom_nodes").resolve(),
         enable_local_buffer_broker=False,
     )
     directory = tmp_path / "incoming"
@@ -483,7 +485,7 @@ def test_workflow_trigger_source_api_manages_first_phase_resource(
     headers = build_test_headers(scopes="workflows:read,workflows:write")
     try:
         with context.client:
-            _save_runtime(context.session_factory, observed_state="stopped")
+            _save_runtime(context, observed_state="stopped")
             create_response = context.client.post(
                 "/api/v1/workflows/trigger-sources",
                 headers=headers,
@@ -574,7 +576,7 @@ def test_workflow_trigger_source_api_manages_first_phase_resource(
                 "/api/v1/workflows/trigger-sources/trigger-source-1/enable",
                 headers=headers,
             )
-            _save_runtime(context.session_factory, observed_state="running")
+            _save_runtime(context, observed_state="running")
             enable_response = context.client.post(
                 "/api/v1/workflows/trigger-sources/trigger-source-1/enable",
                 headers=headers,
@@ -744,7 +746,7 @@ def test_workflow_trigger_source_api_controls_zeromq_adapter(
     bind_endpoint = f"inproc://workflow-trigger-source-{uuid4().hex}"
     try:
         with context.client:
-            _save_runtime(context.session_factory, observed_state="running")
+            _save_runtime(context, observed_state="running")
             create_response = context.client.post(
                 "/api/v1/workflows/trigger-sources",
                 headers=headers,
@@ -876,7 +878,7 @@ def test_workflow_trigger_source_api_defaults_to_sync_reply(
     headers = build_test_headers(scopes="workflows:read,workflows:write")
     try:
         with context.client:
-            _save_runtime(context.session_factory, observed_state="running")
+            _save_runtime(context, observed_state="running")
             create_response = context.client.post(
                 "/api/v1/workflows/trigger-sources",
                 headers=headers,
@@ -895,8 +897,8 @@ def test_workflow_trigger_source_api_defaults_to_sync_reply(
                         "max_message_size_bytes": 16,
                     },
                     "input_binding_mapping": {
-                        "request_image_base64": {
-                            "source": "payload.request_image_base64",
+                        "request_signal": {
+                            "source": "payload.request_signal",
                             "required": False,
                         },
                         "request_image_ref": {
@@ -910,7 +912,7 @@ def test_workflow_trigger_source_api_defaults_to_sync_reply(
     finally:
         context.session_factory.engine.dispose()
 
-    assert create_response.status_code == 201
+    assert create_response.status_code == 201, create_response.text
     payload = create_response.json()
     assert payload["submit_mode"] == "sync"
     assert payload["ack_policy"] == "ack-after-run-finished"
@@ -919,7 +921,7 @@ def test_workflow_trigger_source_api_defaults_to_sync_reply(
     assert "receive_hwm" not in payload["transport_config"]
     assert "send_hwm" not in payload["transport_config"]
     assert "max_message_size_bytes" not in payload["transport_config"]
-    assert payload["input_binding_mapping"]["request_image_base64"]["required"] is False
+    assert payload["input_binding_mapping"]["request_signal"]["required"] is False
     assert payload["input_binding_mapping"]["request_image_ref"]["required"] is False
 
 
@@ -937,7 +939,7 @@ def test_workflow_trigger_source_api_starts_enabled_zeromq_on_create(
     bind_endpoint = f"inproc://workflow-trigger-create-enabled-{uuid4().hex}"
     try:
         with context.client:
-            _save_runtime(context.session_factory, observed_state="running")
+            _save_runtime(context, observed_state="running")
             create_response = context.client.post(
                 "/api/v1/workflows/trigger-sources",
                 headers=headers,
@@ -1026,7 +1028,7 @@ def test_workflow_trigger_source_api_controls_plc_register_adapter(
     headers = build_test_headers(scopes="workflows:read,workflows:write")
     try:
         with context.client:
-            _save_runtime(context.session_factory, observed_state="running")
+            _save_runtime(context, observed_state="running")
             create_response = context.client.post(
                 "/api/v1/workflows/trigger-sources",
                 headers=headers,
@@ -1122,7 +1124,7 @@ def test_workflow_trigger_source_api_controls_directory_poll_adapter(
     headers = build_test_headers(scopes="workflows:read,workflows:write")
     try:
         with context.client:
-            _save_runtime(context.session_factory, observed_state="running")
+            _save_runtime(context, observed_state="running")
             create_response = context.client.post(
                 "/api/v1/workflows/trigger-sources",
                 headers=headers,
@@ -1203,7 +1205,7 @@ def test_workflow_trigger_source_api_controls_directory_watch_adapter(
     headers = build_test_headers(scopes="workflows:read,workflows:write")
     try:
         with context.client:
-            _save_runtime(context.session_factory, observed_state="running")
+            _save_runtime(context, observed_state="running")
             invalid_delivery_response = context.client.post(
                 "/api/v1/workflows/trigger-sources",
                 headers=headers,
@@ -1342,26 +1344,79 @@ def test_workflow_trigger_source_api_controls_directory_watch_adapter(
     assert disable_payload["health_summary"]["adapter_running"] is False
 
 
-def _save_runtime(session_factory: SessionFactory, *, observed_state: str) -> None:
-    """保存测试使用的 WorkflowAppRuntime。
+def test_trigger_rejects_missing_runtime_revision(tmp_path):
+    """缺少版本来源的实例禁止创建触发，返回可定位的冲突且无写入。"""
+    context = create_api_test_context(tmp_path, database_name="no-revision.db", enable_local_buffer_broker=False)
+    headers = build_test_headers(scopes="*")
+    try:
+        with context.client as client:
+            unit = SqlAlchemyUnitOfWork(context.session_factory.create_session())
+            try:
+                unit.workflow_runtime.save_workflow_app_runtime(WorkflowAppRuntime(
+                    workflow_runtime_id="not-published", project_id="project-1",
+                    application_id="app-1", display_name="未发布",
+                    application_snapshot_object_key="app.json", template_snapshot_object_key="template.json",
+                ))
+                unit.commit()
+            finally:
+                unit.close()
+            base = "/api/v1/workflows/trigger-sources"
+            response = client.post(base, headers=headers, json={
+                "project_id": "project-1", "trigger_source_id": "bad-version",
+                "display_name": "无版本来源", "workflow_runtime_id": "not-published",
+                "trigger_kind": "directory-watch", "submit_mode": "async", "result_mode": "event-only",
+                "transport_config": {"directory_path": str(tmp_path)},
+            })
+            assert response.status_code == 409, response.text
+            assert response.json()["error"]["details"]["reason"] == "trigger_runtime_revision_missing"
+            assert client.get(base + "/bad-version", headers=headers).status_code == 404
+    finally:
+        context.session_factory.engine.dispose()
 
-    参数：
-    - session_factory：测试数据库会话工厂。
-    - observed_state：要写入的 runtime 观测状态。
-    """
 
-    unit_of_work = SqlAlchemyUnitOfWork(session_factory.create_session())
+def _save_runtime(context, *, observed_state: str) -> None:
+    """管理接口用固定契约和进程状态替身，完整设备实调见 test_workflow_entry_transports。"""
+    from unittest.mock import Mock
+
+    context.client.app.state.workflow_runtime_worker_manager.is_runtime_available = Mock(
+        return_value=observed_state == "running"
+    )
+    unit_of_work = SqlAlchemyUnitOfWork(context.session_factory.create_session())
     try:
         current = unit_of_work.workflow_runtime.get_workflow_app_runtime(
             "workflow-runtime-1"
         )
         if current is None:
+            context.dataset_storage.write_json("contract.json", {
+                "format_id": "amvision.workflow-app-contract.v1", "application_id": "app-1",
+                "inputs": [{"binding_id": name, "payload_type_id": kind, "required": False} for name, kind in (
+                    ("request_image_base64", "image-base64.v1"), ("request_image_ref", "image-ref.v1"),
+                    ("request_signal", "value.v1"), ("request_batch", "value.v1"),
+                )],
+                "outputs": [{"binding_id": key, "payload_type_id": "value.v1"}
+                            for key in ("http_response", "zeromq_reply", "workflow_result")],
+            })
+            context.dataset_storage.write_json("dependencies.json", {"node_packs": []})
+            unit_of_work.workflow_runtime.add_workflow_app_version(WorkflowAppVersion(
+                workflow_app_version_id="version-1", project_id="project-1", application_id="app-1",
+                version_number=1, display_version="v1", release_notes="", state="published",
+                application_snapshot_object_key="app.json", template_snapshot_object_key="template.json",
+                contract_snapshot_object_key="contract.json", dependency_manifest_object_key="dependencies.json",
+                content_fingerprint="content-1", contract_fingerprint="contract-1",
+            ))
+            unit_of_work.workflow_runtime.add_workflow_runtime_revision(WorkflowRuntimeRevision(
+                workflow_runtime_revision_id="revision-1", workflow_runtime_id="workflow-runtime-1",
+                generation=1, workflow_app_version_id="version-1", state="active",
+                execution_policy_snapshot_object_key=None, expected_snapshot_fingerprint="content-1",
+            ))
             unit_of_work.workflow_runtime.save_workflow_app_runtime(
                 WorkflowAppRuntime(
                     workflow_runtime_id="workflow-runtime-1",
                     project_id="project-1",
                     application_id="app-1",
                     display_name="App Runtime",
+                    revision_generation=1, desired_revision_id="revision-1", active_revision_id="revision-1",
+                    loaded_snapshot_fingerprint="content-1",
                     application_snapshot_object_key="app.json",
                     template_snapshot_object_key="template.json",
                     desired_state=(

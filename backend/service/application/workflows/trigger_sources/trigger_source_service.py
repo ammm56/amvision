@@ -1748,13 +1748,16 @@ class WorkflowTriggerSourceService:
         result_mapping: dict[str, object],
         result_mode: str,
         require_active: bool,
-    ) -> _ValidatedRuntimeContract | None:
+    ) -> _ValidatedRuntimeContract:
         """校验 Trigger 映射与固定 Runtime revision 的公开契约兼容。"""
 
         generation = workflow_runtime.revision_generation
         if generation <= 0:
-            # 旧 Runtime 会由启动迁移补齐版本来源；保留对迁移前测试和恢复期的兼容。
-            return None
+            raise ResourceConflictError(
+                "运行实例没有有效的发布版本，请先选择版本再配置触发入口。",
+                details={"reason": "trigger_runtime_revision_missing",
+                         "workflow_runtime_id": workflow_runtime.workflow_runtime_id},
+            )
         dataset_storage = self.dataset_storage
         if dataset_storage is None:
             raise ServiceConfigurationError(
@@ -2119,13 +2122,11 @@ def _index_contract_bindings(value: object) -> dict[str, dict[str, object]]:
 
 def _with_validated_runtime_contract(
     metadata: dict[str, object],
-    validated_contract: _ValidatedRuntimeContract | None,
+    validated_contract: _ValidatedRuntimeContract,
 ) -> dict[str, object]:
     """把最近一次成功校验的 Runtime version token 写入 Trigger 元数据。"""
 
     payload = dict(metadata)
-    if validated_contract is None:
-        return payload
     payload.update(
         {
             "validated_workflow_runtime_revision_id": (
@@ -2150,7 +2151,7 @@ def _with_validated_runtime_contract(
 
 def _with_validated_trigger_configuration(
     metadata: dict[str, object],
-    validated_contract: _ValidatedRuntimeContract | None,
+    validated_contract: _ValidatedRuntimeContract,
     *,
     trigger_source_id: str,
     trigger_kind: str,
@@ -2165,9 +2166,6 @@ def _with_validated_trigger_configuration(
     """同时固定 Runtime contract token 和不可变 TriggerResponsePlan。"""
 
     payload = _with_validated_runtime_contract(metadata, validated_contract)
-    if validated_contract is None:
-        payload.pop(TRIGGER_RESPONSE_PLAN_METADATA_KEY, None)
-        return payload
     raw_bindings = result_mapping.get("result_bindings")
     result_bindings = tuple(
         item.strip()

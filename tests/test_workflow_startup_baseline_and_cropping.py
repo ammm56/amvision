@@ -1542,6 +1542,55 @@ def _benchmark_model(directory: Path, image: dict):
     return pkg, Path(sample["model"]), {sample["expected"]}
 
 
+def _import_cpu_model(tmp_path, factory, storage, img_binding_payload):
+    """在测试项目创建独立的 CPU 部署副本，绝不操作开发库原实例。"""
+    pkg, onnx_file, expected = _benchmark_model(tmp_path, img_binding_payload)
+    onnx_bytes = onnx_file.read_bytes()
+    transfer = ModelDeploymentTransferService(factory, storage)
+    pkg.model_build = PortableBuild(
+        model_build_id="build-bench-cls",
+        build_format="onnx",
+        runtime_backend="onnxruntime",
+        runtime_precision="fp32",
+    )
+    pkg.deployment.runtime_backend = "onnxruntime"
+    pkg.deployment.runtime_configuration = (
+        serialize_deployment_runtime_configuration(
+            build_default_runtime_configuration(
+                runtime_backend="onnxruntime", device_name="cpu"
+            )
+        )
+    )
+    pkg.inference.checkpoint_file = None
+    pkg.files[0].owner = "build"
+    pkg.files[0].path = "model.onnx"
+    pkg.files[0].logical_name = "model.onnx"
+    pkg.files[0].file_type = "onnx"
+    pkg.files[0].sha256 = hashlib.sha256(onnx_bytes).hexdigest()
+    pkg.files[0].byte_size = len(onnx_bytes)
+    op = transfer.create("project-1", "import")
+    write_package(
+        storage.resolve(f"{transfer.root(op)}/package.zip"),
+        pkg,
+        {"weights": onnx_file},
+    )
+    transfer.uploaded(op["operation_id"])
+    transfer.run(op["operation_id"])
+    ready_op = transfer.get(op["operation_id"])
+    assert ready_op["state"] == "ready", ready_op
+    transfer.commit(
+        op["operation_id"],
+        ImportOptions(
+            analysis_revision=ready_op["analysis_revision"],
+            idempotency_key="bench-cls-import",
+        ),
+    )
+    transfer.run(op["operation_id"])
+    assert transfer.get(op["operation_id"])["state"] == "completed"
+
+    return expected
+
+
 @contextmanager
 def _record_benchmark_failure():
     """在退出 TestClient 之前保留最初的业务失败，避免清理异常覆盖堆栈。"""
@@ -1642,50 +1691,7 @@ def test_startup_timings_memory_and_recovery_benchmark(
             )
 
             # 3) 导入并启动真实 ONNXRuntime CPU 分类模型部署（deployment-1）
-            pkg, onnx_file, expected = _benchmark_model(tmp_path, img_binding_payload)
-            onnx_bytes = onnx_file.read_bytes()
-            transfer = ModelDeploymentTransferService(factory, storage)
-            pkg.model_build = PortableBuild(
-                model_build_id="build-bench-cls",
-                build_format="onnx",
-                runtime_backend="onnxruntime",
-                runtime_precision="fp32",
-            )
-            pkg.deployment.runtime_backend = "onnxruntime"
-            pkg.deployment.runtime_configuration = (
-                serialize_deployment_runtime_configuration(
-                    build_default_runtime_configuration(
-                        runtime_backend="onnxruntime", device_name="cpu"
-                    )
-                )
-            )
-            pkg.inference.checkpoint_file = None
-            pkg.files[0].owner = "build"
-            pkg.files[0].path = "model.onnx"
-            pkg.files[0].logical_name = "model.onnx"
-            pkg.files[0].file_type = "onnx"
-            pkg.files[0].sha256 = hashlib.sha256(onnx_bytes).hexdigest()
-            pkg.files[0].byte_size = len(onnx_bytes)
-            op = transfer.create("project-1", "import")
-            write_package(
-                storage.resolve(f"{transfer.root(op)}/package.zip"),
-                pkg,
-                {"weights": onnx_file},
-            )
-            transfer.uploaded(op["operation_id"])
-            transfer.run(op["operation_id"])
-            ready_op = transfer.get(op["operation_id"])
-            assert ready_op["state"] == "ready", ready_op
-            transfer.commit(
-                op["operation_id"],
-                ImportOptions(
-                    analysis_revision=ready_op["analysis_revision"],
-                    idempotency_key="bench-cls-import",
-                ),
-            )
-            transfer.run(op["operation_id"])
-            assert transfer.get(op["operation_id"])["state"] == "completed"
-
+            expected = _import_cpu_model(tmp_path, factory, storage, img_binding_payload)
             dep_start = client.post(
                 "/api/v1/models/classification/deployment-instances/deployment-1/sync/start",
                 headers=headers,

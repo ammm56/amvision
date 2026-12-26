@@ -38,6 +38,8 @@ class AuthenticatedPrincipal:
     scopes: tuple[str, ...] = ()
     metadata: dict[str, object] = field(default_factory=dict)
     allowed_pages: tuple[str, ...] | None = None
+    # 长连接可据此在凭据到期时停止订阅，无需逐帧查询账号。
+    credential_expires_at: str | None = None
 
 
 def get_optional_principal(request: Request) -> AuthenticatedPrincipal | None:
@@ -389,6 +391,7 @@ def _resolve_principal_from_local_credential(
         project_ids=resolved_credential.user.project_ids,
         scopes=resolved_credential.user.scopes,
         allowed_pages=resolved_credential.user.allowed_pages,
+        credential_expires_at=resolved_credential.expires_at,
         metadata=metadata,
     )
 

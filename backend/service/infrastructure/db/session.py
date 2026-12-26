@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
@@ -45,6 +46,8 @@ class SessionFactory:
         )
         self._configure_sqlite_connection(settings.url)
         self.service_event_bus: object | None = None
+        # 控制服务装配。独立 Worker 和维护命令不持有全局状态采集器。
+        self.on_deployment_status_changed: Callable[[], None] | None = None
         self.training_telemetry_broker: object | None = None
         self.training_telemetry_publisher: object | None = None
         # 仅作为本进程提交后的唤醒提示；持久化 Outbox 和定时扫描仍负责可靠投递。

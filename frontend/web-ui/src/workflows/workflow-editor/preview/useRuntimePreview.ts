@@ -250,6 +250,17 @@ export function useRuntimePreview() {
         const reconnectGeneration = generation
         clearDisplay()
         rendering = false
+        if (event.code === 4403 || event.code === 4401) {
+          snapshot.value = null
+          status.value = 'authUnavailable'
+          if (event.code === 4403) {
+            void session.refreshPermissions()
+            return
+          }
+          // 仅通过只读快照走已有会话刷新流程，绝不重放现场操作。
+          scheduleReconnect(runtimeId, reconnectGeneration)
+          return
+        }
         if (event.code === RUNTIME_PREVIEW_CAPACITY_CLOSE_CODE) {
           status.value = 'capacityExceeded'
           return
@@ -266,6 +277,11 @@ export function useRuntimePreview() {
       if (generation === requestGeneration && monitoredRuntimeId === runtimeId) {
         error.value = cause instanceof Error ? cause.message : String(cause)
         status.value = 'disconnected'
+        if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) {
+          snapshot.value = null
+          clearDisplay()
+          if (cause.status !== 404) status.value = 'authUnavailable'
+        }
         if (shouldRetrySnapshot(cause)) scheduleReconnect(runtimeId, requestGeneration)
       }
     } finally {

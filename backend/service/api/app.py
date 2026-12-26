@@ -469,6 +469,8 @@ def create_app(
         application.state.workbench_lock = Lock()
     application.state.startup_progress = _ProductionStartupView(progress) if production_host and not split_host else progress
     application.state.service_status_monitor = status_monitor
+    # 工作台、SDK 与节点共用部署控制入口。状态变更回执返回前同步一次依赖快照。
+    runtime.session_factory.on_deployment_status_changed = status_monitor.refresh_coalesced
     runtime.workflow_runtime_worker_manager.on_runtime_status_changed = (
         status_monitor.notify_runtime_changed
     )

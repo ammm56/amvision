@@ -180,6 +180,41 @@ describe('runtime preview reconnect', () => {
     wrapper.unmount()
   })
 
+  it('长断线后只订阅新运行版本，忽略旧连接的迟到帧', async () => {
+    const prior = buildSnapshot('worker-a', 'running')
+    const next = { ...buildSnapshot('worker-b', 'running'), runtime_generation: prior.runtime_generation + 1 }
+    previewMocks.apiRequest.mockResolvedValueOnce(prior).mockRejectedValue(new ApiError(0, { message: '离线' }))
+    let preview!: ReturnType<typeof useRuntimePreview>
+    const wrapper = mount(defineComponent({
+      setup() {
+        preview = useRuntimePreview()
+        return () => h('div')
+      },
+    }))
+    await preview.load(prior.workflow_runtime_id)
+    const previous = FakeWebSocket.instances[0]!
+    previous.emitMessage(buildFrame(prior, 1, 'first'))
+    await flushPromises()
+    previous.emitClose()
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(preview.lastRun.value).toBeNull()
+    expect(preview.status.value).toBe('disconnected')
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    previewMocks.apiRequest.mockResolvedValue(next)
+    await vi.advanceTimersByTimeAsync(10_000)
+    const current = FakeWebSocket.instances[1]!
+    current.emitMessage({ state: 'connected' })
+    previous.emitMessage(buildFrame(prior, 2, 'late'))
+    await flushPromises()
+    expect(preview.status.value).toBe('waiting')
+    expect(preview.lastRun.value).toBeNull()
+    current.emitMessage(buildFrame(next, 1, 'fresh'))
+    await flushPromises()
+    expect(preview.lastRun.value?.workflow_run_id).toBe('fresh')
+    expect(previewMocks.apiRequest.mock.calls.every(([url]) => url.endsWith('/preview-snapshot'))).toBe(true)
+    wrapper.unmount()
+  })
+
   it('does not retry a permanent missing-runtime response', async () => {
     previewMocks.apiRequest.mockRejectedValue(new ApiError(404, { message: 'missing' }))
     let preview: ReturnType<typeof useRuntimePreview> | null = null
@@ -297,6 +332,33 @@ describe('runtime preview reconnect', () => {
     await preview!.load(current.workflow_runtime_id)
 
     expect(preview!.lastRun.value).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('撤权时立即移除界面与旧结果，停止自动重连并重新读取权限', async () => {
+    const current = buildSnapshot('worker-1', 'running')
+    previewMocks.apiRequest.mockResolvedValue(current)
+    const permissions = vi.spyOn(useSessionStore(), 'refreshPermissions').mockResolvedValue()
+    let preview!: ReturnType<typeof useRuntimePreview>
+    const wrapper = mount(defineComponent({
+      setup() {
+        preview = useRuntimePreview()
+        return () => h('div')
+      },
+    }))
+    await preview.load(current.workflow_runtime_id)
+    const socket = FakeWebSocket.instances[0]!
+    socket.emitMessage(buildFrame(current, 1, 'run-old'))
+    await flushPromises()
+    expect(preview.lastRun.value?.workflow_run_id).toBe('run-old')
+    socket.emitClose(4403)
+    socket.emitMessage(buildFrame(current, 2, 'late'))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(preview.status.value).toBe('authUnavailable')
+    expect(preview.snapshot.value).toBeNull()
+    expect(preview.lastRun.value).toBeNull()
+    expect(permissions).toHaveBeenCalledOnce()
+    expect(previewMocks.apiRequest).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 

@@ -473,3 +473,60 @@ def test_multi_terminal_concurrency_and_combined_fault_matrix(tmp_path: Path) ->
             assert client.post(BASE + rid + "/stop", headers=headers).status_code == 200
     finally:
         ctx.session_factory.engine.dispose()
+
+
+def test_model_stop_fences_two_sessions_before_resuming(tmp_path):
+    """两位操作员看到一致的依赖状态。部署停止后不能通过调用自动恢复，重启后结果一致。"""
+    import base64
+
+    from tests.api_test_support import build_bearer_headers, build_valid_test_png_bytes, issue_test_user_token
+    from tests.test_workflow_startup_baseline_and_cropping import _build_model_deployment_app, _import_cpu_model
+
+    ctx = create_api_test_context(tmp_path, database_name="model-availability.db", enable_local_buffer_broker=True)
+    admin = build_test_headers(scopes="*")
+    dep = "/api/v1/models/classification/deployment-instances/deployment-1/sync/"
+    image = {"image_base64": base64.b64encode(build_valid_test_png_bytes()).decode(), "media_type": "image/png"}
+    try:
+        with ctx.client as client:
+            expected = _import_cpu_model(tmp_path, ctx.session_factory, ctx.dataset_storage, image)
+            start = client.post(dep + "start", headers=admin)
+            assert start.is_success, start.text
+            docs = LocalWorkflowJsonService(dataset_storage=ctx.dataset_storage,
+                                            node_catalog_registry=client.app.state.node_catalog_registry)
+            graph, app = _build_model_deployment_app("deployment-1")
+            docs.save_template(project_id="project-1", template=graph)
+            docs.save_application(project_id="project-1", application=app)
+            rid = _create_and_start_runtime(client=client, headers=admin,
+                application_id=app.application_id, display_name="部署可用性验证")
+            root = BASE + rid
+            operators = [build_bearer_headers(issue_test_user_token(
+                ctx.session_factory, username=f"operator-{n}", project_ids=("project-1",),
+                scopes=("workflows:read", "workflows:invoke", "models:read", "models:invoke"),
+            )) for n in range(2)]
+
+            def check(online):
+                """先核对状态快照，再经正式运行入口发起请求。"""
+                results = []
+                for headers in operators:
+                    status = client.get(root + "/status?project_id=project-1", headers=headers)
+                    assert status.status_code == (200 if online else 503), status.text[:900]
+                    response = client.post(root + "/invoke?response_mode=run", headers=headers,
+                        json={"input_bindings": {"request_image_base64": image}})
+                    if not online:
+                        assert response.status_code == 409, response.text[:900]
+                        continue
+                    assert response.is_success and response.json()["state"] == "succeeded", response.text[:900]
+                    items = response.json()["outputs"]["categories"]["items"]
+                    assert items[0]["class_name"] in expected, items
+                    results.append(items)
+                return results
+
+            before = check(True)
+            assert client.post(dep + "stop", headers=admin).is_success
+            check(False)
+            assert client.post(dep + "start", headers=admin).is_success
+            assert check(True) == before
+            assert client.post(root + "/stop", headers=admin).is_success
+            assert client.post(dep + "stop", headers=admin).is_success
+    finally:
+        ctx.session_factory.engine.dispose()

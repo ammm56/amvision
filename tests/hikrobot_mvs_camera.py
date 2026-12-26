@@ -437,3 +437,54 @@ class TimedCamera(LoggedCamera):
                     )
                 _camera_marks.clear()
         return FakeCamera.event(self, key)
+
+
+class MultiSerialCamera(FakeCamera):
+    """以实际打开的设备序列号编码像素，归还帧时沿用原替身的清零操作。"""
+
+    def MV_CC_EnumDevices(self, mask, devices):
+        devices.pDeviceInfo = []
+        if 1 & mask:
+            for index in range(10):
+                serial = f"cam-{index}".encode() + b"\0"
+                item = Obj(chSerialNumber=serial, chModelName=b"MV-SIM-10")
+                devices.pDeviceInfo.append(Obj(contents=Obj(nTLayerType=1, SpecialInfo=Obj(stGigEInfo=item))))
+        devices.nDeviceNum = len(devices.pDeviceInfo)
+        return self.event("enum")
+
+    def MV_CC_CreateHandle(self, device):
+        self.index = int(device.SpecialInfo.stGigEInfo.chSerialNumber.rstrip(b"\0").split(b"-")[1])
+        self.exposures = self.released = 0
+        return super().MV_CC_CreateHandle(device)
+
+    def MV_CC_IsDeviceConnected(self):
+        return True
+
+    def MV_CC_SetCommandValue(self, command):
+        self.exposures += 1
+        return super().MV_CC_SetCommandValue(command)
+
+    def MV_CC_GetImageBuffer(self, frame, timeout):
+        code = super().MV_CC_GetImageBuffer(frame, timeout)
+        if not code:
+            seq = self.exposures
+            frame.stFrameInfo.nFrameNum = seq
+            frame.stFrameInfo.nDevTimeStampLow = seq
+            ctypes.memset(frame.pBufAddr, 1 + self.index * 25 + (seq - 1) % 25, len(self.buffer))
+        return code
+
+    def MV_CC_FreeImageBuffer(self, frame):
+        """长测只累计曝光与归还次数，避免替身保留每帧的参数和调用历史。"""
+        code = super().MV_CC_FreeImageBuffer(frame)
+        if not code:
+            self.released += 1
+        self.shots.clear()
+        self.events.clear()
+        self.waits.clear()
+        return code
+
+    def MV_CC_CloseDevice(self):
+        path = Path(os.environ["AMVAR_MVS_STATE_DIR"]) / f"cam-{self.index}"
+        with path.open("x", encoding="ascii") as stream:
+            stream.write(f"{self.exposures}/{self.released}")
+        return super().MV_CC_CloseDevice()

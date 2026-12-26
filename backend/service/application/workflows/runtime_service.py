@@ -589,7 +589,9 @@ class WorkflowRuntimeService:
     ) -> dict[str, object]:
         """读取实际激活版本的只读图；未激活时仅展示选定版本，不启动 Runtime。"""
         runtime = self.get_workflow_app_runtime(workflow_runtime_id)
-        revision_id = runtime.active_revision_id or runtime.desired_revision_id
+        # 停机后保留上次激活记录用于追溯。预览应跟随本次选择，不能复用历史 Worker。
+        active = runtime.observed_state == "running" and runtime.active_revision_id is not None
+        revision_id = runtime.active_revision_id if active else runtime.desired_revision_id
         if revision_id is None:
             raise InvalidRequestError("Runtime 尚未选择发布版本")
         revision = self.get_workflow_runtime_revision(workflow_runtime_id, revision_id)
@@ -638,9 +640,9 @@ class WorkflowRuntimeService:
 
         routes = published_routes(contract) or {}
         groups = {}
-        preview_worker_id = runtime.worker_instance_id
+        preview_worker_id = runtime.worker_instance_id if active else None
         if len({item["group_id"] for item in routes.values()}) > 1:
-            observed = self.worker_manager.observe_runtime(workflow_runtime_id)
+            observed = self.worker_manager.observe_runtime(workflow_runtime_id) if active else {}
             workers = {}
             if (observed.get("revision_id") == revision_id and observed.get("generation") == revision.generation
                     and observed.get("fingerprint") == revision.expected_snapshot_fingerprint):
@@ -664,7 +666,7 @@ class WorkflowRuntimeService:
             "execution_groups": list(groups.values()),
             "snapshot_fingerprint": revision.expected_snapshot_fingerprint,
             "observed_state": runtime.observed_state,
-            "active": runtime.active_revision_id == revision_id,
+            "active": active,
             "project_id": runtime.project_id,
             "application_id": runtime.application_id,
             "display_name": runtime.display_name,

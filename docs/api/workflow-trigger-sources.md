@@ -62,7 +62,7 @@ DELETE /api/v1/workflows/trigger-sources/{trigger_source_id}/stopped
 
 `PATCH /{trigger_source_id}/configuration` 需要 `workflows:write`。请求包含 `expected_updated_at`、`expected_runtime_revision_id`、`operation_id`，以及完整的可编辑字段 `display_name`、`transport_config`、`input_binding_mapping`、`result_mapping`、`default_execution_metadata`、`result_mode` 和 `reply_timeout_seconds`。入口 ID、项目、协议及启停状态在该接口中固定。
 
-服务在入口和实例的生命周期锁内复核停用状态、入口更新时间及已发布输入输出定义。入口变化返回 409，`details.reason` 为 `trigger_configuration_changed`。实例版本变化返回 `trigger_runtime_revision_changed`。保存结果不明时，查询入口详情并核对 `metadata.configuration_operation_id`。
+服务在入口和实例的生命周期锁内复核停用状态、入口更新时间及已发布输入输出定义。入口变化返回 409，`details.reason` 为 `trigger_configuration_changed`。实例版本变化返回 `trigger_runtime_revision_changed`。创建、修改或启用入口时，实例没有有效修订代次会返回 409，原因是 `trigger_runtime_revision_missing`。先在应用详情选定发布版本，再重新核对映射。保存结果不明时，查询入口详情并核对 `metadata.configuration_operation_id`。
 
 详情返回 `runtime_reference_state` 和 `protocol_available`，分别表示关联实例状态和当前协议是否注册。原实例明确不存在时，可在停用后传入同项目的新 `workflow_runtime_id` 并核对新版本映射。旧实例仍存在或不可见时拒绝改绑。
 

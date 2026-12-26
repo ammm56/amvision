@@ -14,9 +14,16 @@ from amvar_node_sdk.devices import (
     DeviceOutcomeUnknown, DeviceTimeout,
 )
 
+class FrameUnavailable(DeviceInputError):
+    """最近帧不存在或已过期。只传错误类型，不转发第三方消息。"""
+
+    description = "尚无有效帧或最近帧已过期，请核对采集状态和通道有效期"
+
+
 _MAX_MESSAGE = 2 * 1024 * 1024
 _ERRORS = {kind.__name__: kind for kind in (
     DeviceBusy, DeviceCancelled, DeviceConflict, DeviceFault, DeviceInputError, DeviceOutcomeUnknown, DeviceTimeout,
+    FrameUnavailable,
 )}
 _MESSAGES = {
     "DeviceBusy": "设备忙，请稍后重试",
@@ -24,6 +31,7 @@ _MESSAGES = {
     "DeviceConflict": "设备被占用或使用权已失效",
     "DeviceFault": "项目设备不可用，请核对连接和驱动",
     "DeviceInputError": "设备绑定、通道权限或参数无效",
+    "FrameUnavailable": FrameUnavailable.description,
     "DeviceOutcomeUnknown": "设备动作结果未知，请核对设备状态，禁止直接重复执行",
     "DeviceTimeout": "设备操作等待超时，未发送",
 }

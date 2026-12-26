@@ -261,22 +261,6 @@ def _install_full_worker_custom_nodes(root: Path) -> Path:
     fixture = fixture.replace(
         "from custom_nodes.hikrobot_mvs_nodes.backend.features", "from .features"
     ).replace("from custom_nodes.hikrobot_mvs_nodes.spec", "from ..spec")
-    fixture += (
-        "\n\nclass MultiSerialCamera(FakeCamera):\n"
-        "    def MV_CC_EnumDevices(self, mask, devices):\n"
-        "        devices.pDeviceInfo = []\n"
-        "        if 1 & mask:\n"
-        "            for idx in range(10):\n"
-        "                serial = f'cam-{idx}'.encode() + b'\\0'\n"
-        "                item = Obj(chSerialNumber=serial, chModelName=b'MV-SIM-10')\n"
-        "                devices.pDeviceInfo.append(\n"
-        "                    Obj(contents=Obj(nTLayerType=1, SpecialInfo=Obj(stGigEInfo=item)))\n"
-        "                )\n"
-        "        devices.nDeviceNum = len(devices.pDeviceInfo)\n"
-        "        return self.event('enum')\n\n"
-        "    def MV_CC_IsDeviceConnected(self):\n"
-        "        return True\n"
-    )
     (cam_pack / "backend/camera_fixture.py").write_text(fixture, encoding="utf-8")
 
     entry_path = cam_pack / "backend/entry.py"
@@ -301,7 +285,8 @@ def _install_full_worker_custom_nodes(root: Path) -> Path:
 
 def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
     """全链路正式 Worker 混测：2 台 PLC（48 点位）+ 10 路相机全部经正式 Worker 与 LocalBufferBroker 采集。"""
-    from pathlib import Path
+    from contextlib import ExitStack
+    from urllib.parse import urlencode
 
     from starlette.requests import Request
 
@@ -328,6 +313,9 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
     assert duration >= 10
     monkeypatch.setenv("AMVAR_MVS_STATE_DIR", str(tmp_path / "mvs-state"))
     custom_root = _install_full_worker_custom_nodes(tmp_path)
+    count = int(os.getenv("AMVAR_TEST_CAMERAS", "10"))
+    assert count in (1, 10)
+    (tmp_path / "mvs-state").mkdir()
 
     ctx = create_api_test_context(
         tmp_path,
@@ -337,9 +325,10 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
     )
     headers = build_test_headers(scopes="workflows:read,workflows:write")
     try:
-        with simulated_plc() as plc_a, simulated_plc("127.0.0.2", plc_a.port) as plc_b, ctx.client as client:
+        with simulated_plc() as plc_a, simulated_plc("127.0.0.2", plc_a.port) as plc_b, ctx.client as client, ExitStack() as stack:
             dev_api = "/api/v1/workflows/projects/project-1/devices"
             for idx, plc in enumerate((plc_a, plc_b)):
+                plc.registers.update({(1, i): idx * 100 + i for i in range(24)})
                 dev = ProjectDevice(
                     device_id=f"plc-{idx}",
                     name=f"产线 PLC {idx}",
@@ -358,7 +347,7 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
                 r = client.put(f"{dev_api}/plc-{idx}", json=dev.model_dump(), headers=headers)
                 assert r.status_code == 200, r.text
 
-            for cam_idx in range(10):
+            for cam_idx in range(count):
                 cam_dev = ProjectDevice(
                     device_id=f"cam-{cam_idx}",
                     name=f"工位相机 {cam_idx}",
@@ -418,7 +407,14 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
                     )
                 )
 
-            for cam_idx in range(10):
+                nodes.append(WorkflowGraphNode(node_id=f"save_{idx}", node_type_id="core.logic.project.set",
+                                              parameters={"name": f"measurements_{idx}"}))
+                edges.append(WorkflowGraphEdge(edge_id=f"state_{idx}", source_node_id=f"plc_read_{idx}",
+                    source_port="result", target_node_id=f"save_{idx}", target_port="value"))
+
+            outputs = []
+            displays = []
+            for cam_idx in range(count):
                 grp = "cam_group_1" if cam_idx < 5 else "cam_group_2"
                 nodes.extend(
                     [
@@ -454,6 +450,14 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
                     )
                 )
 
+                view = f"image_{cam_idx}"
+                nodes.append(WorkflowGraphNode(node_id=view, node_type_id="custom.amvar.ui.image-preview"))
+                edges.append(WorkflowGraphEdge(edge_id=f"show_{cam_idx}", source_node_id=f"cam_acq_{cam_idx}",
+                                               source_port="image", target_node_id=view, target_port="image"))
+                displays.append({"node_id": view, "output_port": "body", "title": f"相机 {cam_idx}", "size": "medium"})
+                outputs.append(WorkflowGraphOutput(output_id=f"meta_{cam_idx}", display_name=f"采集 {cam_idx}",
+                    payload_type_id="value.v1", source_node_id=f"cam_acq_{cam_idx}", source_port="result"))
+
             tpl = WorkflowGraphTemplate(
                 template_id="full-worker-mixed-tpl",
                 template_version="1.0.0",
@@ -461,13 +465,13 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
                 nodes=tuple(nodes),
                 edges=tuple(edges),
                 template_inputs=(),
-                template_outputs=(),
+                template_outputs=tuple(outputs),
                 metadata={
                     "execution_groups": [
                         {"group_id": "plc_group_a", "name": "PLC A 采集组", "required": False},
                         {"group_id": "plc_group_b", "name": "PLC B 采集组", "required": False},
                         {"group_id": "cam_group_1", "name": "相机 0-4 采集组", "required": False},
-                        {"group_id": "cam_group_2", "name": "相机 5-9 采集组", "required": False},
+                        *([{"group_id": "cam_group_2", "name": "相机 5-9 采集组", "required": False}] if count > 5 else []),
                     ]
                 },
             )
@@ -479,8 +483,10 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
                     template_version=tpl.template_version,
                     source_uri=f"templates/{tpl.template_id}/1.0.0.json",
                 ),
-                bindings=(),
-                metadata={"project_id": "project-1"},
+                bindings=tuple(FlowApplicationBinding(binding_id=o.output_id, direction="output",
+                    template_port_id=o.output_id, binding_kind="http-response") for o in outputs),
+                metadata={"project_id": "project-1", "app_mode": {
+                    "format_id": "amvision.workflow-app-mode.v2", "title": "采集", "displays": displays}},
             )
             docs = LocalWorkflowJsonService(
                 dataset_storage=ctx.dataset_storage,
@@ -500,16 +506,108 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
             )
             manager = service.worker_manager
             members = manager._groups[rid].members
-            assert set(members.keys()) == {"plc_group_a", "plc_group_b", "cam_group_1", "cam_group_2"}
+            # 独立应用复用已有资源，只消费最近相机帧，不发起额外曝光。
+            from tests.test_workflow_project_device_runtime import device_graph
+
+            def start_reader(name, *, camera):
+                graph, reader = device_graph(name, device_id="cam-0" if camera else "plc-1")
+                resource, read, entry = graph.nodes
+                if camera:
+                    resource = resource.model_copy(update={"node_type_id": "custom.device.hikrobot-mvs",
+                        "parameters": {"device_id": "cam-0", "driver": "hikrobot-mvs"}})
+                    read = read.model_copy(update={"node_type_id": "custom.hikrobot.mvs-latest-frame",
+                                                   "parameters": {"channel": "shot"}})
+                else:
+                    read = read.model_copy(update={"parameters": {"channel": "block24", "wait_ms": 200}})
+                graph = graph.model_copy(update={"nodes": (resource, read, entry)})
+                docs.save_template(project_id="project-1", template=graph)
+                docs.save_application(project_id="project-1", application=reader)
+                return _create_and_start_runtime(client=client, headers=headers,
+                    application_id=reader.application_id, display_name=name)
+
+            def sample(reader_id, *, expired=False):
+                response = client.post(f"/api/v1/workflows/app-runtimes/{reader_id}/invoke?response_mode=run",
+                                       headers=headers, json={})
+                if expired:
+                    assert response.is_success and response.json()["state"] == "failed", response.text
+                    assert "有效帧" in response.json()["error"]["message"], response.json()["error"]
+                    return
+                assert response.is_success and response.json()["state"] == "succeeded", response.text[:2000]
+                return response.json()["outputs"]["point"]["value"]
+
+            viewer = start_reader("viewer", camera=True)
+            monitor = start_reader("monitor", camera=False)
+            sample(viewer, expired=True)
+            monitor_reading = sample(monitor)
+            assert monitor_reading["value"] == list(range(100, 124)), monitor_reading
+            assert plc_b.opens == 1
+            pool = stack.enter_context(ThreadPoolExecutor(2))
+            base = f"/api/v1/workflows/app-runtimes/{rid}"
+            snap = client.get(base + "/preview-snapshot", headers=headers).json()
+            assert len(snap["app_mode"]["displays"]) == count, snap
+            streams = {}
+            for group in snap["execution_groups"]:
+                gid = group["group_id"]
+                if not gid.startswith("cam_group_"):
+                    continue
+                query = {k: snap[k] for k in ("workflow_runtime_id", "workflow_runtime_revision_id", "runtime_generation")}
+                query["worker_instance_id"] = group["worker_instance_id"]
+                ws = stack.enter_context(client.websocket_connect(
+                    "/ws/v1/workflows/app-runtimes/preview?" + urlencode(query), headers=headers))
+                assert ws.receive_json()["state"] == "connected"
+                streams[gid] = ws
+            assert len(streams) == (2 if count > 5 else 1)
+            broker = client.app.state.local_buffer_broker_supervisor
+            connections, previous = {}, {}
             processes = [psutil.Process(h.process.pid) for h in members.values()]
             baseline_rss = [p.memory_info().rss for p in processes]
 
-            cam_ok = [0] * 10
+            cam_ok = [0] * count
             cam_latencies_ms: list[float] = []
             start_t = monotonic()
             rounds = 0
             fault_injected = False
             fault_call_no = 0
+            first_generation = None
+            recovery_s = None
+            allowed = {str(i): ("get", f"measurements_{i}", False) for i in (0, 1)}
+            last_report = 0
+
+            def capture_group(gid, indices, seq):
+                """一个组只允许一个在途请求，收到显示后再请求下一帧。"""
+                from time import time
+                ws = streams[gid]
+                channel = members[gid].preview_channel
+                for ci in indices:
+                    until = monotonic() + 3
+                    while not channel.observed.is_set() and monotonic() < until:
+                        sleep(0.002)
+                    assert channel.observed.is_set(), gid
+                    t0 = monotonic()
+                    before = time()
+                    resp = client.post(
+                        f"{base}/entries/cam_evt_{ci}/events",
+                        json={"sequence": seq, "value": {"round": seq}}, headers=headers,
+                    )
+                    assert resp.status_code == 200, resp.text
+                    result = resp.json()
+                    assert result["state"] == "succeeded", result
+                    cam_latencies_ms.append((monotonic() - t0) * 1000)
+                    meta = result["outputs"][f"meta_{ci}"]["value"]
+                    assert before <= meta["timestamp"] <= time() and meta["timestamp"] > previous.get(ci, 0)
+                    previous[ci] = meta["timestamp"]
+                    assert connections.setdefault(ci, meta["connection_id"]) == meta["connection_id"]
+                    assert int(meta["frame_number"]) == meta["sequence"] == seq, meta
+                    if ci == 0:
+                        # 立即取本通道最近帧，不等待其余九路采集耗尽本通道的有效期。
+                        latest = sample(viewer)
+                        assert latest["connection_id"] == connections[0] and latest["sequence"] == seq, latest
+                        assert latest["timestamp"] == previous[0]
+                    frame = ws.receive_json()
+                    ws.send_text("ready")
+                    _check_display(frame, result, ci, seq)
+                    cam_ok[ci] += 1
+
             while monotonic() - start_t < duration:
                 rounds += 1
                 if not fault_injected and monotonic() - start_t >= duration / 3.0:
@@ -517,25 +615,30 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
                         fault_call_no = len(plc_a.calls) + 1
                         plc_a.faults[fault_call_no] = "drop"
                     fault_injected = True
+                    failure_time = monotonic()
 
-                # 并行触发 2 个相机执行组按轮次遍历全部 10 路相机（全部经正式 Worker + LocalBufferBroker）
-                def trigger_cam_group(cam_indices: tuple[int, ...], seq: int):
-                    for ci in cam_indices:
-                        t0 = monotonic()
-                        resp = client.post(
-                            f"/api/v1/workflows/app-runtimes/{rid}/entries/cam_evt_{ci}/events",
-                            json={"sequence": seq, "value": {"round": seq}},
-                            headers=headers,
-                        )
-                        assert resp.status_code == 200, f"cam-{ci} failed: {resp.text}"
-                        cam_ok[ci] += 1
-                        cam_latencies_ms.append((monotonic() - t0) * 1000.0)
-
-                with ThreadPoolExecutor(max_workers=2) as pool:
-                    f1 = pool.submit(trigger_cam_group, (0, 1, 2, 3, 4), rounds)
-                    f2 = pool.submit(trigger_cam_group, (5, 6, 7, 8, 9), rounds)
-                    f1.result()
-                    f2.result()
+                jobs = [pool.submit(capture_group, f"cam_group_{i // 5 + 1}", range(i, min(i+5, count)), rounds)
+                        for i in range(0, count, 5)]
+                for job in jobs:
+                    job.result(timeout=15)
+                assert len(set(connections.values())) == count
+                values = manager.project_runtime.variables.snapshot("project-1", allowed)
+                if monotonic() - start_t > 2:
+                    assert len(values) == 2, values
+                    for i in (0, 1):
+                        assert values[str(i)]["value"] == list(range(i*100, i*100+24)), values
+                    assert values["1"]["connection_id"] == monitor_reading["connection_id"]
+                    if not fault_injected:
+                        first_generation = values["0"]["connection_id"]
+                    elif not recovery_s and first_generation != values["0"]["connection_id"]:
+                        recovery_s = monotonic() - failure_time
+                    if monotonic() - last_report > 30:
+                        assert sample(monitor)["connection_id"] == monitor_reading["connection_id"]
+                        last_report = monotonic()
+                        print({"elapsed": round(last_report - start_t, 2), "frames": sum(cam_ok),
+                               "plc_samples": [row["sequence"] for row in values.values()],
+                               "recover_s": recovery_s}, flush=True)
+                assert broker.get_status()["active_lease_count"] == 0
                 sleep(0.2)
 
             stats = {k: dict(h.interval_stats) for k, h in members.items() if h.interval_stats}
@@ -547,6 +650,7 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
             summary = {
                 "duration_s": round(monotonic() - start_t, 2),
                 "rounds": rounds,
+                "plc_a_recovery_s": recovery_s,
                 "plc_a_calls": len(plc_a.calls),
                 "plc_b_calls": len(plc_b.calls),
                 "plc_a_opens": plc_a.opens,
@@ -557,21 +661,52 @@ def test_full_worker_mixed_devices_and_cameras(tmp_path, monkeypatch):
                 "camera_worker_p99_ms": round(sorted_cam[int(0.99 * (len(sorted_cam) - 1))], 2),
                 "worker_rss_delta_mib": rss_delta_mib,
             }
-            print("\n=== FULL WORKER MIXED DEVICES & 10 CAMERAS ===")
+            print(f"\n=== FULL WORKER MIXED DEVICES & {count} CAMERAS ===")
             print(summary, flush=True)
 
-            assert plc_a.opens >= 2, "PLC A 掉线后应触发重连恢复"
+            assert first_generation and recovery_s is not None
+            assert plc_a.opens == 2, "PLC A 掉线后应触发重连恢复"
             assert plc_b.opens == 1
             assert len(plc_a.calls) > fault_call_no
             assert all(c == rounds for c in cam_ok)
+            assert all(len(plc.calls) >= duration * 0.8 for plc in (plc_a, plc_b))
+            assert stats["plc_group_b"]["interval:plc_tick_1"]["failed"] == 0
             assert all(call[3:] == (3, 0, 24) for plc in (plc_a, plc_b) for call in plc.calls)
 
+            sleep(2.05)
+            sample(viewer, expired=True)
+            stack.close()
             stop_resp = client.post(
                 f"/api/v1/workflows/app-runtimes/{rid}/stop",
                 headers=headers,
             )
             assert stop_resp.status_code == 200, stop_resp.text
-            assert all(plc.wait_for(lambda p=plc: p.opens == p.closes) for plc in (plc_a, plc_b))
+            assert plc_a.wait_for(lambda: plc_a.opens == plc_a.closes)
+            assert sample(monitor)["connection_id"] == monitor_reading["connection_id"]
+            for reader_id in (monitor, viewer):
+                assert client.post(f"/api/v1/workflows/app-runtimes/{reader_id}/stop", headers=headers).is_success
+            assert plc_b.wait_for(lambda: plc_b.closes == 1)
             assert not manager.project_runtime._hosts
+            status = broker.get_status()
+            assert status["active_lease_count"] == status["allocated_capacity_bytes"] == 0
+            assert status["quarantined_capacity_bytes"] == status["revoking_capacity_bytes"] == 0
+            for ci in range(count):
+                assert (tmp_path / "mvs-state" / f"cam-{ci}").read_text() == f"{rounds}/{rounds}"
     finally:
         ctx.session_factory.engine.dispose()
+
+def _check_display(frame, result, index, seq):
+    """从工作台预览协议解码最终像素，排除陈旧帧、跨路串帧及归还后的黑图。"""
+    from base64 import b64decode
+    from io import BytesIO
+
+    from PIL import Image
+
+    assert frame["workflow_run_id"] == result["workflow_run_id"], frame
+    assert frame["state"] == "succeeded" and not frame.get("display_error"), frame
+    record, = frame["displays"]
+    assert record["node_id"] == f"image_{index}"
+    with Image.open(BytesIO(b64decode(record["payload"]["image"]["image_base64"]))) as image:
+        assert image.size == (12, 8)
+        expected = 1 + index * 25 + (seq - 1) % 25
+        assert image.convert("L").getextrema() == (expected, expected)

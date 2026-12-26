@@ -6,9 +6,13 @@ Runtime 监视显示实际发布图中 Image、Value、Table、Gallery Preview �
 
 在 Workflow App 详情的 Runtime 区域选择实例，点击“Runtime 监视”，进入 `/workflows/runtime/{workflow_runtime_id}/monitor`。画布可平移、缩放和打开图片/JSON/表格查看器；节点、参数和公开输入输出只读。说明节点复用安全 Markdown 渲染。打开、刷新或关闭页面不执行 Workflow，不启停 Runtime/Trigger。
 
+运行中的实例显示实际激活的发布版本。停止、启动失败或等待启动时显示选定版本，快照不带可订阅的 Worker 身份。停机后切版或回滚无需启动实例即可检查新布局，上次运行记录仍对应原版本。
+
 监视快照只附带当前发布图实际引用、且定义摘要与该发布版本依赖清单一致的节点定义，不读取全量节点目录，也不解析编辑器动态参数枚举。定义已变化或缺失时不把当前目录静默套到旧发布图上，画布改用 Template 连线和 App binding 回退显示并给出提示。编辑画布仍按原方式读取当前目录，因此打开监视页不会仅为设备/精度下拉选项在 Backend 中加载 Torch/CUDA。
 
-页面初始等待下一次实际执行，没有历史回放。停止、重启、异常恢复或短暂断线期间，仍打开的监视页面按 2、4、8、10 秒封顶退避重新读取权威 Runtime 快照；连接成功后重置退避。Runtime 恢复正常后按新的 Worker 身份自动连接。Worker 身份或发布版本变化时清除旧代显示并重置消息序号，普通网络重连和同一 Worker 的手动刷新保留最近一次完成画面。页面关闭后立即停止重连。连接超过 10 秒没有收到 `connected` 确认时主动断开并重试。该过程不补发历史、不调用 Workflow，也不进入 Runtime 或 Trigger 的业务路径。
+页面初始等待下一次实际执行。网络中断时清除读数和趋势，按 2、4、8、10 秒封顶的间隔重新读取快照，连接成功后重置间隔。超过 10 秒没有收到 `connected` 确认时主动断开并重试。同一 Worker 的手动刷新可保留最近一次完成画面。切版和组恢复后只接受当前 Worker 的新帧，不补发历史，不重试操作。
+
+本地账号退出或凭据过期后，已建立的预览 WebSocket 以 4401 关闭。工作台清空显示，只允许通过快照请求尝试恢复登录会话。失去读取权限或项目可见性时以 4403 关闭，清除现场布局并停止自动重连。未受影响的账号继续接收。服务复用账号事件通知，每 30 秒复核一次以覆盖遗漏通知，不逐帧查询数据库。握手时无效凭据沿用原 HTTP 401。
 
 轻量 App Mode 已实现：编辑画布配置需要显示的 Preview 输出，发布后从选定 Runtime 进入 `/workflows/runtime/{workflow_runtime_id}/app-mode`。页面自动呈现当前发布版 App Entry 的全部公开输入，并复用本页描述的观察连接显示实际 Runtime 结果；不创建第二条消息协议。逐节点进度与强制终止终态明确不纳入当前范围，当前实现和验收边界见 [Runtime 显示与 App Mode](../architecture/workflows/runtime-display.md)。
 
@@ -16,7 +20,7 @@ Runtime 监视显示实际发布图中 Image、Value、Table、Gallery Preview �
 
 `custom.amvar.ui.image-preview` 的可选 `presentation` 输入通过 `response-body.v1` 连线接受 `type=value-display` 的正文，输出的 `type=image-preview` Body 可携带同名 `presentation`。该字段只包含显示元数据，不包含另一个图片载荷。未连接时不输出 presentation，也不查找其他节点结果。运行和传输协议继续为 v1，业务响应绑定不变。
 
-应用模式的 `displays[]` 只包含 node_id、output_port、title、size。旧 overlay 需显式迁移为图连线后重新发布，不提供运行时隐式兼容；迁移工具与界面说明见 [文件记录与显示](../nodes/file-record-display.md#app-mode-与大图)。
+应用模式 v2 的 `displays[]` 包含 node_id、output_port、title、size 和可选的 rows。旧 overlay 需显式迁移为图连线后重新发布，不提供运行时隐式兼容；迁移工具与界面说明见 [文件记录与显示](../nodes/file-record-display.md#app-mode-与大图)。
 
 ## 快照与连接
 

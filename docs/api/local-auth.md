@@ -284,7 +284,7 @@
 ## /ws/v1/auth/events
 
 - 需要 `auth:read`
-- 用于订阅登录会话和长期调用 token 的实时审计事件
+- 用于订阅账号权限、登录会话和长期调用 token 的实时审计事件
 - 当前支持的 query 参数：
   - `event_type`
   - `user_id`
@@ -294,6 +294,7 @@
 - 主要推送事件类型：
   - `auth.sessions.issued`
   - `auth.sessions.revoked`
+  - `auth.users.access-updated`，账号权限、项目范围、页面范围或启用状态保存后通知订阅方复核
   - `auth.user-tokens.issued`
   - `auth.user-tokens.revoked`
 - WebSocket 只提供实时流，不提供历史回放

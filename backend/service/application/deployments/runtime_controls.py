@@ -145,6 +145,13 @@ def _resolve_channel(deployment_service, deployment_id, visible_project_ids, tas
     return view, config
 
 
+def _refresh_dependencies(deployment_service):
+    """只在通道生命周期变化后合并刷新，就绪查询和正常推理不触发全量采集。"""
+    refresh = getattr(deployment_service.session_factory, "on_deployment_status_changed", None)
+    if refresh is not None:
+        refresh()
+
+
 def run_deployment_process_status_action(
     *,
     deployment_instance_id: str,
@@ -190,6 +197,7 @@ def run_deployment_process_status_action(
                     runtime_state.consecutive_failure_count + 1
                 ),
             )
+            _refresh_dependencies(deployment_service)
             raise
         if runtime_mode == "async":
             _ensure_async_dispatcher(
@@ -249,6 +257,8 @@ def run_deployment_process_status_action(
         generation=runtime_state.generation,
         process_status=process_status,
     )
+    if action in ("start", "stop"):
+        _refresh_dependencies(deployment_service)
     return build_deployment_process_status_response(
         view=view,
         process_status=process_status,
@@ -302,6 +312,7 @@ def run_deployment_process_health_action(
                     runtime_state.consecutive_failure_count + 1
                 ),
             )
+            _refresh_dependencies(deployment_service)
             raise
         if runtime_mode == "async":
             _ensure_async_dispatcher(
@@ -348,6 +359,8 @@ def run_deployment_process_health_action(
         generation=runtime_state.generation,
         process_status=process_health,
     )
+    if action in ("warmup", "reset"):
+        _refresh_dependencies(deployment_service)
     return build_deployment_runtime_health_response(
         view=view,
         process_health=process_health,

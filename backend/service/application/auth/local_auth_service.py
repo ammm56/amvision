@@ -683,7 +683,16 @@ class LocalAuthService:
                 if was_administrator:
                     self._ensure_administrator_remains(session)
                 record.updated_at = _now_isoformat()
+                if request.update_allowed_pages or any(
+                    value is not None for value in (request.scopes, request.project_ids, request.is_active)
+                ):
+                    self._publish_auth_event(
+                        session=session, event_type="auth.users.access-updated", occurred_at=record.updated_at,
+                        user_record=record, user_id=record.user_id, actor_user_id=None,
+                        principal_type=record.principal_type, credential_kind=None, credential_id=None,
+                    )
                 session.commit()
+                self._flush_pending_auth_events(session)
             except SQLAlchemyError as error:
                 session.rollback()
                 raise PersistenceOperationError(

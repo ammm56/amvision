@@ -22,6 +22,7 @@ from backend.service.application.deployments.deployment_instance_service import 
     SqlAlchemyDeploymentInstanceService,
 )
 from backend.service.application.events import InMemoryServiceEventBus, ServiceEvent
+from backend.service.application.errors import AuthenticationRequiredError, ResourceNotFoundError
 from backend.service.application.models.training.training_telemetry import (
     TRAINING_TELEMETRY_PROTOCOL,
     TRAINING_TELEMETRY_STREAM,
@@ -70,7 +71,19 @@ RUNTIME_PREVIEW_CAPACITY_CLOSE_CODE = 4429
 @ws_v1_router.websocket("/workflows/app-runtimes/preview")
 async def subscribe_runtime_preview(socket: WebSocket) -> None:
     """实时显示订阅：无重放/队列，慢客户端不影响 Runtime 调用。"""
-    principal = _get_socket_principal(socket)
+    # 先订阅再鉴权，避免漏掉握手期间的退出或撤权。
+    bus = _get_socket_event_bus(socket)
+    changes = bus.subscribe(stream=AUTH_EVENTS_STREAM, resource_id=AUTH_EVENTS_RESOURCE_ID) if bus else None
+    try:
+        await _serve_runtime_preview(socket, changes)
+    finally:
+        if changes is not None:
+            changes.close()
+
+
+async def _serve_runtime_preview(socket, changes) -> None:
+    """按会话核对权限。账号事件和到期检查独立于逐帧传输。"""
+    principal = await run_in_threadpool(_get_socket_principal, socket)
     if principal is None:
         await socket.close(code=4401)
         return
@@ -115,10 +128,53 @@ async def subscribe_runtime_preview(socket: WebSocket) -> None:
         return
 
     client_ready = asyncio.Event()
+    authorized = asyncio.Event()
+    authorized.set()
+    close_code = 1000
+
+    async def watch_access() -> None:
+        """只重查本账号。漏通知或外部进程改动由低频复核兜底。"""
+        nonlocal close_code
+        expires = datetime.fromisoformat(principal.credential_expires_at) if principal.credential_expires_at else None
+        check_at = monotonic() + 30
+        while True:
+            delay = max(0, check_at - monotonic())
+            if expires:
+                delay = min(delay, max(0, (expires - datetime.now(timezone.utc)).total_seconds()))
+            if changes is None:
+                await asyncio.sleep(delay)
+            else:
+                event = await changes.receive(timeout_seconds=delay)
+                if (event and not changes.consume_overflowed() and monotonic() < check_at
+                        and event.payload.get("user_id") != principal.principal_id):
+                    continue
+            authorized.clear()
+            close_code = 1011
+            try:
+                current = await run_in_threadpool(_get_socket_principal, socket)
+                if not current or current.principal_id != principal.principal_id:
+                    close_code = 4401
+                    return
+                if not _scope_granted(current.scopes, "workflows:read"):
+                    close_code = 4403
+                    return
+                if current.project_ids != principal.project_ids:
+                    await run_in_threadpool(service.get_visible_workflow_app_runtime, runtime_id,
+                                            visible_project_ids=current.project_ids)
+            except AuthenticationRequiredError:
+                close_code = 4401
+                return
+            except ResourceNotFoundError:
+                close_code = 4403
+                return
+            close_code = 1000
+            authorized.set()
+            check_at = monotonic() + 30
 
     async def send_frames() -> None:
         """只有发送完成才接收下一帧；每连接最多一份在途正文。"""
         while (text := await subscription.receive()) is not None:
+            await authorized.wait()
             client_ready.clear()
             await asyncio.wait_for(
                 socket.send_text(text),
@@ -142,7 +198,8 @@ async def subscribe_runtime_preview(socket: WebSocket) -> None:
 
     tasks: list[asyncio.Task] = []
     try:
-        tasks = [asyncio.create_task(send_frames()), asyncio.create_task(receive_disconnect())]
+        tasks = [asyncio.create_task(watch_access()), asyncio.create_task(send_frames()),
+                 asyncio.create_task(receive_disconnect())]
         await socket.send_json({"format_id": "amvision.workflow-runtime-preview.v1", "state": "connected"})
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     except (WebSocketDisconnect, OSError, RuntimeError, TimeoutError):
@@ -153,7 +210,7 @@ async def subscribe_runtime_preview(socket: WebSocket) -> None:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         try:
-            await socket.close()
+            await socket.close(code=close_code)
         except (WebSocketDisconnect, OSError, RuntimeError):
             # 对端关闭与 finally 的 close 可同时发生；订阅和发送任务已先释放。
             pass

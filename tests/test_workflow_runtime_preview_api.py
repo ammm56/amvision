@@ -19,6 +19,84 @@ from tests.test_workflow_runtime_invoke_api import (
 from backend.service.application.workflows.workflow_service import LocalWorkflowJsonService
 
 
+def test_runtime_preview_rechecks_two_sessions(tmp_path):
+    """两位真实登录用户同时观察。撤权或退出后，原连接不再收到下一帧。"""
+    import os
+    from time import sleep
+
+    from tests.api_test_support import build_bearer_headers, issue_test_user_token
+
+    client, factory, storage = _create_runtime_api_client(
+        tmp_path, database_name="preview-session.db", enable_local_buffer_broker=False,
+    )
+    admin = build_test_headers(scopes="*")
+    try:
+        with client:
+            _save_example_documents(client=client, dataset_storage=storage, example_name="barcode_result_display")
+            rid = _create_and_start_runtime(client=client, headers=admin,
+                application_id="barcode-result-display-app", display_name="双终端预览")
+            base = f"/api/v1/workflows/app-runtimes/{rid}"
+            snap = client.get(base + "/preview-snapshot", headers=admin).json()
+            query = urlencode({k: snap[k] for k in (
+                "workflow_runtime_id", "workflow_runtime_revision_id", "runtime_generation", "worker_instance_id",
+            )})
+            url = "/ws/v1/workflows/app-runtimes/preview?" + query
+
+            def login(name):
+                issue_test_user_token(factory, username=name, scopes=("workflows:read",), project_ids=("project-1",))
+                res = client.post("/api/v1/auth/login", json={"username": name, "password": "123456"})
+                assert res.is_success, res.text
+                return res.json()["user"]["user_id"], build_bearer_headers(res.json()["access_token"])
+
+            def invoke():
+                result = client.post(base + "/invoke?response_mode=run", headers=admin, json={
+                    "input_bindings": {"request_image_base64": _build_image_base64_payload(build_valid_test_png_bytes())},
+                })
+                assert result.is_success and result.json()["state"] == "succeeded", result.text[:600]
+                return result.json()["workflow_run_id"]
+
+            first_id, first = login("viewer-a")
+            _, second = login("viewer-b")
+            # A 离线期间只有 B 接收本次执行。长测跨越多次会话复核周期。
+            with client.websocket_connect(url, headers=first) as initial:
+                assert initial.receive_json()["state"] == "connected"
+            with client.websocket_connect(url, headers=second) as observer:
+                assert observer.receive_json()["state"] == "connected"
+                sleep(float(os.getenv("AMVAR_PREVIEW_OFFLINE_SECONDS", "0")))
+                during = invoke()
+                assert observer.receive_json()["workflow_run_id"] == during
+            with client.websocket_connect(url, headers=first) as a, client.websocket_connect(url, headers=second) as b:
+                assert a.receive_json()["state"] == b.receive_json()["state"] == "connected"
+                after = invoke()
+                assert after != during
+                assert a.receive_json()["workflow_run_id"] == b.receive_json()["workflow_run_id"] == after
+                a.send_text("ready")
+                b.send_text("ready")
+                changed = client.patch("/api/v1/auth/users/" + first_id, headers=admin, json={"scopes": ["datasets:read"]})
+                assert changed.is_success, changed.text
+                assert client.get(base + "/preview-snapshot", headers=first).status_code == 403
+                run_id = invoke()
+                assert b.receive_json()["workflow_run_id"] == run_id
+                b.send_text("ready")
+                assert a.receive().get("code") == 4403
+                assert client.post("/api/v1/auth/logout", headers=second).status_code == 204
+                invoke()
+                assert b.receive().get("code") == 4401
+            url_user = "/api/v1/auth/users/" + first_id
+            assert client.patch(url_user, headers=admin, json={"scopes": ["workflows:read"]}).is_success
+            with client.websocket_connect(url, headers=first) as restored:
+                assert restored.receive_json()["state"] == "connected"
+                restored_id = invoke()
+                assert restored.receive_json()["workflow_run_id"] == restored_id
+                restored.send_text("ready")
+                assert client.patch(url_user, headers=admin, json={"project_ids": ["project-2"]}).is_success
+                assert client.get(base + "/preview-snapshot", headers=first).status_code == 404
+                invoke()
+                assert restored.receive().get("code") == 4403
+    finally:
+        factory.engine.dispose()
+
+
 def test_runtime_preview_spawn_sync_async_none_and_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

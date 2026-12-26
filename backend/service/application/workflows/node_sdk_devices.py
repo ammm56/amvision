@@ -46,7 +46,10 @@ def device_failure(manifest, error, node_type_id=None, invocation_id=None):
         details.update(node_type_id=node_type_id, invocation_id=invocation_id)
     message = "受管设备操作失败，请核对设备状态"
     from amvar_node_sdk.devices import DeviceOutcomeUnknown
+    from .project_runtime.channel import FrameUnavailable
 
+    if isinstance(error, FrameUnavailable):
+        return InvalidRequestError(FrameUnavailable.description, details={**details, "reason": "frame_unavailable"})
     if isinstance(error, DeviceOutcomeUnknown):
         return kind("设备动作结果未知，请核对设备状态，禁止直接重复执行",
                     details={**details, "action_status": "unknown"})

@@ -272,6 +272,21 @@ def test_runtime_switches_versions_with_stable_ids_cas_rollback_and_run_provenan
             assert select_v2.json()["revision_generation"] == 2
             assert stale_select.status_code == 409
 
+            def check_stopped_preview(selection, version):
+                """停止后切版或回滚，应展示已选版本，不能继承上次的预览身份。"""
+                preview = client.get(
+                    f"/api/v1/workflows/app-runtimes/{runtime_id}/preview-snapshot",
+                    headers=headers,
+                )
+                assert preview.status_code == 200, preview.text
+                snapshot = preview.json()
+                assert snapshot["workflow_app_version_id"] == version
+                assert snapshot["workflow_runtime_revision_id"] == selection["desired_revision_id"]
+                assert snapshot["runtime_generation"] == selection["revision_generation"]
+                assert not snapshot["active"] and snapshot["worker_instance_id"] is None
+
+            check_stopped_preview(select_v2.json(), version_v2)
+
             stale_state_unit_of_work = SqlAlchemyUnitOfWork(
                 session_factory.create_session()
             )
@@ -342,6 +357,7 @@ def test_runtime_switches_versions_with_stable_ids_cas_rollback_and_run_provenan
             )
             assert rollback_select.status_code == 200
             assert rollback_select.json()["revision_generation"] == 3
+            check_stopped_preview(rollback_select.json(), version_v1)
             rollback_start = client.post(
                 f"/api/v1/workflows/app-runtimes/{runtime_id}/start",
                 headers=headers,

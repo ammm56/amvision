@@ -18,6 +18,7 @@ from amvar_node_sdk.devices import (
 )
 from backend.contracts.workflows.devices import DeviceChannel, DeviceLease, DeviceOperation
 from backend.service.application.workflows.node_resources import resource_usage
+from backend.service.application.workflows.project_runtime.channel import FrameUnavailable
 from backend.service.application.workflows.service_runtime.worker_resources import WorkerResourceWatch
 
 
@@ -237,7 +238,7 @@ class DeviceConnection:
             age_ms = (monotonic() - cached.acquired) * 1000 if cached else None
             if op.action == "latest":
                 if cached is None or cached.reading.image is None or age_ms >= channel.freshness_ms:
-                    raise DeviceInputError("尚无有效帧，请先完成主动采集")
+                    raise FrameUnavailable(FrameUnavailable.description)
                 return cached
             if op.action == "read" and cached and age_ms < op.sample_ms:
                 return cached
