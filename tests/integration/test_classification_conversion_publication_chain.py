@@ -65,9 +65,10 @@ def test_classification_conversion_publication_chain(
     )
     initialize_database_schema(destination)
     try:
-        source_id, labels, input_size, sample = _copy_training_version(
+        source_id, labels, input_size, samples = _copy_training_version(
             destination, storage, version_id
         )
+        sample = samples[0]
     finally:
         destination.engine.dispose()
     port = smoke.find_free_port(5760, 5799)
@@ -237,9 +238,10 @@ def test_classification_conversion_publication_chain(
 
 
 def _copy_training_version(
-    destination: SessionFactory, storage: LocalDatasetStorage, version_id: str
-) -> tuple[str, tuple[str, ...], tuple[int, int], Path]:
-    """只读源模型并复制其真实 checkpoint、labels 和输入契约。"""
+    destination: SessionFactory, storage: LocalDatasetStorage, version_id: str, *,
+    task_type: str = "classification", sample_limit: int = 1,
+) -> tuple[str, tuple[str, ...], tuple[int, int], list[Path]]:
+    """复制训练产物到测试库，按固定顺序只读原数据集的测试、验证样本。"""
 
     config = json.loads(
         (smoke.PROJECT_ROOT / "config" / "backend-service.json").read_text(
@@ -256,19 +258,25 @@ def _copy_training_version(
         assert version is not None and version.source_kind == "training-output"
         with source.create_session() as session:
             dataset = SqlAlchemyDatasetVersionRepository(session).get_dataset_version(version.dataset_version_id)
-        assert dataset is not None and dataset.task_type == "classification"
+        assert dataset is not None and dataset.task_type == task_type
         root = content_key(dataset.project_id, dataset.dataset_id, dataset.dataset_version_id, dataset.metadata)
         # 只选训练版本自己的测试或验证样本，不能从其他项目随意取图。
-        key = next(s.metadata["image_object_key"] for split in ("test", "val") for s in dataset.samples
-                   if s.split == split and s.metadata.get("image_object_key"))
-        sample = source_storage.resolve(f"{root}/{key}")
-        assert sample.is_file() and sample.is_relative_to(source_storage.resolve(root))
+        candidates = sorted(
+            (s for s in dataset.samples if s.split in ("test", "val") and s.metadata.get("image_object_key")),
+            key=lambda s: (s.split, s.sample_id),
+        )
+        samples = []
+        for item in candidates[:sample_limit]:
+            path = source_storage.resolve(f"{root}/{item.metadata['image_object_key']}")
+            assert path.is_file() and path.is_relative_to(source_storage.resolve(root))
+            samples.append(path)
+        assert samples, "该训练版本没有可用的测试或验证图片"
         model = service.get_model(version.model_id)
         assert (
             model is not None
             and model.project_id == dataset.project_id
             and model.model_type == "yolo11"
-            and model.task_type == "classification"
+            and model.task_type == task_type
         )
         target = SqlAlchemyYolo11RuntimeTargetResolver(
             session_factory=source, dataset_storage=source_storage
@@ -292,7 +300,7 @@ def _copy_training_version(
                 training_task_id="source-training",
                 model_name=model.model_name,
                 model_scale=model.model_scale,
-                task_type="classification",
+                task_type=task_type,
                 dataset_version_id=version.dataset_version_id,
                 checkpoint_file_id="source-checkpoint",
                 checkpoint_file_uri="source/best.pt",
@@ -301,7 +309,7 @@ def _copy_training_version(
                 metadata=dict(version.metadata),
             )
         )
-        return copied, target.labels, target.input_size, sample
+        return copied, target.labels, target.input_size, samples
     finally:
         source.engine.dispose()
 
