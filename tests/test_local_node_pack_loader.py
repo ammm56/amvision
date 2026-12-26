@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -282,6 +283,10 @@ def test_local_node_pack_loader_rejects_catalog_path_outside_pack_directory(
     manifest_path = custom_nodes_root_dir / "opencv_basic_nodes" / "manifest.json"
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     payload["customNodeCatalogPath"] = "../../outside-catalog.json"
+    # 即使清单同时声明了目录外的文件，也必须在读盘前拒绝。
+    for record in payload["files"]:
+        if record["file"] == "workflow/catalog.json":
+            record["file"] = payload["customNodeCatalogPath"]
     manifest_path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -296,6 +301,16 @@ def test_local_node_pack_loader_rejects_catalog_path_outside_pack_directory(
     assert status_item.issues[0].code == "catalog_invalid"
     assert "超出节点包目录" in status_item.issues[0].message
     assert node_pack_loader.get_workflow_node_definitions() == ()
+
+
+def _write_sdk_manifest(directory: Path, manifest: dict) -> None:
+    """使用落盘后的真实字节生成清单，包含 Windows 换行。"""
+    files = []
+    for name in ("__init__.py", "backend/__init__.py", "backend/entry.py", "workflow/catalog.json"):
+        data = (directory / name).read_bytes()
+        files.append({"file": name, "size": len(data), "sha256": sha256(data).hexdigest()})
+    manifest.update(module=directory.name, sdk=">=1.2,<2", files=files)
+    (directory / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _create_node_pack_fixture(
@@ -320,6 +335,7 @@ def _draw_detections_handler(request):
 
 
 def register(context):
+    context.register_algorithm("draw", lambda data: data)
     context.register_python_callable(\"custom.opencv.draw-detections\", _draw_detections_handler)
 """.strip()
         + "\n",
@@ -330,6 +346,7 @@ def register(context):
         "id": "opencv.nodes",
         "version": version,
         "displayName": "OpenCV Basic Nodes",
+        "algorithms": [{"id": "draw", "version": "1.0.0", "inputSchema": {}, "outputSchema": {}}],
         "description": "测试用 OpenCV 自定义节点包。",
         "category": "custom-node-pack",
         "capabilities": ["pipeline.node"],
@@ -379,14 +396,11 @@ def register(context):
             }
         ],
     }
-    (node_pack_dir / "manifest.json").write_text(
-        json.dumps(manifest_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
     (workflow_dir / "catalog.json").write_text(
         json.dumps(workflow_catalog_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    _write_sdk_manifest(node_pack_dir, manifest_payload)
     return tmp_path / "custom_nodes"
 
 
@@ -426,7 +440,7 @@ def register(context):
         + "\n",
         encoding="utf-8",
     )
-    dependency_payload: dict[str, object] = {"nodePackId": dependency_node_pack_id}
+    dependency_payload: dict[str, object] = {"nodePackId": dependency_node_pack_id, "versionRange": ">=0.1", "algorithms": {"draw": ">=1"}}
     if dependency_version_range is not None:
         dependency_payload["versionRange"] = dependency_version_range
     manifest_payload = {
@@ -462,7 +476,7 @@ def register(context):
                     {
                         "name": "summary",
                         "display_name": "Summary",
-                        "payload_type_id": "barcode-results-summary.v1",
+                        "payload_type_id": "value.v1",
                     }
                 ],
                 "parameter_schema": {"type": "object", "properties": {}},
@@ -473,12 +487,9 @@ def register(context):
             }
         ],
     }
-    (node_pack_dir / "manifest.json").write_text(
-        json.dumps(manifest_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
     (workflow_dir / "catalog.json").write_text(
         json.dumps(workflow_catalog_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    _write_sdk_manifest(node_pack_dir, manifest_payload)
     return tmp_path / "custom_nodes"

@@ -201,3 +201,18 @@ def test_invalid_pack_isolated_from_unrelated_catalog(
     with pytest.raises(InvalidRequestError, match="启用校验失败"):
         loader.set_node_pack_enabled("opencv.nodes", True)
     assert loader.validate("opencv.nodes").items[0].state == "disabled"
+
+
+def test_device_host_rejects_reserved_node_without_importing_core(tmp_path, monkeypatch):
+    """宿主仅使用受信父进程的内建标识，也能阻止覆盖内建节点。"""
+    root = _create_node_pack_fixture(tmp_path)
+
+    def unexpected():
+        pytest.fail("设备宿主不应枚举核心实现")
+
+    monkeypatch.setattr("backend.nodes.local_node_pack_loader.get_core_workflow_node_definitions", unexpected)
+    loader = LocalNodePackLoader(root, reserved_core_ids=("custom.opencv.draw-detections",))
+    item = loader.reload().items[0]
+    assert item.state == "failed"
+    assert item.issues[0].code == "node_registration_conflict"
+    assert loader.get_workflow_node_definitions() == ()

@@ -53,6 +53,72 @@ def test_registration_limits_revalidation_to_affected_dependency_closure():
         _registration_snapshot(state, affected)
 
 
+def test_shared_definitions_do_not_bypass_document_validation():
+    """跨节点复用定义时仍检查未引用的错误定义、根规则和本地引用。"""
+    schema = {"$defs": {"point": {"type": "integer"}, "optional": True}, "$ref": "#/$defs/point"}
+    _validate_schema(schema)
+    _validate_schema({**schema, "title": "另一节点"})
+    for change in (
+        {"$defs": {**schema["$defs"], "unused": {"type": "unknown"}}},
+        {"$defs": {"point": None}},
+        {"$defs": {"point": {"$ref": "#/$defs/point"}}},
+        {"$defs": {"other": {"type": "integer"}}},
+        {"$defs": []},
+        {"type": "invalid"},
+    ):
+        with pytest.raises(ValueError):
+            _validate_schema({**schema, **change})
+    _validate_schema(schema)
+
+
+def test_shared_properties_do_not_bypass_current_schema_checks(monkeypatch):
+    """属性改名可以复用值，但变更、无效兄弟规则、丢失的引用均应拒绝。"""
+    from backend.nodes import node_sdk_validation as validation
+
+    monkeypatch.setattr(validation, "_checked", set())
+    field = {"type": "integer", "minimum": 0}
+    schema = {"properties": {"x": field, "y": field}}
+    _validate_schema(schema)
+    assert set(schema["properties"]) == {"x", "y"}
+    _validate_schema({"properties": {"renamed": field}})
+    _validate_schema({"$defs": {"item": field}, "properties": {"x": {"$ref": "#/$defs/item"}}})
+    checked = validation.static_validation_snapshot()
+    for invalid in (
+        {"properties": []},
+        {"properties": {"x": field}, "required": False},
+        {"properties": {"x": field, "y": {"type": "integer", "minimum": "bad"}}},
+        {"properties": {"x": {"$ref": "#/$defs/item"}}},
+        {"properties": {"x": {"type": "unknown"}, "y": {"type": "unknown"}}},
+    ):
+        with pytest.raises(ValueError):
+            _validate_schema(invalid)
+    assert validation.static_validation_snapshot() == checked
+
+
+def test_property_meta_checks_preserve_constraints_and_actual_values(monkeypatch):
+    """元模式规则可以复用，字段的注解、常量、必填条件和嵌套属性不能串用。"""
+    from copy import deepcopy
+    from backend.nodes import node_sdk_validation as validation
+
+    monkeypatch.setattr(validation, "_checked", set())
+    left = {"type": "string", "title": "a", "description": "first", "const": "a", "default": "a"}
+    right = {**left, "title": "b", "description": "second", "const": "b", "default": "b"}
+    doc = {"type": "object", "properties": {"a": left, "b": right}, "required": ["a", "b"]}
+    original = deepcopy(doc)
+    _validate_schema(doc)
+    assert validation._property_rule_key(left) == validation._property_rule_key(right)
+    assert doc == original
+    validator = validation.Draft202012Validator(doc)
+    assert validator.is_valid({"a": "a", "b": "b"})
+    assert not validator.is_valid({"a": "b", "b": "a"})
+    for invalid in ({"title": 1}, {"description": False}, {"pattern": "["}, {"type": "wrong"}):
+        with pytest.raises(ValueError):
+            _validate_schema({"properties": {"a": {**left, **invalid}}})
+    for name in ("title", "description", "const", "default"):
+        with pytest.raises(ValueError):
+            _validate_schema({"properties": {"a": {"properties": {name: {"type": "wrong"}}}}})
+
+
 @pytest.mark.parametrize("size", [1, 20_000, 270_000])
 def test_recheck_changed_schema_after_success(size):
     """相同对象修改后必须重新检查，异常结果不可污染下一次合法声明。"""

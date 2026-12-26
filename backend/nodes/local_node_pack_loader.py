@@ -93,12 +93,14 @@ class LocalNodePackLoader:
         *,
         required_node_pack_ids: set[str] | frozenset[str] | None = None,
         dependency_scan: dict | None = None,
+        reserved_core_ids: tuple[str, ...] | None = None,
     ) -> None:
         """初始化本地文件系统节点包加载器。
 
         参数：
         - custom_nodes_root_dir：自定义节点根目录。
         - required_node_pack_ids：可选限定加载的节点包标识集合；为 None 时保持全量加载。
+        - reserved_core_ids：仅受管设备宿主使用，由父进程提供完整内建标识以检查冲突。
         - dependency_scan：可选跨阶段复用的 Python 分发依赖扫描缓存字典。
         """
 
@@ -109,6 +111,7 @@ class LocalNodePackLoader:
             else None
         )
         self._dependency_scan = dependency_scan
+        self._reserved_core_ids = reserved_core_ids
         self._catalog_snapshot = NodeCatalogSnapshot()
         self._runtime_module_prefixes: dict[tuple[str, str], str] = {}
         self._last_refresh_at: str | None = None
@@ -589,6 +592,11 @@ class LocalNodePackLoader:
         issues: dict[str, list[NodePackStatusIssue]] = {}
         available = _available_packages(enabled)
         scan = self._dependency_scan if self._dependency_scan is not None else {}
+        # 全量启动也只关心启用包声明的模块，仍遍历所有分发并检查同名提供者。
+        if "owners" not in scan:
+            scan["required_modules"] = {
+                module for key in available for module in enabled[key].imports
+            }
         for directory, manifest in discovered:
             key = manifest.node_pack_id
             if key not in available:
@@ -613,7 +621,7 @@ class LocalNodePackLoader:
                     details={"node_pack_id": key},
                 )]
 
-        issues.update(_catalog_conflicts(catalogs))
+        issues.update(_catalog_conflicts(catalogs, self._reserved_core_ids))
         for key, catalog in catalogs.items():
             try:
                 validate_sdk_catalog(manifests[key], catalog, manifests, catalogs)
@@ -1183,13 +1191,14 @@ def _write_text_atomic(target_path: Path, content: str) -> None:
 
 def _catalog_conflicts(
     catalogs: Mapping[str, CustomNodeCatalogDocument],
+    reserved_core_ids: tuple[str, ...] | None = None,
 ) -> dict[str, list[NodePackStatusIssue]]:
     """检查节点和 payload 冲突，保留内建定义及与内建规则完全相同的声明。"""
 
     conflicts: dict[str, list[NodePackStatusIssue]] = {}
-    node_sources: dict[str, list[str | None]] = {
-        node.node_type_id: [None] for node in get_core_workflow_node_definitions()
-    }
+    if not reserved_core_ids:
+        reserved_core_ids = tuple(node.node_type_id for node in get_core_workflow_node_definitions())
+    node_sources: dict[str, list[str | None]] = {key: [None] for key in reserved_core_ids}
     core_payloads = {item.payload_type_id: item for item in get_core_workflow_payload_contracts()}
     payload_sources: dict[str, list[tuple[str, WorkflowPayloadContract]]] = {}
     for key, catalog in catalogs.items():

@@ -160,7 +160,7 @@ def test_host_dependency_loss_requires_new_preview(store, monkeypatch):
     candidate = _variant(provider, compatibility={
         "api": ">=0.1,<1", "runtime": ">=3.12", "pythonDistributions": ["packaging>=1"],
     }, imports={"packaging": "packaging"})
-    monkeypatch.setattr("backend.nodes.node_sdk_validation._distribution_owners", lambda: {"packaging": ["packaging"]})
+    monkeypatch.setattr("backend.nodes.node_sdk_validation._distribution_owners", lambda required=None: {"packaging": ["packaging"]})
     _commit(store, _change(enabled=True), candidate)
     change = _change("enable")
     previous = store.preview(change, "admin")
@@ -180,7 +180,7 @@ def test_python_module_missing_with_distribution_installed(store, monkeypatch):
     candidate = _variant(provider, compatibility={
         "api": ">=0.1,<1", "runtime": ">=3.12", "pythonDistributions": ["packaging>=1"],
     }, imports={"missing_offline_module": "packaging"})
-    monkeypatch.setattr("backend.nodes.node_sdk_validation._distribution_owners", dict)
+    monkeypatch.setattr("backend.nodes.node_sdk_validation._distribution_owners", lambda required=None: {})
     issue, = store.preview(_change(enabled=True), "admin", BytesIO(candidate))["dependency_issues"]
     assert issue["code"] == "python_module" and issue["dependency"] == "missing_offline_module"
     assert issue["required"] == "packaging" and issue["blocking"]

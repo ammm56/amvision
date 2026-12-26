@@ -12,11 +12,12 @@ import re
 import struct
 import sys
 from base64 import urlsafe_b64encode
-from functools import lru_cache
+from collections.abc import Mapping
 from hashlib import sha256
 from importlib import metadata
 from importlib.machinery import PathFinder
 from pathlib import Path
+from threading import Lock
 
 from amvar_node_sdk import __version__ as SDK_VERSION
 from jsonschema import Draft202012Validator, SchemaError
@@ -104,18 +105,41 @@ def _platform_imports(manifest, system, owners):
     return imports
 
 
-def _distribution_owners() -> dict[str, list[str]]:
+class _ModuleProviders(Mapping[str, list[str]]):
+    """单轮准入的提供者索引。只为节点实际引用的模块解析完整分发元数据。"""
+
+    def __init__(self, providers: dict[str, list[metadata.Distribution]]):
+        self._providers = providers
+        self._names: dict[str, list[str]] = {}
+
+    def __getitem__(self, module: str) -> list[str]:
+        if module not in self._names:
+            self._names[module] = [dist.metadata["Name"] for dist in self._providers[module]]
+        return self._names[module]
+
+    def __iter__(self):
+        return iter(self._providers)
+
+    def __len__(self):
+        return len(self._providers)
+
+
+def _distribution_owners(required: set[str] | None = None) -> Mapping[str, list[str]]:
     """按当前解释器的分发记录构建顶层模块索引，每轮准入独立读取。
 
     已声明的顶层名称与 importlib.metadata 一致。缺少 top_level.txt 的
     wheel 只需为每个名称确认一个实际存在的文件，不逐个探测所有子文件。
     RECORD 仅用于找提供者，入口与多分发冲突仍需按真实路径和字节摘要校验。
     """
-    result: dict[str, list[str]] = {}
+    result: dict[str, list[metadata.Distribution]] = {}
     for dist in metadata.distributions():
         names = (dist.read_text("top_level.txt") or "").split()
         if not names:
             record = dist.read_text("RECORD")
+            # 合法顶层模块是标识符，必然原样出现在 RECORD 路径中。
+            # 仍检查所有分发，不能只检查声明的 wheel 而漏掉同名提供者。
+            if record and required is not None and not any(name in record for name in required):
+                continue
             if not record:
                 # egg-info 和非 wheel 分发保留标准库对缺失文件及路径的处理。
                 files = (str(path).replace("\\", "/") for path in dist.files or ())
@@ -127,16 +151,16 @@ def _distribution_owners() -> dict[str, list[str]]:
                     path = path[2:]
                 first, separator, _ = path.partition("/")
                 name = first if separator else inspect.getmodulename(first)
-                if not name or not name.isidentifier() or name in found:
+                if (not name or not name.isidentifier() or name in found
+                        or required is not None and name not in required):
                     continue
                 if not record or dist.locate_file(path).exists():
                     found.add(name)
             names = sorted(found)
-        if names:
-            provider = dist.metadata["Name"]
-            for name in names:
-                result.setdefault(name, []).append(provider)
-    return result
+        for name in names:
+            if required is None or name in required:
+                result.setdefault(name, []).append(dist)
+    return _ModuleProviders(result)
 
 
 def _owns_entrypoint(dist: metadata.Distribution, origin: Path) -> bool:
@@ -169,17 +193,21 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
         )
     system = platform.system().lower()
     requirements = manifest.compatibility.distributions_for(system)
-    versions = {
-        canonicalize_name(Requirement(item).name): metadata.version(
-            Requirement(item).name
-        )
-        for item in requirements
-    }
+    versions = {}
+    for item in requirements:
+        name = Requirement(item).name
+        versions[canonicalize_name(name)] = metadata.version(name)
     modules = {}
     if scan is None:
         scan = {}
+    required = scan.get("required_modules")
+    if required is not None and not required.issuperset(manifest.imports):
+        # 同轮复核涉及额外节点包时回到全量索引，不能漏检。
+        scan.pop("required_modules")
+        scan.pop("owners", None)
+        required = None
     if manifest.imports and "owners" not in scan:
-        scan["owners"] = _distribution_owners()
+        scan["owners"] = _distribution_owners(required) if required is not None else _distribution_owners()
     imports = _platform_imports(manifest, system, scan.get("owners", {}))
     if set(versions) != {canonicalize_name(name) for name in imports.values()}:
         raise DependencyError(
@@ -248,16 +276,76 @@ def dependency_identity(manifest: NodePackManifest, *, scan: dict | None = None)
     }
 
 
-@lru_cache(maxsize=512)
-def _check_small_schema(document: bytes) -> None:
-    """按完整 JSON 内容复用成功检查，最多保留 512 份 16 KiB 以内的声明。"""
-    Draft202012Validator.check_schema(json.loads(document))
+# 只复用两类纯检查的成功结果。安装指针、文件摘要、依赖来源和发布身份仍逐次核验。
+_STATIC_LIMIT = 4096
+_checked: set[bytes] = set()
+_checked_lock = Lock()
 
 
-@lru_cache(maxsize=32)
-def _check_large_schema(document: bytes) -> None:
-    """大声明单独限额，避免小声明挤出重复使用的复杂类型。"""
-    Draft202012Validator.check_schema(json.loads(document))
+def static_validation_snapshot() -> frozenset[bytes]:
+    """复制本进程通过的静态检查摘要，仅经受管启动通道传递。"""
+    with _checked_lock:
+        return frozenset(_checked)
+
+
+def inherit_static_validation(checked: frozenset[bytes]) -> None:
+    """Worker 在读取当前受管包之前接收父进程快照，不读项目文件或用户参数。"""
+    with _checked_lock:
+        if len(checked) <= _STATIC_LIMIT:
+            _checked.clear()
+            _checked.update(checked)
+
+
+def _remember(keys: set[bytes]) -> None:
+    """只保留定长摘要，达到上限时回收，未命中时执行完整校验。"""
+    if len(keys) > _STATIC_LIMIT:
+        return
+    with _checked_lock:
+        if len(_checked) + len(keys) > _STATIC_LIMIT:
+            _checked.clear()
+        _checked.update(keys)
+
+
+def _schema_key(schema: object) -> bytes:
+    """元模式检查覆盖全部 JSON 内容，键与源码检查分开。"""
+    document = json.dumps(schema, separators=(",", ":"), allow_nan=False).encode()
+    return b"J" + sha256(document).digest()
+
+
+def _property_rule_key(item: object) -> bytes:
+    """仅标记 Draft 2020-12 的属性元模式检查。原声明及发布指纹始终保留完整值。"""
+    if not isinstance(item, dict):
+        return _schema_key(item)
+    # 仅在本层区分规则与注解。标题和说明只约束字符串类型，default 和 const
+    # 接受任意 JSON。不能递归删键，嵌套 properties 中可能真有同名业务字段。
+    rule = item.copy()
+    for name in ("title", "description"):
+        if isinstance(rule.get(name), str):
+            del rule[name]
+    rule.pop("default", None)
+    rule.pop("const", None)
+    return b"F" + _schema_key(rule)
+
+
+def _check_schema_part(schema: object) -> None:
+    """按完整 JSON 检查元模式，引用图仍由每份文档独立校验。"""
+    key = _schema_key(schema)
+    if key in _checked:
+        return
+    pending = {key}
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if isinstance(properties, dict):
+        # Draft 2020-12 的 properties 逐项校验子模式。只剔除已通过的相同规则，
+        # 原始文档的字段名、引用和展开上限已由 measure 全量检查。
+        remaining = {}
+        for name, item in properties.items():
+            child = _property_rule_key(item)
+            if child not in _checked and child not in pending:
+                remaining[name] = item
+                pending.add(child)
+        schema = {**schema, "properties": remaining}
+    Draft202012Validator.check_schema(schema)
+    _remember(pending)
 
 
 def _validate_schema(schema: dict) -> None:
@@ -307,15 +395,11 @@ def _validate_schema(schema: dict) -> None:
 
     measure(schema)
     try:
-        # 预检、提交和目录刷新会读取相同的声明。只复用纯元模式校验，
-        # 文件身份、引用图、版本、依赖和授权仍按当次候选重新核对。
-        document = json.dumps(schema, separators=(",", ":"), allow_nan=False).encode()
-        if len(document) <= 16 * 1024:
-            _check_small_schema(document)
-        elif len(document) <= 256 * 1024:
-            _check_large_schema(document)
-        else:
-            Draft202012Validator.check_schema(schema)
+        # Draft 2020-12 的 $defs 是字符串到子模式的映射。上面已在完整文档上
+        # 检查键、引用和展开规模。不同节点声明中的相同定义只需做一次元模式检查。
+        for definition in definitions.values():
+            _check_schema_part(definition)
+        _check_schema_part({k: v for k, v in schema.items() if k != "$defs"})
     except SchemaError as error:
         raise ValueError("节点包 schema 无效") from error
 
@@ -323,28 +407,17 @@ def _validate_schema(schema: dict) -> None:
 def validate_sources(manifest: NodePackManifest, directory: Path) -> None:
     """核对所有源文件的显式导入，只允许本包相对引用、标准库、SDK 和声明的分发。"""
     allowed = frozenset(manifest.imports)
+    modules = sorted(allowed)
     for record in manifest.files:
         if not record.file.endswith(".py"):
             continue
         content = (directory / record.file).read_bytes()
-        if len(content) <= 32 * 1024:
-            _check_small_source(content, record.file, allowed)
-        elif len(content) <= 256 * 1024:
-            _check_large_source(content, record.file, allowed)
-        else:
+        # 路径决定相对导入深度，允许的模块随包变化，不能仅按源文件内容复用。
+        identity = json.dumps([record.file, modules], separators=(",", ":")).encode()
+        key = b"P" + sha256(identity + sha256(content).digest()).digest()
+        if key not in _checked:
             _check_source(content, record.file, allowed)
-
-
-@lru_cache(maxsize=1024)
-def _check_small_source(content: bytes, filename: str, allowed: frozenset[str]) -> None:
-    """只按完整源码、相对路径和允许的模块复用成功校验，限制缓存的源码总量。"""
-    _check_source(content, filename, allowed)
-
-
-@lru_cache(maxsize=32)
-def _check_large_source(content: bytes, filename: str, allowed: frozenset[str]) -> None:
-    """单独限制大文件缓存，防止每轮扫描挤出小文件。"""
-    _check_source(content, filename, allowed)
+            _remember({key})
 
 
 def _check_source(content: bytes, filename: str, allowed: frozenset[str]) -> None:

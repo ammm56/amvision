@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -75,7 +76,7 @@ def test_validate_save_and_get_workflow_template_and_application(tmp_path: Path)
                 headers=_build_workflow_read_headers(),
             )
 
-        assert validate_template_response.status_code == 200
+        assert validate_template_response.status_code == 200, validate_template_response.text
         assert validate_template_response.json()["valid"] is True
         assert validate_template_response.json()["node_count"] == 3
 
@@ -1292,37 +1293,33 @@ def register(context):
             }
         ],
     }
-    (node_pack_dir / "manifest.json").write_text(
-        json.dumps(manifest_payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
     (workflow_dir / "catalog.json").write_text(
         json.dumps(workflow_catalog_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    from tests.test_local_node_pack_loader import _write_sdk_manifest
+
+    _write_sdk_manifest(node_pack_dir, manifest_payload)
     return tmp_path / "custom_nodes"
 
 
 def _build_node_pack_upgrade_zip(node_pack_dir: Path, *, version: str) -> bytes:
     """基于 API 测试节点包构造指定版本的安装 ZIP。"""
 
+    manifest = json.loads((node_pack_dir / "manifest.json").read_bytes())
+    manifest["version"] = version
     archive_stream = BytesIO()
     with ZipFile(archive_stream, mode="w", compression=ZIP_DEFLATED) as archive:
-        for source_path in sorted(node_pack_dir.rglob("*")):
-            if not source_path.is_file() or "__pycache__" in source_path.parts:
-                continue
-            relative_path = source_path.relative_to(node_pack_dir).as_posix()
-            content = source_path.read_bytes()
-            if relative_path == "manifest.json":
-                payload = json.loads(content.decode("utf-8"))
-                payload["version"] = version
-                content = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
-            elif relative_path == "workflow/catalog.json":
-                payload = json.loads(content.decode("utf-8"))
+        for item in manifest["files"]:
+            relative_path = item["file"]
+            content = (node_pack_dir / relative_path).read_bytes()
+            if relative_path == "workflow/catalog.json":
+                payload = json.loads(content)
                 for definition in payload["node_definitions"]:
                     definition["version"] = version
                     definition["node_pack_version"] = version
                 content = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+                item.update(size=len(content), sha256=sha256(content).hexdigest())
             archive.writestr(f"opencv_basic_nodes/{relative_path}", content)
+        archive.writestr("opencv_basic_nodes/manifest.json", json.dumps(manifest, ensure_ascii=False))
     return archive_stream.getvalue()
-

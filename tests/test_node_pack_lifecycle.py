@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
@@ -259,6 +260,8 @@ def _build_node_pack_zip(
     manifest = {
         "format_id": "amvision.node-pack-manifest.v1",
         "id": "demo.nodes",
+        "module": "demo_nodes",
+        "sdk": ">=1.2,<2",
         "version": version,
         "displayName": "Demo Nodes",
         "category": "test",
@@ -293,18 +296,20 @@ def _build_node_pack_zip(
         "def register(context):\n"
         "    context.register_python_callable('custom.demo.noop', _handler)\n"
     )
+    files = {
+        "__init__.py": b"",
+        "backend/__init__.py": b"",
+        "backend/entry.py": entrypoint.encode(),
+        "workflow/catalog.json": json.dumps(catalog, ensure_ascii=False, indent=2).encode(),
+        "marker.txt": marker.encode(),
+    }
+    manifest["files"] = [
+        {"file": name, "size": len(data), "sha256": sha256(data).hexdigest()}
+        for name, data in files.items()
+    ]
     archive_stream = BytesIO()
     with ZipFile(archive_stream, mode="w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("demo_nodes/__init__.py", "")
-        archive.writestr("demo_nodes/backend/__init__.py", "")
-        archive.writestr("demo_nodes/backend/entry.py", entrypoint)
-        archive.writestr(
-            "demo_nodes/manifest.json",
-            json.dumps(manifest, ensure_ascii=False, indent=2),
-        )
-        archive.writestr(
-            "demo_nodes/workflow/catalog.json",
-            json.dumps(catalog, ensure_ascii=False, indent=2),
-        )
-        archive.writestr("demo_nodes/marker.txt", marker)
+        archive.writestr("demo_nodes/manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        for name, data in files.items():
+            archive.writestr("demo_nodes/" + name, data)
     return archive_stream.getvalue()
