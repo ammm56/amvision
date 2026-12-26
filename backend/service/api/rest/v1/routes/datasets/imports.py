@@ -28,7 +28,7 @@ from backend.service.application.datasets.imports import (
     SqlAlchemyDatasetImportService,
 )
 from backend.service.application.datasets.imports.service import (
-    DATASET_IMPORT_QUEUE_NAME,
+    import_submission_payload,
 )
 from backend.service.application.errors import (
     InvalidRequestError,
@@ -51,9 +51,6 @@ from .responses import (
     _build_dataset_import_detail,
     _build_dataset_import_summary,
     _build_dataset_version_relation,
-    _derive_processing_state,
-    _read_optional_int,
-    _read_optional_str,
 )
 from .schemas import (
     DatasetImportDetailResponse,
@@ -213,23 +210,7 @@ def import_dataset_zip(
             ),
             package_file=source_stream,
         )
-    queue_task_id = _read_optional_str(submitted_import.metadata, "queue_task_id")
-    if queue_task_id is None:
-        raise InvalidRequestError("DatasetImport 缺少队列消息 id")
-
-    return DatasetImportSubmissionResponse(
-        dataset_import_id=submitted_import.dataset_import_id,
-        task_id=_read_optional_str(submitted_import.metadata, "task_id"),
-        status=submitted_import.status,
-        upload_state=_read_optional_str(submitted_import.metadata, "upload_state")
-        or "uploaded",
-        processing_state=_derive_processing_state(submitted_import),
-        package_size=_read_optional_int(submitted_import.metadata, "package_size") or 0,
-        package_path=submitted_import.package_path,
-        staging_path=submitted_import.staging_path,
-        queue_name=DATASET_IMPORT_QUEUE_NAME,
-        queue_task_id=queue_task_id,
-    )
+    return DatasetImportSubmissionResponse(**import_submission_payload(submitted_import))
 
 
 @dataset_imports_router.get(

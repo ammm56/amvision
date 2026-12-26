@@ -9,13 +9,14 @@ from backend.contracts.workflows.workflow_graph import (
     NodePortDefinition,
 )
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
-from backend.nodes.core_nodes.support.service import run_deployment_process_status_action
+from backend.nodes.core_nodes.support.platform.schemas import build_platform_task_type_parameter_schema
+from backend.nodes.core_nodes.support.service import run_deployment_action
 
 
 def _model_deployment_start_handler(request) -> dict[str, object]:
     """启动指定 runtime_mode 的 deployment 进程。"""
 
-    return run_deployment_process_status_action(request, action="start")
+    return run_deployment_action(request, action="start")
 
 
 CORE_NODE_SPEC = CoreNodeSpec(
@@ -44,7 +45,7 @@ CORE_NODE_SPEC = CoreNodeSpec(
         parameter_schema={
             "type": "object",
             "properties": {
-                "task_type": {"type": "string", "enum": ["detection", "classification", "segmentation", "pose", "obb"]},
+                "task_type": build_platform_task_type_parameter_schema(anomaly=True),
                 "deployment_instance_id": {"type": "string"},
                 "runtime_mode": {"type": "string", "enum": ["sync", "async"]},
             },

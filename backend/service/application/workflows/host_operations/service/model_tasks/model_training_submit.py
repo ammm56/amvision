@@ -57,6 +57,15 @@ def _model_training_submit_handler(
         request,
         supported_model_types=get_supported_platform_model_types(task_type),
     )
+    from backend.service.application.models.training.submission_checks import check_output_model_identity
+
+    check_output_model_identity(
+        session_factory=runtime_context.session_factory,
+        project_id=require_str_parameter(request, "project_id"),
+        task_type=task_type, model_type=model_type,
+        model_scale=require_str_parameter(request, "model_scale"),
+        output_model_name=require_str_parameter(request, "output_model_name"),
+    )
     if task_type == "anomaly":
         from backend.nodes.core_nodes.support.service.anomaly import train
 
@@ -130,6 +139,7 @@ def _build_platform_training_request(
         request_cls(
             **common_kwargs,
             display_name=display_name,
+            warm_start_model_version_id=get_optional_str_parameter(request, "warm_start_model_version_id"),
             model_type=model_type,
         ),
         {},

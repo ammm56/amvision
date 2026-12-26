@@ -24,6 +24,7 @@ from backend.service.application.errors import (
     InvalidRequestError,
     PermissionDeniedError,
     ResourceConflictError,
+    ResourceNotFoundError,
     ServiceError,
 )
 from backend.service.application.tasks.task_service import (
@@ -63,10 +64,20 @@ class AnnotationService:
         self.storage = storage
         self.jobs = DatasetWorkspaceJobs(factory, storage)
 
-    def get(self, job_id):
+    def get(self, job_id, *, project_id=None, version_id=None, dataset_id=None):
         """读取作业与样本统计。"""
         with annotation_transaction(self.factory) as repo:
             job = repo.job(job_id)
+            if project_id is not None and job["project_id"] != project_id:
+                raise ResourceNotFoundError("当前项目中找不到指定的标注作业")
+            if version_id:
+                repo.require_version(job_id, version_id)
+            if dataset_id:
+                from backend.service.infrastructure.persistence.dataset_catalog_repository import DatasetCatalogRepository
+
+                target = DatasetCatalogRepository(repo.session).get(job["project_id"], dataset_id)
+                if target["task_type"] != job["task_type"]:
+                    raise InvalidRequestError("目标数据集与标注作业的任务类型不匹配")
             job["counts"] = repo.counts(job_id)
             if job["state"] == "preparing":
                 job["preparation"] = repo.preparation(job_id, job["project_id"])

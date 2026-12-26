@@ -78,3 +78,26 @@ def list_version_availability(repository, storage, project_id: str, *, state: Ve
     for item in items:
         item["availability"] = matched[item["dataset_version_id"]]
     return {"items": items, "total": total, "offset": offset, "limit": limit}
+
+
+def resolve_version_reference(session_factory, storage, project: str, dataset: str, version: str | None) -> dict:
+    """按项目解析明确或最新的数据集版本，缺少资源时禁止悄悄回退。"""
+    from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
+    from backend.service.infrastructure.persistence.dataset_catalog_repository import DatasetCatalogRepository
+
+    with session_factory.create_session() as session:
+        catalog = DatasetCatalogRepository(session)
+        catalog.get(project, dataset)
+        if version:
+            item = catalog.version(dataset, version)
+        else:
+            items = catalog.versions(project, dataset_id=dataset, limit=1)["items"]
+            if not items:
+                raise ResourceNotFoundError("此数据集还没有版本")
+            item = items[0]
+    if item["project_id"] != project or item["dataset_id"] != dataset:
+        raise ResourceNotFoundError("当前项目中找不到指定的数据集版本")
+    status = check_version_resources(storage, item)
+    if status["state"] != "available":
+        raise InvalidRequestError("数据集版本不可用", details={"reason": status["reason"]})
+    return {"dataset_id": dataset, "dataset_version_id": item["dataset_version_id"]}

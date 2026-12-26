@@ -171,7 +171,7 @@
           },
           "package_object_key": {
             "type": "string",
-            "description": "可选下载包 object key；未提供时复用 DatasetExport 默认下载路径。"
+            "description": "可选 ZIP 文件名，保存在本次执行的节点目录内。留空使用默认路径。"
           },
           "cleanup_on_completion": {
             "type": "boolean",
@@ -255,6 +255,30 @@
           "include_test_split": {
             "type": "boolean"
           },
+          "included_splits": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3
+          },
+          "source_category_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 10000
+          },
+          "package_name": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "selection": {
+            "type": "object"
+          },
+          "annotation_handoff": {
+            "type": "boolean"
+          },
           "display_name": {
             "type": "string"
           },
@@ -335,7 +359,18 @@
             "type": "string"
           },
           "task_type": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "detection",
+              "segmentation",
+              "pose",
+              "classification",
+              "obb",
+              "anomaly",
+              "connector-reference",
+              "rgbd",
+              "point-cloud"
+            ]
           },
           "split_strategy": {
             "type": "string"
@@ -769,7 +804,8 @@
               "classification",
               "segmentation",
               "pose",
-              "obb"
+              "obb",
+              "anomaly"
             ]
           },
           "deployment_instance_id": {
@@ -845,7 +881,8 @@
               "classification",
               "segmentation",
               "pose",
-              "obb"
+              "obb",
+              "anomaly"
             ]
           },
           "deployment_instance_id": {
@@ -921,7 +958,8 @@
               "classification",
               "segmentation",
               "pose",
-              "obb"
+              "obb",
+              "anomaly"
             ]
           },
           "deployment_instance_id": {
@@ -997,7 +1035,8 @@
               "classification",
               "segmentation",
               "pose",
-              "obb"
+              "obb",
+              "anomaly"
             ]
           },
           "deployment_instance_id": {
@@ -1082,7 +1121,8 @@
               "classification",
               "segmentation",
               "pose",
-              "obb"
+              "obb",
+              "anomaly"
             ]
           },
           "deployment_instance_id": {
@@ -1167,7 +1207,8 @@
               "classification",
               "segmentation",
               "pose",
-              "obb"
+              "obb",
+              "anomaly"
             ]
           },
           "deployment_instance_id": {
@@ -1499,7 +1540,8 @@
               "classification",
               "segmentation",
               "pose",
-              "obb"
+              "obb",
+              "anomaly"
             ]
           },
           "task_id": {
@@ -1510,7 +1552,7 @@
           },
           "package_object_key": {
             "type": "string",
-            "description": "可选结果包 object key；未提供时复用评估任务默认输出路径。"
+            "description": "可选 ZIP 文件名，保存在本次执行的节点目录内。留空使用默认路径。"
           },
           "cleanup_on_completion": {
             "type": "boolean",
@@ -1694,7 +1736,8 @@
               "classification",
               "segmentation",
               "pose",
-              "obb"
+              "obb",
+              "anomaly"
             ]
           },
           "project_id": {
@@ -1747,6 +1790,11 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1
+          },
+          "gray_zone_margin": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.5
           },
           "auto_start_process": {
             "type": "boolean"
@@ -1876,6 +1924,34 @@
                     "yolov8",
                     "yolo11",
                     "yolo26"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "task_type": {
+                  "const": "anomaly"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "model_type": {
+                  "type": "string",
+                  "enum": [
+                    "patchcore",
+                    "mh-patchcore",
+                    "efficient-ad",
+                    "supersimplenet",
+                    "dinomaly",
+                    "inp-former",
+                    "fre",
+                    "foundad",
+                    "anomalyvfm",
+                    "glass"
                   ]
                 }
               }

@@ -33,14 +33,14 @@ SERVICE_SCOPES = {
 }
 
 
-def authorize_service(settings, session_factory, request):
+def authorize_service(settings, session_factory, request, *, operation=None):
     """只在执行系统节点时检查当前用户，普通处理节点不查询数据库。"""
     if not settings.auth.bearer_auth_enabled():
         return
     metadata = request.execution_metadata
     actor, project = metadata.get("created_by"), metadata.get("project_id")
     definition = request.node_definition
-    kind = system_action(definition.node_type_id)
+    kind = operation or system_action(definition.node_type_id)
     required = SERVICE_SCOPES.get(kind)
     # 核心模型节点按注册的同步通道检查权限。异步提交仍要求任务写权限。
     if definition.node_type_id.startswith("core.model.") and definition.runtime_requirements.get("deployment_process") == "sync":

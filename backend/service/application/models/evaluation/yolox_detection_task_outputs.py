@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import zipfile
 
 from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
 from backend.service.application.models.evaluation.yolox_detection import (
@@ -142,16 +141,10 @@ class YoloXEvaluationTaskOutputsMixin:
         report_object_key: str,
         detections_object_key: str,
     ) -> None:
-        """把 report 和 detections 打包成评估结果包。"""
+        """调用统一的评估结果包写入逻辑。"""
+        from backend.service.application.models.evaluation.packages import write_result_package
 
-        dataset_storage = self._require_dataset_storage()
-        package_path = dataset_storage.resolve(result_package_object_key)
-        package_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path = dataset_storage.resolve(report_object_key)
-        detections_path = dataset_storage.resolve(detections_object_key)
-        with zipfile.ZipFile(package_path, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.write(report_path, arcname="report.json")
-            archive.write(detections_path, arcname="detections.json")
+        write_result_package(self._require_dataset_storage(), result_package_object_key, report_object_key, detections_object_key, detection=True)
 
     def _build_evaluation_task_package(
         self,

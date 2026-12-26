@@ -33,8 +33,10 @@ def output_refs(task):
         refs["dataset_export_id"] = result["dataset_export_id"]
     elif result.get("dataset_version_id"):
         refs["dataset_version_id"] = result["dataset_version_id"]
-        if result.get("dataset_id"):
-            refs["dataset_id"] = result["dataset_id"]
+        # 导入任务把数据集标识保存在提交参数，发布任务则在结果中返回。
+        dataset = result.get("dataset_id") or task.task_spec.get("dataset_id")
+        if dataset:
+            refs["dataset_id"] = dataset
     return refs
 
 

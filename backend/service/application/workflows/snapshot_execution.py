@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from copy import deepcopy
+from functools import partial
 from dataclasses import dataclass, field, replace
 from typing import Callable
 from threading import Lock
@@ -293,7 +294,9 @@ class SnapshotExecutionService:
                     handlers={
                         WORKFLOW_EXECUTION_CLEANUP_KIND_DATASET_STORAGE_OBJECT: _cleanup_dataset_storage_object,
                         WORKFLOW_EXECUTION_CLEANUP_KIND_DATASET_STORAGE_TREE: _cleanup_dataset_storage_tree,
-                        WORKFLOW_EXECUTION_CLEANUP_KIND_DEPLOYMENT_INSTANCE: _cleanup_registered_deployment,
+                        WORKFLOW_EXECUTION_CLEANUP_KIND_DEPLOYMENT_INSTANCE: partial(
+                            _cleanup_registered_deployment, project_id=request.project_id,
+                        ),
                         WORKFLOW_EXECUTION_CLEANUP_KIND_LOCAL_BUFFER_LEASE: _cleanup_local_buffer_lease,
                     },
                 ),
@@ -782,6 +785,7 @@ class SnapshotExecutionService:
 
 def _cleanup_registered_deployment(
     *,
+    project_id: str,
     cleanup: WorkflowExecutionCleanupItem,
     runtime_context: WorkflowServiceNodeRuntimeContext,
 ) -> list[dict[str, object]]:
@@ -800,10 +804,12 @@ def _cleanup_registered_deployment(
     deployment_instance_id = cleanup.resource_id
     cleanup_errors = _stop_registered_deployment_processes(
         runtime_context=runtime_context,
-        deployment_service=deployment_service,
+        project_id=project_id,
         deployment_instance_id=deployment_instance_id,
         task_type=task_type,
     )
+    if cleanup_errors:
+        return cleanup_errors
     try:
         deployment_service.delete_deployment_instance(deployment_instance_id)
     except ServiceError as exc:
@@ -936,28 +942,23 @@ def _cleanup_dataset_storage_path(
 def _stop_registered_deployment_processes(
     *,
     runtime_context: WorkflowServiceNodeRuntimeContext,
-    deployment_service: object,
+    project_id: str,
     deployment_instance_id: str,
     task_type: str,
 ) -> list[dict[str, object]]:
-    """在删除 DeploymentInstance 前尽量停止当前运行时里的 deployment 子进程。"""
-
-    try:
-        process_config = deployment_service.resolve_process_config(
-            deployment_instance_id
-        )
-    except ServiceError:
-        return []
+    """由共享管理方确认两个通道均已停止，任一状态未知时保留部署。"""
 
     cleanup_errors: list[dict[str, object]] = []
     for runtime_mode in ("sync", "async"):
         try:
-            runtime_context.require_deployment_process_supervisor(
-                task_type=task_type,
-                runtime_mode=runtime_mode,
-            ).stop_deployment(process_config)
-        except ServiceConfigurationError:
-            continue
+            gateway = runtime_context.build_published_inference_gateway()
+            status = gateway.deployment_action(
+                project_id=project_id, task_type=task_type,
+                deployment_instance_id=deployment_instance_id,
+                runtime_mode=runtime_mode, action="stop",
+            )
+            if status["process_state"] != "stopped":
+                raise ServiceConfigurationError("无法确认部署已经停止，保留部署记录")
         except ServiceError as exc:
             cleanup_errors.append(
                 {

@@ -13,6 +13,7 @@ from backend.nodes.core_nodes.support.platform.constants import (
     WORKFLOW_SERVICE_TASK_TYPES,
 )
 from backend.nodes.core_nodes.support.platform.parameters import (
+    get_supported_platform_model_types,
     require_platform_model_type,
     require_platform_task_type,
 )
@@ -44,7 +45,9 @@ def _model_evaluation_submit_handler(request: WorkflowNodeExecutionRequest) -> d
     request = overlay_parameters_from_object_input(request)
     runtime_context = require_workflow_service_node_runtime(request)
     task_type = require_platform_task_type(request)
-    model_type = require_platform_model_type(request)
+    model_type = require_platform_model_type(
+        request, supported_model_types=get_supported_platform_model_types(task_type),
+    )
     if task_type == "anomaly":
         from backend.nodes.core_nodes.support.service.anomaly import evaluate
 
@@ -92,15 +95,16 @@ def _build_platform_evaluation_request(
             score_threshold=get_optional_float_parameter(request, "score_threshold"),
             nms_threshold=get_optional_float_parameter(request, "nms_threshold"),
         )
+    common_kwargs["expected_model_type"] = model_type
     if task_type == CLASSIFICATION_TASK_TYPE:
         from backend.service.application.models.evaluation.yolov8_classification_evaluation_service import (
             YoloV8ClassificationEvaluationRequest,
         )
 
-        return YoloV8ClassificationEvaluationRequest(
-            **common_kwargs,
-            top_k=get_optional_int_parameter(request, "top_k") or 5,
-        )
+        top_k = get_optional_int_parameter(request, "top_k")
+        if top_k is not None:
+            common_kwargs["top_k"] = top_k
+        return YoloV8ClassificationEvaluationRequest(**common_kwargs)
     if task_type == SEGMENTATION_TASK_TYPE:
         from backend.service.application.models.evaluation.segmentation_evaluation_service import (
             SegmentationEvaluationTaskRequest,
@@ -111,23 +115,21 @@ def _build_platform_evaluation_request(
             score_threshold=get_optional_float_parameter(request, "score_threshold"),
             mask_threshold=get_optional_float_parameter(request, "mask_threshold"),
         )
+    # 省略时由评估服务选择对应模型的默认阈值，显式 0 不能被覆盖。
+    score = get_optional_float_parameter(request, "score_threshold")
+    if score is not None:
+        common_kwargs["score_threshold"] = score
     if task_type == POSE_TASK_TYPE:
         from backend.service.application.models.evaluation.pose_evaluation_task_service import (
             PoseEvaluationTaskRequest,
         )
 
-        return PoseEvaluationTaskRequest(
-            **common_kwargs,
-            score_threshold=get_optional_float_parameter(request, "score_threshold") or 0.01,
-        )
+        return PoseEvaluationTaskRequest(**common_kwargs)
     from backend.service.application.models.evaluation.obb_evaluation_task_service import (
         ObbEvaluationTaskRequest,
     )
 
-    return ObbEvaluationTaskRequest(
-        **common_kwargs,
-        score_threshold=get_optional_float_parameter(request, "score_threshold") or 0.01,
-    )
+    return ObbEvaluationTaskRequest(**common_kwargs)
 
 
 CORE_NODE_SPEC = CoreNodeSpec(

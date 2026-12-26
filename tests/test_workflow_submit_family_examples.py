@@ -9,6 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.workflow_official_packages import official_packages
+from tests.api_test_support import create_test_runtime
+
 from backend.contracts.workflows.workflow_graph import FlowApplication, WorkflowGraphTemplate
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
@@ -147,7 +150,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import Da
         ),
     ],
 )
-def test_submit_family_example_preview_runs_return_submission_body(
+def test_submit_family_example_runs_return_submission_body(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     example_name: str,
@@ -159,7 +162,7 @@ def test_submit_family_example_preview_runs_return_submission_body(
 ) -> None:
     """验证 submit family 正式示例可以稳定返回 submission body。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -178,8 +181,9 @@ def test_submit_family_example_preview_runs_return_submission_body(
     )
     template, application = _load_workflow_example_documents(example_name)
     executor = WorkflowGraphExecutor(registry=runtime_registry_loader.get_runtime_registry())
+    factory, _, _ = create_test_runtime(tmp_path, database_name="submit.db")
     runtime_context = WorkflowServiceNodeRuntimeContext(
-        session_factory=object(),
+        session_factory=factory,
         dataset_storage=_create_dataset_storage(tmp_path),
     )
 
@@ -216,13 +220,13 @@ def test_submit_family_example_preview_runs_return_submission_body(
     assert captured["build_kwargs"] == expected_build_kwargs[build_method_name]
 
 
-def test_detection_evaluation_package_example_preview_run_waits_and_returns_package_body(
+def test_detection_evaluation_package_example_waits_and_returns_package_body(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """验证 evaluation package 正式示例会提交任务、等待终态并调用独立 package 节点。"""
 
-    custom_nodes_root_dir = tmp_path / "custom_nodes"
+    custom_nodes_root_dir = official_packages(tmp_path)
     node_pack_loader = LocalNodePackLoader(custom_nodes_root_dir)
     node_pack_loader.refresh()
     node_catalog_registry = NodeCatalogRegistry(node_pack_loader=node_pack_loader)
@@ -321,8 +325,9 @@ def test_detection_evaluation_package_example_preview_run_waits_and_returns_pack
         "task-runs/evaluation/task-evaluation-1/artifacts/reports/detections.json",
         "{\"detections\": []}",
     )
+    factory, _, _ = create_test_runtime(tmp_path, database_name="submit.db")
     runtime_context = WorkflowServiceNodeRuntimeContext(
-        session_factory=object(),
+        session_factory=factory,
         dataset_storage=dataset_storage,
     )
 
@@ -390,9 +395,11 @@ def _install_fake_submit_service(
 
     fake_service = _FakeService()
 
-    def _submit(request: object, created_by: str | None = None, display_name: str = "") -> object:
+    def _submit(request: object, created_by: str | None = None, display_name: str = "", **options) -> object:
         """记录 submit 调用，并返回预置 submission。"""
 
+        if submit_method_name == "submit_conversion_task":
+            assert options["expected_task_type"] == "detection"
         captured["request"] = request
         captured["created_by"] = created_by
         captured["display_name"] = display_name

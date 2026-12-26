@@ -435,9 +435,7 @@ def test_manager_start_waits_for_desired_runtime_recovery_before_monitor(monkeyp
     # 此用例只有待启动实例，无需访问数据库复核历史停机。
     monkeypatch.setattr(shutdown_recovery, "reconcile_stops", lambda manager: None)
     worker_manager = object.__new__(manager_module.WorkflowRuntimeWorkerManager)
-    worker_manager.settings = SimpleNamespace(
-        workflow_runtime=SimpleNamespace(model_startup_parallelism=2)
-    )
+    worker_manager._spawn_limit = 2  # 构造器已将实例恢复并行度解析为该字段。
     worker_manager._stopping = Event()  # noqa: SLF001
     worker_manager._manager_lifecycle_lock = Lock()  # noqa: SLF001
     worker_manager._stop_pending = False  # noqa: SLF001

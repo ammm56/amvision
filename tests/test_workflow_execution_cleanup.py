@@ -113,3 +113,24 @@ def test_execute_registered_execution_cleanups_dispatches_handlers_and_reports_m
             "error_message": "未找到资源类型 missing_resource 的 cleanup handler",
         }
     ]
+
+
+def test_deployment_cleanup_preserves_unconfirmed_channel():
+    """一个通道无法确认停止时不能删掉共享部署。"""
+    from backend.service.application.workflows.snapshot_execution import _cleanup_registered_deployment
+
+    deleted = []
+    context = SimpleNamespace(
+        build_deployment_service=lambda **_: SimpleNamespace(delete_deployment_instance=deleted.append),
+        build_published_inference_gateway=lambda: SimpleNamespace(
+            deployment_action=lambda **kw: {
+                "process_state": "stopped" if kw["runtime_mode"] == "sync" else "unavailable",
+            },
+        ),
+    )
+    errors = _cleanup_registered_deployment(
+        project_id="p", runtime_context=context,
+        cleanup=SimpleNamespace(resource_id="dep", metadata={"task_type": "anomaly"}),
+    )
+    assert [error["runtime_mode"] for error in errors] == ["async"]
+    assert not deleted

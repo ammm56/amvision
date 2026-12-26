@@ -11,9 +11,6 @@ from backend.contracts.workflows.workflow_graph import (
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
 from backend.nodes.core_nodes.support.service import (
     build_response_body_output,
-    get_optional_bool_parameter,
-    get_optional_str_parameter,
-    get_optional_str_tuple_parameter,
     overlay_parameters_from_object_input,
     require_str_parameter,
     require_workflow_service_node_runtime,
@@ -28,20 +25,23 @@ def _dataset_export_submit_handler(request: WorkflowNodeExecutionRequest) -> dic
 
     request = overlay_parameters_from_object_input(request)
     runtime_context = require_workflow_service_node_runtime(request)
-    from backend.service.application.datasets.exports import DatasetExportRequest
+    from pydantic import ValidationError
 
+    from backend.contracts.datasets.export import DatasetExportCreateRequestBody
+    from backend.service.application.datasets.exports import DatasetExportRequest
+    from backend.service.application.errors import InvalidRequestError
+
+    # 仅提取导出接口声明的字段，忽略上游同时传入的其他业务引用。
+    fields = {k: v for k, v in request.parameters.items() if k in DatasetExportCreateRequestBody.model_fields
+              and v is not None}
+    for key in ("project_id", "dataset_id", "dataset_version_id", "format_id"):
+        fields[key] = require_str_parameter(request, key)
+    try:
+        body = DatasetExportCreateRequestBody.model_validate(fields)
+    except ValidationError as exc:
+        raise InvalidRequestError("数据集导出参数无效", details={"field": exc.errors()[0]["loc"]}) from exc
     submission = runtime_context.build_dataset_export_task_service().submit_export_task(
-        DatasetExportRequest(
-            project_id=require_str_parameter(request, "project_id"),
-            dataset_id=require_str_parameter(request, "dataset_id"),
-            dataset_version_id=require_str_parameter(request, "dataset_version_id"),
-            format_id=require_str_parameter(request, "format_id"),
-            output_object_prefix=get_optional_str_parameter(request, "output_object_prefix") or "",
-            category_names=get_optional_str_tuple_parameter(request, "category_names") or (),
-            include_test_split=get_optional_bool_parameter(request, "include_test_split")
-            if get_optional_bool_parameter(request, "include_test_split") is not None
-            else True,
-        ),
+        DatasetExportRequest(**body.model_dump(exclude={"display_name"})),
         created_by=resolve_created_by(request),
         display_name=resolve_display_name(request),
     )
@@ -81,6 +81,11 @@ CORE_NODE_SPEC = CoreNodeSpec(
                 "output_object_prefix": {"type": "string"},
                 "category_names": {"type": "array", "items": {"type": "string"}},
                 "include_test_split": {"type": "boolean"},
+                "included_splits": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+                "source_category_ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 10000},
+                "package_name": {"type": "string", "maxLength": 180},
+                "selection": {"type": "object"},
+                "annotation_handoff": {"type": "boolean"},
                 "display_name": {"type": "string"},
                 "created_by": {"type": "string"},
             },

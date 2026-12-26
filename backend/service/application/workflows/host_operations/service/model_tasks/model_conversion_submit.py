@@ -64,8 +64,11 @@ def _model_conversion_submit_handler(request: WorkflowNodeExecutionRequest) -> d
         "runtime_profile_id": get_optional_str_parameter(request, "runtime_profile_id"),
         "extra_options": get_optional_dict_parameter(request, "extra_options"),
     }
-    if task_type == DETECTION_TASK_TYPE and model_type == "rfdetr":
+    submit_options = {}
+    if model_type == "rfdetr":
         request_kwargs["task_type"] = task_type
+    else:
+        submit_options["expected_task_type"] = task_type
     submission = runtime_context.build_conversion_task_service(
         task_type=task_type,
         model_type=model_type,
@@ -73,6 +76,7 @@ def _model_conversion_submit_handler(request: WorkflowNodeExecutionRequest) -> d
         request_cls(**request_kwargs),
         created_by=resolve_created_by(request),
         display_name=resolve_display_name(request),
+        **submit_options,
     )
     return build_response_body_output(submission)
 

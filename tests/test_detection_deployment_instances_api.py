@@ -204,6 +204,81 @@ def test_create_list_and_get_detection_deployment_instance(tmp_path: Path) -> No
         session_factory.engine.dispose()
 
 
+def test_workflow_and_http_share_deployment_channels(tmp_path: Path) -> None:
+    """两个应用与 HTTP 共用同一管理方，跨项目和预览不能改变部署。"""
+    from contextlib import ExitStack
+    from queue import Queue
+
+    from backend.service.application.deployments.published_inference_gateway import (
+        PublishedInferenceGatewayClient,
+        PublishedInferenceGatewayDispatcher,
+        PublishedInferenceGatewayEventChannel,
+    )
+    from backend.service.application.errors import ServiceError
+
+    client, sessions, storage = _create_test_client(tmp_path)
+    try:
+        version = _seed_model_version(session_factory=sessions, dataset_storage=storage)
+        with client, ExitStack() as stack:
+            root = "/api/v1/models/detection/deployment-instances"
+            created = client.post(root, headers=_build_headers(), json={
+                "project_id": "project-1", "model_type": "yolox",
+                "model_version_id": version, "display_name": "shared control",
+            })
+            assert created.status_code == 201, created.text
+            deployment_id = created.json()["deployment_instance_id"]
+            owner = client.app.state.published_inference_gateway
+
+            def connect(allow=True):
+                channel = PublishedInferenceGatewayEventChannel(Queue(), Queue())
+                dispatcher = PublishedInferenceGatewayDispatcher(
+                    channel=channel, gateway=owner, deployment_project_id="project-1" if allow else None,
+                )
+                dispatcher.start()
+                stack.callback(dispatcher.stop)
+                proxy = PublishedInferenceGatewayClient(channel)
+                stack.callback(proxy.close)
+                return proxy.deployment_action
+
+            first, second, preview = connect(), connect(), connect(False)
+            for mode in ("sync", "async"):
+                params = dict(project_id="project-1", task_type="detection",
+                              deployment_instance_id=deployment_id, runtime_mode=mode)
+                url = f"{root}/{deployment_id}/{mode}"
+                started = first(**params, action="start")
+                assert started["process_id"] is not None
+                with pytest.raises(ServiceError):
+                    second(**dict(params, project_id="other"), action="stop")
+                with pytest.raises(ServiceError):
+                    preview(**params, action="stop")
+                with pytest.raises(ServiceError):
+                    first(**dict(params, task_type="classification"), action="start")
+                wrong_type = client.post(f"{url}/start".replace("/detection/", "/classification/"),
+                                         headers=_build_headers())
+                assert wrong_type.status_code == 400, wrong_type.text
+                response = client.get(f"{url}/status", headers=_build_headers())
+                assert response.status_code == 200, response.text
+                assert response.json() == second(**params, action="status") == started
+                if mode == "async":
+                    assert second(**params, action="prepare_async")["owner_id"] == (
+                        client.app.state.async_inference_service_id
+                    )
+                warm = client.post(f"{url}/warmup", headers=_build_headers())
+                assert warm.status_code == 200, warm.text
+                health = second(**params, action="health")
+                assert health["process_id"] == started["process_id"]
+                assert health["warmed_instance_count"] > 0
+                assert health == client.get(f"{url}/health", headers=_build_headers()).json()
+                assert first(**params, action="reset")["warmed_instance_count"] == 0
+                stopped = second(**params, action="stop")
+                assert stopped["desired_state"] == "stopped"
+                assert first(**params, action="status") == client.get(
+                    f"{url}/status", headers=_build_headers()
+                ).json()
+    finally:
+        sessions.engine.dispose()
+
+
 def test_detection_deployment_events_api_and_websocket_stream_live_events(
     tmp_path: Path,
 ) -> None:

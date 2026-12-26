@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-import zipfile
 
 from backend.service.application.models.evaluation.task_queues import (
     CLASSIFICATION_EVALUATION_QUEUE_NAME as CLASSIFICATION_EVALUATION_QUEUE_NAME,
@@ -65,6 +64,8 @@ class YoloV8ClassificationEvaluationRequest:
     top_k: int = 5
     save_result_package: bool = True
     extra_options: dict[str, object] = field(default_factory=dict)
+    # 已绑定模型系列的调用方要求与实际版本一致，未指定时按模型登记解析。
+    expected_model_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -213,7 +214,6 @@ class SqlAlchemyYoloV8ClassificationEvaluationService:
             request,
             model_type=runtime_target.model_type,
         )
-        runtime_target = self._resolve_runtime_target(request)
         attempt_no = (
             claimed_attempt.attempt_no
             if claimed_attempt is not None
@@ -416,7 +416,14 @@ class SqlAlchemyYoloV8ClassificationEvaluationService:
                 "找不到指定 ModelVersion 对应的 Model",
                 details={"model_version_id": request.model_version_id},
             )
+        from backend.service.application.model_type_support import ensure_requested_platform_model_type_matches
+
         model_type = model.model_type
+        ensure_requested_platform_model_type_matches(
+            requested_model_type=request.expected_model_type,
+            resolved_model_type=model_type,
+            mismatch_message="评估请求与模型版本的模型系列不匹配",
+        )
         resolver_cls = get_yolo_evaluation_runtime_target_resolver(model_type)
         return resolver_cls(
             session_factory=self.session_factory,
@@ -478,11 +485,7 @@ class SqlAlchemyYoloV8ClassificationEvaluationService:
     def _write_result_package(
         self, package_key: str, report_key: str, predictions_key: str
     ) -> None:
-        ds = self._require_dataset_storage()
-        package_path = ds.resolve(package_key)
-        package_path.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(
-            package_path, mode="w", compression=zipfile.ZIP_DEFLATED
-        ) as archive:
-            archive.write(ds.resolve(report_key), arcname="report.json")
-            archive.write(ds.resolve(predictions_key), arcname="predictions.json")
+        """调用统一的评估结果包写入逻辑。"""
+        from backend.service.application.models.evaluation.packages import write_result_package
+
+        write_result_package(self._require_dataset_storage(), package_key, report_key, predictions_key)

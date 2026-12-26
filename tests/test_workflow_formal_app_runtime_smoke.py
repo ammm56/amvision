@@ -779,6 +779,7 @@ def test_detection_end_to_end_qr_crop_remap_app_runtime_smoke_returns_slim_stage
         tracked_deployment_service.create_requests[0]["request"].model_build_id
         == "model-build-tensorrt-1"
     )
+    assert tracked_deployment_service.stopped_modes == ["sync", "async"]
     assert tracked_deployment_service.deleted_deployment_ids == [
         "deployment-instance-1"
     ]
@@ -832,6 +833,7 @@ def test_detection_end_to_end_qr_crop_remap_app_runtime_cleans_up_created_deploy
             )
         )
 
+    assert tracked_deployment_service.stopped_modes == ["sync", "async"]
     assert tracked_deployment_service.deleted_deployment_ids == [
         "deployment-instance-1"
     ]
@@ -1335,6 +1337,11 @@ def _install_tracked_deployment_service(
         "build_deployment_service",
         lambda self, *, task_type: tracked_service,
     )
+    monkeypatch.setattr(
+        WorkflowServiceNodeRuntimeContext,
+        "build_published_inference_gateway",
+        lambda self: tracked_service,
+    )
     return tracked_service
 
 
@@ -1354,6 +1361,16 @@ class _TrackedDeploymentService(SqlAlchemyDeploymentInstanceService):
         )
         self.create_requests: list[dict[str, object]] = []
         self.deleted_deployment_ids: list[str] = []
+
+        self.stopped_modes = []
+
+    def deployment_action(self, *, project_id, deployment_instance_id, task_type, runtime_mode, action):
+        """模拟管理方确认停机，保留真实库的删除验证。"""
+        assert (project_id, deployment_instance_id, task_type, action) == (
+            "project-1", "deployment-instance-1", "detection", "stop",
+        )
+        self.stopped_modes.append(runtime_mode)
+        return {"process_state": "stopped"}
 
     def create_deployment_instance(self, request, *, created_by: str | None):
         """保存一个最小 DeploymentInstance 记录，并返回固定 view。"""

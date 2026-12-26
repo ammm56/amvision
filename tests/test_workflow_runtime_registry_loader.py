@@ -602,8 +602,11 @@ def test_core_training_service_node_uses_runtime_context(
     executor = WorkflowGraphExecutor(
         registry=runtime_registry_loader.get_runtime_registry()
     )
+    from tests.api_test_support import create_test_runtime
+
+    factory, _, _ = create_test_runtime(tmp_path, database_name="training.db")
     runtime_context = WorkflowServiceNodeRuntimeContext(
-        session_factory=object(),
+        session_factory=factory,
         dataset_storage=_create_dataset_storage(tmp_path),
     )
     template = WorkflowGraphTemplate(
@@ -1740,7 +1743,7 @@ def test_core_model_inference_submit_node_auto_starts_async_process(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """验证异步推理提交节点在 workflow 内默认会自动拉起本地 async deployment 进程。"""
+    """验证异步推理提交节点使用父进程提供的管理方启动通道并提交任务。"""
 
     assert (
         model_inference_submit_node.CORE_NODE_SPEC.node_definition.node_type_id
@@ -1761,42 +1764,17 @@ def test_core_model_inference_submit_node_auto_starts_async_process(
 
     fake_supervisor_calls: dict[str, object] = {"process_state": "stopped"}
 
-    class _FakeDeploymentService:
-        """返回稳定 deployment 视图与 process_config 的假 service。"""
+    class _Gateway:
+        """只允许通过父进程提供的异步管理方准备通道。"""
 
-        def get_deployment_instance(self, deployment_instance_id: str):
-            """返回最小 deployment view。"""
-
-            return SimpleNamespace(
-                deployment_instance_id=deployment_instance_id,
-                project_id="project-1",
-            )
-
-        def resolve_process_config(self, deployment_instance_id: str):
-            """返回最小 process_config。"""
-
-            return SimpleNamespace(deployment_instance_id=deployment_instance_id)
-
-    class _FakeAsyncSupervisor:
-        """模拟从 stopped 到 running 的 async supervisor。"""
-
-        def ensure_deployment(self, config) -> None:
-            """记录 ensure 调用。"""
-
-            fake_supervisor_calls["ensure_config"] = config
-
-        def get_status(self, config):
-            """返回当前进程状态。"""
-
-            fake_supervisor_calls["status_config"] = config
-            return SimpleNamespace(process_state=fake_supervisor_calls["process_state"])
-
-        def start_deployment(self, config):
-            """把进程状态切到 running。"""
-
-            fake_supervisor_calls["start_config"] = config
-            fake_supervisor_calls["process_state"] = "running"
-            return SimpleNamespace(process_state="running")
+        def deployment_action(self, **target):
+            assert target["runtime_mode"] == "async"
+            assert target["project_id"] == "project-1"
+            if target["action"] == "prepare_async":
+                return {"process_state": "stopped", "owner_id": "backend-service-main"}
+            assert target["action"] == "start"
+            fake_supervisor_calls["start_config"] = SimpleNamespace(**target)
+            return {"process_state": "running"}
 
     class _FakeInferenceTaskService:
         """记录推理任务提交调用的假 service。"""
@@ -1818,11 +1796,6 @@ def test_core_model_inference_submit_node_auto_starts_async_process(
 
     monkeypatch.setattr(
         WorkflowServiceNodeRuntimeContext,
-        "build_deployment_service",
-        lambda self, **kwargs: _FakeDeploymentService(),
-    )
-    monkeypatch.setattr(
-        WorkflowServiceNodeRuntimeContext,
         "build_inference_task_service",
         lambda self, **kwargs: _FakeInferenceTaskService(),
     )
@@ -1833,8 +1806,7 @@ def test_core_model_inference_submit_node_auto_starts_async_process(
     runtime_context = WorkflowServiceNodeRuntimeContext(
         session_factory=object(),
         dataset_storage=dataset_storage,
-        detection_async_deployment_process_supervisor=_FakeAsyncSupervisor(),
-        async_inference_service_id="backend-service-main",
+        published_inference_gateway=_Gateway(),
     )
     template = WorkflowGraphTemplate(
         template_id="detection-inference-submit-auto-start-workflow",
@@ -2043,6 +2015,37 @@ def test_core_detection_deployment_create_node_accepts_dynamic_request_payload(
     assert captured["created_by"] == "workflow-user"
 
 
+def _shared_gateway(monkeypatch, view, config, sync, asynchronous):
+    """使用服务端网关和通道管理器，图执行上下文不持有模型进程。"""
+    from backend.service.application.deployments import runtime_controls
+    from backend.service.application.deployments.published_inference_gateway import (
+        TaskTypeDeploymentPublishedInferenceGateway,
+    )
+
+    def resolve(deployment_id, *, visible_project_ids):
+        assert deployment_id == view.deployment_instance_id
+        assert visible_project_ids == (view.project_id,)
+        config.runtime_target.task_type = "detection"
+        return view, config
+
+    state = SimpleNamespace(generation=1, desired_state="running")
+
+    def update(**kwargs):
+        if "desired_state" in kwargs:
+            state.desired_state = kwargs["desired_state"]
+        return state
+
+    service = SimpleNamespace(resolve_visible_process_context=resolve, session_factory=object())
+    monkeypatch.setattr(runtime_controls, "DeploymentRuntimeStateService", lambda **kw: SimpleNamespace(
+        get_runtime_state=update, set_desired_state=update, record_process_status=update,
+    ))
+    return TaskTypeDeploymentPublishedInferenceGateway(
+        deployment_services_by_task_type={"detection": service},
+        deployment_process_supervisors_by_task_type={"detection": sync},
+        async_deployment_process_supervisors_by_task_type={"detection": asynchronous},
+    )
+
+
 def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2071,35 +2074,15 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
         dataset_storage_root_dir=str(dataset_storage.root_dir),
     )
 
-    class _FakeDeploymentService:
-        """返回固定 deployment view 与 process_config 的假 service。"""
-
-        def get_deployment_instance(self, deployment_instance_id: str):
-            """返回固定 deployment view。"""
-
-            assert deployment_instance_id == deployment_view.deployment_instance_id
-            return deployment_view
-
-        def resolve_process_config(self, deployment_instance_id: str):
-            """返回固定 process_config。"""
-
-            assert deployment_instance_id == deployment_view.deployment_instance_id
-            return process_config
-
-    monkeypatch.setattr(
-        WorkflowServiceNodeRuntimeContext,
-        "build_deployment_service",
-        lambda self, **kwargs: _FakeDeploymentService(),
-    )
-
     executor = WorkflowGraphExecutor(
         registry=runtime_registry_loader.get_runtime_registry()
     )
     runtime_context = WorkflowServiceNodeRuntimeContext(
         session_factory=object(),
         dataset_storage=dataset_storage,
-        detection_sync_deployment_process_supervisor=sync_supervisor,
-        detection_async_deployment_process_supervisor=async_supervisor,
+        published_inference_gateway=_shared_gateway(
+            monkeypatch, deployment_view, process_config, sync_supervisor, async_supervisor,
+        ),
     )
     template = WorkflowGraphTemplate(
         template_id="detection-deployment-lifecycle-sync-workflow",
@@ -2210,6 +2193,7 @@ def test_core_detection_deployment_lifecycle_nodes_drive_sync_supervisor(
     execution_result = executor.execute(
         template=template,
         input_values={},
+        execution_metadata={"project_id": "project-1"},
         runtime_context=runtime_context,
     )
 
@@ -2266,35 +2250,15 @@ def test_core_detection_deployment_health_node_uses_async_supervisor(
     async_state.last_error = "async-last-error"
     async_state.restart_count = 3
 
-    class _FakeAsyncDeploymentService:
-        """返回固定 deployment view 与 process_config 的假 service。"""
-
-        def get_deployment_instance(self, deployment_instance_id: str):
-            """返回固定 deployment view。"""
-
-            assert deployment_instance_id == deployment_view.deployment_instance_id
-            return deployment_view
-
-        def resolve_process_config(self, deployment_instance_id: str):
-            """返回固定 process_config。"""
-
-            assert deployment_instance_id == deployment_view.deployment_instance_id
-            return process_config
-
-    monkeypatch.setattr(
-        WorkflowServiceNodeRuntimeContext,
-        "build_deployment_service",
-        lambda self, **kwargs: _FakeAsyncDeploymentService(),
-    )
-
     executor = WorkflowGraphExecutor(
         registry=runtime_registry_loader.get_runtime_registry()
     )
     runtime_context = WorkflowServiceNodeRuntimeContext(
         session_factory=object(),
         dataset_storage=dataset_storage,
-        detection_sync_deployment_process_supervisor=sync_supervisor,
-        detection_async_deployment_process_supervisor=async_supervisor,
+        published_inference_gateway=_shared_gateway(
+            monkeypatch, deployment_view, process_config, sync_supervisor, async_supervisor,
+        ),
     )
     template = WorkflowGraphTemplate(
         template_id="detection-deployment-health-async-workflow",
@@ -2325,6 +2289,7 @@ def test_core_detection_deployment_health_node_uses_async_supervisor(
     execution_result = executor.execute(
         template=template,
         input_values={},
+        execution_metadata={"project_id": "project-1"},
         runtime_context=runtime_context,
     )
 

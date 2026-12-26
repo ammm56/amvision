@@ -276,6 +276,56 @@ def _run_dotnet_workflow_inference(
     return report["samples"][0]
 
 
+def _publish_and_start(http, api_base, headers, tpl, flow_app):
+    """按正式流程保存、发布并启动测试应用。"""
+    r_tpl = http.put(
+        f"{api_base}/api/v1/workflows/projects/project-1/templates/{tpl.template_id}/versions/{tpl.template_version}",
+        json={"template": tpl.model_dump(mode="json")},
+        headers=headers,
+    )
+    assert r_tpl.status_code in (200, 201), r_tpl.text
+    r_app = http.put(
+        f"{api_base}/api/v1/workflows/projects/project-1/applications/{flow_app.application_id}",
+        json={"application": flow_app.model_dump(mode="json")},
+        headers=headers,
+    )
+    assert r_app.status_code in (200, 201), r_app.text
+    draft_resp = http.get(
+        f"{api_base}/api/v1/workflows/projects/project-1/applications/{flow_app.application_id}",
+        headers=headers,
+    )
+    assert draft_resp.status_code == 200, draft_resp.text
+    pub = http.post(
+        f"{api_base}/api/v1/workflows/projects/project-1/applications/{flow_app.application_id}/versions",
+        json={
+            "expected_draft_fingerprint": draft_resp.json()["draft_fingerprint"],
+            "release_notes": "real-daemon-v1",
+        },
+        headers=headers,
+    )
+    assert pub.status_code == 201, pub.text
+    version_id = pub.json()["workflow_app_version_id"]
+    created = http.post(
+        f"{api_base}/api/v1/workflows/app-runtimes",
+        json={
+            "project_id": "project-1",
+            "workflow_app_version_id": version_id,
+            "display_name": "真实Daemon联调实例",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    rid = created.json()["workflow_runtime_id"]
+    assert (
+        http.post(
+            f"{api_base}/api/v1/workflows/app-runtimes/{rid}/start",
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    return rid
+
+
 @pytest.mark.skipif(os.name != "nt", reason="真实 inference-daemon + net472 SDK 验收在 Windows 执行")
 def test_real_inference_daemon_and_dotnet_net472_sdk_full_lifecycle(
     tmp_path: Path,
@@ -296,6 +346,11 @@ def test_real_inference_daemon_and_dotnet_net472_sdk_full_lifecycle(
     shutil.copytree(
         Path("custom_nodes/hello_world_nodes"),
         minimal_custom_nodes / "hello_world_nodes",
+    )
+    shutil.copytree(
+        Path("custom_nodes/amvar_system_nodes"),
+        minimal_custom_nodes / "amvar_system_nodes",
+        ignore=shutil.ignore_patterns("__pycache__"),
     )
     runtime_root.mkdir(parents=True, exist_ok=True)
     storage_root.mkdir(parents=True, exist_ok=True)
@@ -519,51 +574,7 @@ def test_real_inference_daemon_and_dotnet_net472_sdk_full_lifecycle(
                 ),
                 metadata={"project_id": "project-1"},
             )
-            r_tpl = http.put(
-                f"{api_base}/api/v1/workflows/projects/project-1/templates/{tpl.template_id}/versions/{tpl.template_version}",
-                json={"template": tpl.model_dump(mode="json")},
-                headers=headers,
-            )
-            assert r_tpl.status_code in (200, 201), r_tpl.text
-            r_app = http.put(
-                f"{api_base}/api/v1/workflows/projects/project-1/applications/{flow_app.application_id}",
-                json={"application": flow_app.model_dump(mode="json")},
-                headers=headers,
-            )
-            assert r_app.status_code in (200, 201), r_app.text
-            draft_resp = http.get(
-                f"{api_base}/api/v1/workflows/projects/project-1/applications/{flow_app.application_id}",
-                headers=headers,
-            )
-            assert draft_resp.status_code == 200, draft_resp.text
-            pub = http.post(
-                f"{api_base}/api/v1/workflows/projects/project-1/applications/{flow_app.application_id}/versions",
-                json={
-                    "expected_draft_fingerprint": draft_resp.json()["draft_fingerprint"],
-                    "release_notes": "real-daemon-v1",
-                },
-                headers=headers,
-            )
-            assert pub.status_code == 201, pub.text
-            version_id = pub.json()["workflow_app_version_id"]
-            created = http.post(
-                f"{api_base}/api/v1/workflows/app-runtimes",
-                json={
-                    "project_id": "project-1",
-                    "workflow_app_version_id": version_id,
-                    "display_name": "真实Daemon联调实例",
-                },
-                headers=headers,
-            )
-            assert created.status_code == 201, created.text
-            rid = created.json()["workflow_runtime_id"]
-            assert (
-                http.post(
-                    f"{api_base}/api/v1/workflows/app-runtimes/{rid}/start",
-                    headers=headers,
-                ).status_code
-                == 200
-            )
+            rid = _publish_and_start(http, api_base, headers, tpl, flow_app)
 
             # 启动 deployment-1 和 deployment-2，再显式停用 deployment-2
             dep1_started = False
@@ -729,13 +740,50 @@ def test_real_inference_daemon_and_dotnet_net472_sdk_full_lifecycle(
                 required_blocker="model_dependency_unavailable",
                 timeout_s=20.0,
             )
-            assert (
-                http.post(
-                    f"{api_base}/api/v1/models/classification/deployment-instances/deployment-1/sync/start",
-                    headers=headers,
-                ).status_code
-                == 200
+            # 从另一个正式应用控制同一部署，HTTP 和 SDK 必须看到同一个进程恢复。
+            control = WorkflowGraphTemplate(
+                template_id="tpl-daemon-control", template_version="1.0.0",
+                display_name="部署通道控制",
+                nodes=(
+                    WorkflowGraphNode(node_id="call", node_type_id="core.event.invoke",
+                                      parameters={"target_node_id": "start"}),
+                    WorkflowGraphNode(
+                        node_id="start", node_type_id="custom.amvar.system.model-deployment.start",
+                        parameters={"deployment_instance_id": "deployment-1",
+                                    "task_type": "classification", "runtime_mode": "sync"},
+                    ),
+                ),
+                template_outputs=(WorkflowGraphOutput(
+                    output_id="status", display_name="通道状态", payload_type_id="response-body.v1",
+                    source_node_id="start", source_port="body",
+                ),),
             )
+            controller = FlowApplication(
+                application_id="app-daemon-control", display_name="部署控制应用",
+                template_ref=FlowTemplateReference(
+                    template_id=control.template_id, template_version=control.template_version,
+                    source_uri=f"templates/{control.template_id}/1.0.0.json",
+                ),
+                bindings=(FlowApplicationBinding(
+                    binding_id="status", direction="output", template_port_id="status",
+                    binding_kind="http-response",
+                ),),
+                metadata={"project_id": "project-1"},
+            )
+            control_id = _publish_and_start(http, api_base, headers, control, controller)
+            control_url = f"{api_base}/api/v1/workflows/app-runtimes/{control_id}"
+            invoked = http.post(f"{control_url}/invoke?response_mode=run", headers=headers, json={})
+            assert invoked.status_code == 200, invoked.text
+            assert "status" in invoked.json()["outputs"], invoked.text
+            result = invoked.json()["outputs"]["status"]
+            assert result["process_state"] == "running" and result["process_id"]
+            assert http.post(f"{control_url}/stop", headers=headers).status_code == 200
+            current = http.get(
+                f"{api_base}/api/v1/models/classification/deployment-instances/deployment-1/sync/status",
+                headers=headers,
+            ).json()
+            for key in ("process_id", "generation", "desired_state", "process_state"):
+                assert current[key] == result[key], (key, current, result)
             _wait_service_probe(probe, base_url, expect_ready=True, timeout_s=30.0)
             sample_final = _run_dotnet_workflow_inference(
                 probe,
@@ -747,6 +795,9 @@ def test_real_inference_daemon_and_dotnet_net472_sdk_full_lifecycle(
                 tag="after_dep_restart",
             )
             assert sample_final["state"] == "succeeded", sample_final
+            final_top = sample_final["result"]["categories"]["items"][0]
+            assert final_top["class_name"] == "good"
+            assert final_top["probability"] == pytest.approx(0.638221, abs=1e-4)
 
             # 停止工作流运行实例，优雅停止 daemon #2 与 backend-service
             assert (

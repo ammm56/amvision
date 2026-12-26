@@ -66,9 +66,6 @@ from backend.service.application.workflows.runtime_registry_loader import (
 from backend.service.application.workflows.service_runtime.context import (
     WorkflowServiceNodeRuntimeContext,
 )
-from backend.service.application.workflows.service_runtime.lazy_supervisor import (
-    LazyDeploymentProcessSupervisor,
-)
 from backend.service.application.workflows.service_runtime.worker_resources import (
     WorkflowWorkerIdentity,
 )
@@ -202,8 +199,6 @@ def run_workflow_runtime_worker_process(
     watchdog_stop_event = Event()
     heartbeat_thread = supervisor_watchdog_thread = None
     session_factory: SessionFactory | None = None
-    sync_supervisor: LazyDeploymentProcessSupervisor | None = None
-    async_supervisor: LazyDeploymentProcessSupervisor | None = None
     published_inference_gateway: PublishedInferenceGatewayClient | None = None
     model_session_manager: WorkflowModelSessionManager | None = None
     storage_image_cache: ExecutionImageRegistry | None = None
@@ -448,22 +443,6 @@ def run_workflow_runtime_worker_process(
                 settings.workflow_runtime.storage_image_cache_max_bytes
             ),
         )
-        sync_supervisor = LazyDeploymentProcessSupervisor(
-            dataset_storage_root_dir=str(dataset_storage.root_dir),
-            runtime_mode="sync",
-            settings=settings.deployment_process_supervisor,
-            local_buffer_broker_event_channel=local_buffer_reader.channel
-            if local_buffer_reader is not None
-            else None,
-        )
-        async_supervisor = LazyDeploymentProcessSupervisor(
-            dataset_storage_root_dir=str(dataset_storage.root_dir),
-            runtime_mode="async",
-            settings=settings.deployment_process_supervisor,
-            local_buffer_broker_event_channel=local_buffer_reader.channel
-            if local_buffer_reader is not None
-            else None,
-        )
         worker_identity = WorkflowWorkerIdentity(
             workflow_runtime_id=workflow_runtime_id,
             workflow_runtime_revision_id=workflow_runtime_revision_id,
@@ -488,17 +467,6 @@ def run_workflow_runtime_worker_process(
             node_pack_root=Path(managed_root) if managed_root else None,
             session_factory=session_factory,
             dataset_storage=dataset_storage,
-            detection_sync_deployment_process_supervisor=sync_supervisor,
-            detection_async_deployment_process_supervisor=async_supervisor,
-            classification_sync_deployment_process_supervisor=sync_supervisor,
-            classification_async_deployment_process_supervisor=async_supervisor,
-            segmentation_sync_deployment_process_supervisor=sync_supervisor,
-            segmentation_async_deployment_process_supervisor=async_supervisor,
-            pose_sync_deployment_process_supervisor=sync_supervisor,
-            pose_async_deployment_process_supervisor=async_supervisor,
-            obb_sync_deployment_process_supervisor=sync_supervisor,
-            obb_async_deployment_process_supervisor=async_supervisor,
-            async_inference_service_id="workflow-local",
             local_buffer_reader=local_buffer_reader,
             published_inference_gateway=published_inference_gateway,
             workflow_model_session_manager=model_session_manager,
@@ -1068,10 +1036,6 @@ def run_workflow_runtime_worker_process(
             actions.append(("model_sessions", model_session_manager.close_all))
         if storage_image_cache is not None:
             actions.append(("storage_cache", storage_image_cache.clear))
-        if sync_supervisor is not None:
-            actions.append(("sync_supervisor", sync_supervisor.stop))
-        if async_supervisor is not None:
-            actions.append(("async_supervisor", async_supervisor.stop))
         if local_buffer_reader is not None:
             actions.append(("local_buffers", local_buffer_reader.close))
         if published_inference_gateway is not None:

@@ -782,6 +782,15 @@ class BackendServiceBootstrap(
             ) = build_task_type_deployment_runtimes(task_type="anomaly", **build_kwargs)
         runtime_state_service = DeploymentRuntimeStateService(session_factory=session_factory)
         published_inference_gateway = TaskTypeDeploymentPublishedInferenceGateway(
+            async_owner_id=async_inference_service_id,
+            async_dispatchers={
+                "detection": detection_async_inference_gateway_dispatcher_registry,
+                "classification": classification_async_inference_gateway_registry,
+                "segmentation": segmentation_async_inference_gateway_registry,
+                "pose": pose_async_inference_gateway_registry,
+                "obb": obb_async_inference_gateway_registry,
+                "anomaly": anomaly_async_inference_gateway_registry,
+            },
             manual_deployments=settings.deployment_runtime_reconciler.manual_deployments,
             runtime_state_service=runtime_state_service,
             deployment_services_by_task_type=deployment_services_by_task_type,

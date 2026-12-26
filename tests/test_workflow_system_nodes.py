@@ -122,3 +122,104 @@ def test_dataset_version_selection(monkeypatch):
         CORE_NODE_SPEC.handler(request)
     with pytest.raises(ResourceNotFoundError):
         context.dataset_version_ref("other", "set", "fixed")
+
+
+def test_async_submission_cannot_start_stopped_deployment_without_write():
+    """提交权限不能用于启动已停止的部署。"""
+    from functools import partial
+    from backend.service.application.workflows.host_operations.service.model_tasks.model_inference_submit import (
+        CORE_NODE_SPEC as inference,
+    )
+
+    actor = SimpleNamespace(principal_id="operator", scopes=("models:read", "tasks:write"), project_ids=("current",))
+    settings = SimpleNamespace(auth=SimpleNamespace(
+        bearer_auth_enabled=lambda: True, local_session_auth_enabled=lambda: False, static_tokens=[actor],
+    ))
+    calls = []
+
+    def control(**kw):
+        calls.append(kw["action"])
+        return {"process_state": "stopped", "owner_id": "service"}
+
+    context = WorkflowServiceNodeRuntimeContext(
+        session_factory=None, dataset_storage=None,
+        service_authorizer=partial(authorize_service, settings, None),
+        published_inference_gateway=SimpleNamespace(deployment_action=control),
+    )
+    request = replace(submission({"task_type": "anomaly", "deployment_instance_id": "d"}, {}),
+                      node_definition=inference.node_definition, runtime_context=context)
+    request.execution_metadata["created_by"] = "operator"
+    with pytest.raises(PermissionDeniedError):
+        inference.handler(request)
+    assert calls == ["prepare_async"]
+
+
+def test_anomaly_async_uses_service_owner_without_local_process(monkeypatch):
+    """使用正式异常推理任务类型，已运行通道提交时不调用启动。"""
+    from backend.service.application.models.inference.anomaly_inference_task_service import (
+        AnomalyInferenceTaskRequest, SqlAlchemyAnomalyInferenceTaskService,
+    )
+    from backend.service.application.workflows.host_operations.service.model_tasks.model_inference_submit import (
+        CORE_NODE_SPEC as inference,
+    )
+
+    def prepare(**target):
+        assert target == dict(project_id="current", deployment_instance_id="d",
+                              task_type="anomaly", runtime_mode="async", action="prepare_async")
+        return {"owner_id": "shared-service", "process_state": "running"}
+
+    def submit(service, request, **kwargs):
+        assert isinstance(request, AnomalyInferenceTaskRequest)
+        assert service.deployment_process_supervisor is None
+        assert request.async_inference_owner_id == "shared-service"
+        return SimpleNamespace(task_id="task", queue_task_id="queued", status="queued",
+                               queue_name="anomaly-inferences", deployment_instance_id="d",
+                               input_uri=request.input_uri)
+
+    monkeypatch.setattr(SqlAlchemyAnomalyInferenceTaskService, "submit_inference_task", submit)
+    context = WorkflowServiceNodeRuntimeContext(
+        session_factory=object(), dataset_storage=object(),
+        published_inference_gateway=SimpleNamespace(deployment_action=prepare),
+    )
+    request = replace(submission({
+        "task_type": "anomaly", "model_type": "patchcore", "deployment_instance_id": "d",
+        "input_uri": "inputs/sample.png", "auto_start_process": False,
+    }, {}), node_definition=inference.node_definition, runtime_context=context)
+    assert inference.handler(request)["body"]["task_id"] == "task"
+
+
+def test_workflow_node_invokes_other_worker_once(tmp_path):
+    """通过真实应用入口调用另一个 Worker，目标只累计一次，公共输出完整返回。"""
+    from backend.contracts.workflows.workflow_graph import WorkflowGraphNode
+    from backend.service.application.workflows.workflow_service import LocalWorkflowJsonService
+    from tests.test_workflow_execution_groups import running
+    from tests.test_workflow_project_device_runtime import device_graph
+    from tests.test_workflow_runtime_invoke_api import _create_and_start_runtime
+
+    def workflow(name, node_type, params):
+        graph, app = device_graph(name, "unused")
+        event = graph.nodes[-1].model_copy(update={"parameters": {"target_node_id": "action"}})
+        action = WorkflowGraphNode(node_id="action", node_type_id=node_type, parameters=params)
+        output = graph.template_outputs[0].model_copy(update={"source_node_id": "action", "source_port": "value"})
+        return graph.model_copy(update={"nodes": (event, action), "edges": (), "template_outputs": (output,)}), app
+
+    target = workflow("target", "core.logic.project.increment", {"name": "visits"})
+    with running(tmp_path, target) as (service, target_id, client, headers):
+        files = LocalWorkflowJsonService(dataset_storage=service.dataset_storage,
+                                         node_catalog_registry=client.app.state.node_catalog_registry)
+        graph, app = workflow("caller", "custom.amvar.system.workflow.invoke", {"runtime_id": target_id})
+        files.save_template(project_id="project-1", template=graph)
+        files.save_application(project_id="project-1", application=app)
+        rid = _create_and_start_runtime(client=client, headers=headers, application_id=app.application_id,
+                                        display_name="应用调用测试")
+        url = f"/api/v1/workflows/app-runtimes/{rid}"
+        try:
+            for count in (1, 2):
+                response = client.post(f"{url}/invoke?response_mode=run", json={}, headers=headers)
+                assert response.status_code == 200, response.text
+                # 节点返回本次增量，累计值从下一次快照读取。
+                assert response.json()["outputs"]["point"]["value"]["point"]["value"] == 1, response.text
+                variables = service.worker_manager.project_runtime.variables
+                assert variables.snapshot("project-1", {"check": ("get", "visits", False)}) == {"check": count}
+        finally:
+            assert client.post(f"{url}/stop", headers=headers).status_code == 200

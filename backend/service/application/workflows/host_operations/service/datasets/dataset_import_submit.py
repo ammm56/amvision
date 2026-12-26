@@ -12,9 +12,7 @@ from backend.contracts.workflows.workflow_graph import (
     NodePortDefinition,
 )
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
-from backend.nodes.core_nodes.support.platform.parameters import (
-    require_platform_task_type,
-)
+from backend.service.domain.datasets.dataset_import import IMPLEMENTED_DATASET_IMPORT_TASK_TYPES
 from backend.nodes.core_nodes.support.service import (
     build_response_body_output,
     get_optional_dict_parameter,
@@ -43,7 +41,7 @@ def _dataset_import_submit_handler(request: WorkflowNodeExecutionRequest) -> dic
 
     from backend.service.application.datasets.imports import DatasetImportRequest
     from backend.service.application.datasets.imports.service import (
-        DATASET_IMPORT_QUEUE_NAME,
+        import_submission_payload,
     )
 
     import_service = runtime_context.build_dataset_import_service()
@@ -54,35 +52,13 @@ def _dataset_import_submit_handler(request: WorkflowNodeExecutionRequest) -> dic
             package_file_name=package_payload["package_file_name"],
             package_bytes=package_payload["package_bytes"],
             format_type=get_optional_str_parameter(request, "format_type"),
-            task_type=require_platform_task_type(request),
+            task_type=require_str_parameter(request, "task_type"),
             split_strategy=get_optional_str_parameter(request, "split_strategy"),
             class_map=_read_class_map_parameter(request),
             metadata=metadata,
         )
     )
-    queue_task_id = _read_optional_text(submitted_import.metadata, "queue_task_id")
-    if queue_task_id is None:
-        raise InvalidRequestError("DatasetImport 缺少队列消息 id")
-    return build_response_body_output(
-        {
-            "dataset_import_id": submitted_import.dataset_import_id,
-            "task_id": _read_optional_text(submitted_import.metadata, "task_id"),
-            "status": submitted_import.status,
-            "upload_state": _read_optional_text(submitted_import.metadata, "upload_state")
-            or "uploaded",
-            "processing_state": _read_optional_text(
-                submitted_import.metadata,
-                "processing_state",
-            )
-            or "queued",
-            "package_size": _read_optional_int(submitted_import.metadata, "package_size")
-            or 0,
-            "package_path": submitted_import.package_path,
-            "staging_path": submitted_import.staging_path,
-            "queue_name": DATASET_IMPORT_QUEUE_NAME,
-            "queue_task_id": queue_task_id,
-        }
-    )
+    return build_response_body_output(import_submission_payload(submitted_import))
 
 
 def _require_dataset_package_payload(payload: object) -> dict[str, object]:
@@ -161,26 +137,6 @@ def _read_class_map_parameter(request: WorkflowNodeExecutionRequest) -> dict[str
     return normalized_class_map
 
 
-def _read_optional_text(metadata: dict[str, object], key: str) -> str | None:
-    """从导入元数据中读取可选文本字段。"""
-
-    value = metadata.get(key)
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return None
-
-
-def _read_optional_int(metadata: dict[str, object], key: str) -> int | None:
-    """从导入元数据中读取可选整数字段。"""
-
-    value = metadata.get(key)
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    return None
-
-
 CORE_NODE_SPEC = CoreNodeSpec(
     node_definition=NodeDefinition(
         node_type_id="custom.amvar.system.dataset-import.submit",
@@ -215,7 +171,7 @@ CORE_NODE_SPEC = CoreNodeSpec(
                 "project_id": {"type": "string"},
                 "dataset_id": {"type": "string"},
                 "format_type": {"type": "string"},
-                "task_type": {"type": "string"},
+                "task_type": {"type": "string", "enum": list(IMPLEMENTED_DATASET_IMPORT_TASK_TYPES)},
                 "split_strategy": {"type": "string"},
                 "class_map": {"type": "object"},
                 "metadata": {"type": "object"},

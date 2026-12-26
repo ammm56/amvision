@@ -10,17 +10,10 @@ from backend.service.application.deployments.detection_deployment_service import
 from backend.service.application.runtime.deployment.deployment_events import (
     DeploymentProcessEvent,
 )
-from backend.service.application.runtime.deployment.deployment_process_supervisor import (
-    DeploymentProcessHealth,
-    DeploymentProcessInstanceHealth,
-    DeploymentProcessKeepWarmStatus,
-    DeploymentProcessStatus,
-)
 from backend.service.api.rest.v1.routes.task_deployments.runtime_configuration_schemas import (
     DeploymentRuntimeConfigurationBody,
 )
 from backend.service.api.rest.v1.routes.model_input_schemas import SpatialSizeResponse
-from backend.service.domain.deployments.deployment_instance import DeploymentInstance
 
 
 class DetectionDeploymentInstanceResponse(BaseModel):
@@ -217,114 +210,6 @@ def build_detection_deployment_instance_response(
         updated_at=view.updated_at,
         created_by=view.created_by,
         metadata=dict(view.metadata),
-    )
-
-
-def build_detection_process_status_response(
-    view: DeploymentInstance,
-    process_status: DeploymentProcessStatus,
-    runtime_mode: str,
-    runtime_state: object | None = None,
-) -> DetectionDeploymentProcessStatusResponse:
-    """把 deployment 视图与进程状态组合为状态响应。"""
-
-    return DetectionDeploymentProcessStatusResponse(
-        deployment_instance_id=view.deployment_instance_id,
-        display_name=view.display_name,
-        runtime_mode=runtime_mode,
-        desired_state=getattr(runtime_state, "desired_state", process_status.desired_state),
-        observed_state=getattr(runtime_state, "observed_state", process_status.process_state),
-        generation=int(getattr(runtime_state, "generation", 0)),
-        process_state=process_status.process_state,
-        process_id=process_status.process_id,
-        auto_restart=process_status.auto_restart,
-        restart_count=process_status.restart_count,
-        restart_count_rollover_count=process_status.restart_count_rollover_count,
-        last_exit_code=process_status.last_exit_code,
-        last_error=process_status.last_error,
-        instance_count=process_status.instance_count,
-    )
-
-
-def build_detection_runtime_health_response(
-    view: DeploymentInstance,
-    process_health: DeploymentProcessHealth,
-    runtime_mode: str,
-    runtime_state: object | None = None,
-) -> DetectionDeploymentRuntimeHealthResponse:
-    """把 deployment 视图与进程健康状态组合为详细响应。"""
-
-    return DetectionDeploymentRuntimeHealthResponse(
-        deployment_instance_id=view.deployment_instance_id,
-        display_name=view.display_name,
-        runtime_mode=runtime_mode,
-        desired_state=getattr(runtime_state, "desired_state", process_health.desired_state),
-        observed_state=getattr(runtime_state, "observed_state", process_health.process_state),
-        generation=int(getattr(runtime_state, "generation", 0)),
-        process_state=process_health.process_state,
-        process_id=process_health.process_id,
-        auto_restart=process_health.auto_restart,
-        restart_count=process_health.restart_count,
-        restart_count_rollover_count=process_health.restart_count_rollover_count,
-        last_exit_code=process_health.last_exit_code,
-        last_error=process_health.last_error,
-        instance_count=process_health.instance_count,
-        healthy_instance_count=process_health.healthy_instance_count,
-        warmed_instance_count=process_health.warmed_instance_count,
-        pinned_output_total_bytes=process_health.pinned_output_total_bytes,
-        instances=[
-            build_detection_runtime_instance_health_response(item)
-            for item in process_health.instances
-        ],
-        keep_warm=build_detection_keep_warm_response(process_health.keep_warm),
-        local_buffer_broker=dict(process_health.local_buffer_broker),
-        requested_runtime_configuration=dict(
-            process_health.requested_runtime_configuration
-        ),
-        effective_runtime_configuration=dict(
-            process_health.effective_runtime_configuration
-        ),
-        configuration_warnings=list(process_health.configuration_warnings),
-    )
-
-
-def build_detection_runtime_instance_health_response(
-    item: DeploymentProcessInstanceHealth,
-) -> DetectionDeploymentRuntimeInstanceHealthResponse:
-    """把 runtime 实例健康状态转换为 REST 响应。"""
-
-    return DetectionDeploymentRuntimeInstanceHealthResponse(
-        instance_id=item.instance_id,
-        healthy=item.healthy,
-        warmed=item.warmed,
-        busy=item.busy,
-        inference_count=item.inference_count,
-        inference_count_rollover_count=item.inference_count_rollover_count,
-        error_count=item.error_count,
-        error_count_rollover_count=item.error_count_rollover_count,
-        last_error=item.last_error,
-    )
-
-
-def build_detection_keep_warm_response(
-    item: DeploymentProcessKeepWarmStatus | None,
-) -> DetectionDeploymentProcessKeepWarmResponse:
-    """把 keep-warm 状态转换为 REST 响应。"""
-
-    if item is None:
-        return DetectionDeploymentProcessKeepWarmResponse()
-    return DetectionDeploymentProcessKeepWarmResponse(
-        enabled=item.enabled,
-        activated=item.activated,
-        paused=item.paused,
-        idle=item.idle,
-        interval_seconds=item.interval_seconds,
-        yield_timeout_seconds=item.yield_timeout_seconds,
-        success_count=item.success_count,
-        success_count_rollover_count=item.success_count_rollover_count,
-        error_count=item.error_count,
-        error_count_rollover_count=item.error_count_rollover_count,
-        last_error=item.last_error,
     )
 
 

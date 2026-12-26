@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.test_workflow_service_node_runtime_platform_services import _create_session_factory
+
 from backend.service.application.workflows.host_operations.service.deployment import (
     model_deployment_create as deployment_create_node,
 )
@@ -109,7 +111,7 @@ def test_training_service_node_routes_to_platform_training_service(
             "created_by": "workflow-user",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -168,7 +170,7 @@ def test_training_service_node_uses_yolo11_segmentation_request(
             "created_by": "workflow-user",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -227,7 +229,7 @@ def test_training_service_node_uses_yolo11_pose_request(
             "created_by": "workflow-user",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -286,7 +288,7 @@ def test_training_service_node_uses_yolo11_obb_request(
             "created_by": "workflow-user",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -356,7 +358,7 @@ def test_training_service_node_uses_yolo26_non_detection_request(
             "created_by": "workflow-user",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -383,7 +385,8 @@ def test_conversion_service_node_routes_to_platform_conversion_service(
     captured: dict[str, object] = {}
 
     class _FakeConversionService:
-        def submit_conversion_task(self, request, *, created_by=None, display_name=""):
+        def submit_conversion_task(self, request, *, created_by=None, display_name="", expected_task_type=None):
+            assert expected_task_type == "segmentation"
             captured["request"] = request
             captured["created_by"] = created_by
             captured["display_name"] = display_name
@@ -412,7 +415,7 @@ def test_conversion_service_node_routes_to_platform_conversion_service(
             "created_by": "workflow-user",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -466,7 +469,7 @@ def test_training_service_node_routes_rfdetr_detection_to_platform_training_serv
             "display_name": "rfdetr training",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -518,7 +521,7 @@ def test_conversion_service_node_routes_rfdetr_detection_to_platform_conversion_
             "display_name": "rfdetr conversion",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -570,7 +573,7 @@ def test_validation_service_node_routes_to_platform_validation_service(
             "created_by": "workflow-user",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -621,7 +624,7 @@ def test_evaluation_service_node_routes_to_platform_evaluation_service(
             "display_name": "classification evaluation",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -665,7 +668,7 @@ def test_deployment_create_node_uses_task_native_request(
             "model_type": "yolo11",
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
         ),
     )
@@ -686,22 +689,10 @@ def test_inference_submit_node_uses_task_native_request(
 
     captured: dict[str, object] = {}
 
-    class _FakeDeploymentService:
-        def get_deployment_instance(self, deployment_instance_id: str):
-            return SimpleNamespace(
-                deployment_instance_id=deployment_instance_id,
-                project_id="project-1",
-            )
-
-        def resolve_process_config(self, deployment_instance_id: str):
-            return SimpleNamespace(deployment_instance_id=deployment_instance_id)
-
-    class _FakeAsyncSupervisor:
-        def ensure_deployment(self, process_config):
-            captured["ensure_config"] = process_config
-
-        def get_status(self, process_config):
-            return SimpleNamespace(process_state="running")
+    def prepare(**target):
+        assert target["project_id"] == "project-1" and target["task_type"] == "segmentation"
+        assert target["action"] == "prepare_async" and target["runtime_mode"] == "async"
+        return {"process_state": "running", "owner_id": "workflow-service"}
 
     class _FakeInferenceService:
         def submit_inference_task(self, request, *, created_by=None, display_name=""):
@@ -717,11 +708,6 @@ def test_inference_submit_node_uses_task_native_request(
                 input_uri=request.input_uri,
             )
 
-    monkeypatch.setattr(
-        WorkflowServiceNodeRuntimeContext,
-        "build_deployment_service",
-        lambda self, *, task_type="detection": _FakeDeploymentService(),
-    )
     monkeypatch.setattr(
         WorkflowServiceNodeRuntimeContext,
         "build_inference_task_service",
@@ -740,10 +726,9 @@ def test_inference_submit_node_uses_task_native_request(
             "mask_threshold": 0.45,
         },
         runtime_context=WorkflowServiceNodeRuntimeContext(
-            session_factory=object(),
+            session_factory=_create_session_factory(),
             dataset_storage=object(),
-            segmentation_async_deployment_process_supervisor=_FakeAsyncSupervisor(),
-            async_inference_service_id="workflow-service",
+            published_inference_gateway=SimpleNamespace(deployment_action=prepare),
         ),
     )
 

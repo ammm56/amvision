@@ -96,22 +96,7 @@ def create_dataset_export(
         dataset_storage=dataset_storage,
     )
     submission = service.submit_export_task(
-        DatasetExportRequest(
-            project_id=body.project_id,
-            dataset_id=body.dataset_id,
-            dataset_version_id=body.dataset_version_id,
-            format_id=body.format_id,
-            output_object_prefix=body.output_object_prefix,
-            category_names=body.category_names,
-            included_splits=body.included_splits,
-            source_category_ids=body.source_category_ids,
-            package_name=body.package_name,
-            include_test_split=body.include_test_split,
-            selection=body.selection.model_dump()
-            if body.selection is not None
-            else None,
-            annotation_handoff=body.annotation_handoff,
-        ),
+        DatasetExportRequest(**body.model_dump(exclude={"display_name"})),
         created_by=principal.principal_id,
         display_name=body.display_name,
     )

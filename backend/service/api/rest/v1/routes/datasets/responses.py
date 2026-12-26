@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.service.application.datasets.imports.service import import_processing_state
 from backend.contracts.datasets.dataset_formats import (
 	DATASET_FORMAT_REGISTRY,
 	IMPLEMENTED_DATASET_EXPORT_FORMATS,
@@ -44,7 +45,7 @@ def _build_dataset_import_summary(dataset_import: DatasetImport) -> DatasetImpor
 		version_path=dataset_import.version_path,
 		package_size=_read_optional_int(dataset_import.metadata, "package_size"),
 		upload_state=_read_optional_str(dataset_import.metadata, "upload_state"),
-		processing_state=_derive_processing_state(dataset_import),
+		processing_state=import_processing_state(dataset_import),
 		queue_task_id=_read_optional_str(dataset_import.metadata, "queue_task_id"),
 		validation_status=_read_validation_status(dataset_import.validation_report),
 		error_message=dataset_import.error_message,
@@ -73,7 +74,7 @@ def _build_dataset_import_detail(
 		version_path=dataset_import.version_path,
 		package_size=_read_optional_int(dataset_import.metadata, "package_size"),
 		upload_state=_read_optional_str(dataset_import.metadata, "upload_state"),
-		processing_state=_derive_processing_state(dataset_import),
+		processing_state=import_processing_state(dataset_import),
 		queue_task_id=_read_optional_str(dataset_import.metadata, "queue_task_id"),
 		image_root=dataset_import.image_root,
 		annotation_root=dataset_import.annotation_root,
@@ -124,21 +125,6 @@ def _read_validation_status(validation_report: dict[str, object]) -> str | None:
 		return status
 
 	return None
-
-
-def _derive_processing_state(dataset_import: DatasetImport) -> str:
-	"""根据 DatasetImport 当前状态推导处理状态。"""
-
-	if dataset_import.status == "received":
-		return "queued"
-	if dataset_import.status in {"extracted", "validated"}:
-		return "running"
-	if dataset_import.status == "completed":
-		return "completed"
-	if dataset_import.status == "failed":
-		return "failed"
-
-	return dataset_import.status
 
 
 def _build_detected_profile_response(

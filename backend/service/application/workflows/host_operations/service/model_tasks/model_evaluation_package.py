@@ -9,16 +9,14 @@ from backend.contracts.workflows.workflow_graph import (
     NodePortDefinition,
 )
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
-from backend.nodes.core_nodes.support.platform.constants import (
-    WORKFLOW_SERVICE_TASK_TYPES,
-)
+from backend.nodes.core_nodes.support.service.parameters import package_output_key
+from backend.nodes.core_nodes.support.platform.schemas import build_platform_task_type_parameter_schema
 from backend.nodes.core_nodes.support.platform.parameters import (
     require_platform_task_type,
 )
 from backend.nodes.core_nodes.support.service import (
     build_response_body_output,
     get_optional_bool_parameter,
-    get_optional_str_parameter,
     overlay_parameters_from_object_input,
     require_str_parameter,
     require_workflow_service_node_runtime,
@@ -42,10 +40,8 @@ def _model_evaluation_package_handler(request: WorkflowNodeExecutionRequest) -> 
     task_id = require_str_parameter(request, "task_id")
     cleanup_on_completion = get_optional_bool_parameter(request, "cleanup_on_completion") is True
     task_type = require_platform_task_type(request)
-    package_object_key = _resolve_package_object_key(
-        request,
-        task_id=task_id,
-        cleanup_on_completion=cleanup_on_completion,
+    package_object_key = package_output_key(
+        request, f"model-evaluation-{task_id}-result-package.zip", temporary=cleanup_on_completion,
     )
     package = runtime_context.package_evaluation_result(
         expected_project_id=request.execution_metadata.get("project_id"),
@@ -60,35 +56,6 @@ def _model_evaluation_package_handler(request: WorkflowNodeExecutionRequest) -> 
             object_key=package.package_object_key,
         )
     return build_response_body_output(package)
-
-
-def _resolve_package_object_key(
-    request: WorkflowNodeExecutionRequest,
-    *,
-    task_id: str,
-    cleanup_on_completion: bool,
-) -> str | None:
-    """解析 evaluation package 节点的目标 object key。
-
-    参数：
-    - request：当前 workflow 节点执行请求。
-    - task_id：评估任务 id。
-    - cleanup_on_completion：是否在 workflow 结束时清理结果包。
-
-    返回：
-    - str | None：目标 object key；为 None 时复用服务默认路径。
-    """
-
-    explicit_object_key = get_optional_str_parameter(request, "package_object_key")
-    if explicit_object_key is not None:
-        return explicit_object_key
-    if not cleanup_on_completion:
-        return None
-    workflow_run_id = str(request.execution_metadata.get("workflow_run_id") or "default-run")
-    return (
-        f"workflows/runtime/{workflow_run_id}/{request.node_id}/"
-        f"model-evaluation-{task_id}-result-package.zip"
-    )
 
 
 CORE_NODE_SPEC = CoreNodeSpec(
@@ -120,12 +87,12 @@ CORE_NODE_SPEC = CoreNodeSpec(
         parameter_schema={
             "type": "object",
             "properties": {
-                "task_type": {"type": "string", "enum": list(WORKFLOW_SERVICE_TASK_TYPES)},
+                "task_type": build_platform_task_type_parameter_schema(anomaly=True),
                 "task_id": {"type": "string"},
                 "rebuild": {"type": "boolean"},
                 "package_object_key": {
                     "type": "string",
-                    "description": "可选结果包 object key；未提供时复用评估任务默认输出路径。",
+                    "description": "可选 ZIP 文件名，保存在本次执行的节点目录内。留空使用默认路径。",
                 },
                 "cleanup_on_completion": {
                     "type": "boolean",

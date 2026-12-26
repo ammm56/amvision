@@ -13,10 +13,12 @@ from backend.service.api.deps.storage import get_dataset_storage
 from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.rest.v1.routes.task_deployments.runtime_controls import (
     DeploymentProcessEventResponse,
-    DeploymentProcessStatusResponse,
-    DeploymentRuntimeHealthResponse,
     build_deployment_process_event_response,
     delete_stopped_deployment_instance,
+)
+from backend.service.application.deployments.runtime_controls import (
+    DeploymentProcessStatusResponse,
+    DeploymentRuntimeHealthResponse,
     run_deployment_process_health_action,
     run_deployment_process_status_action,
 )
@@ -284,8 +286,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """启动当前 task 的 sync deployment process。"""
 
         return run_deployment_process_status_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             runtime_mode="sync",
@@ -311,8 +314,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """停止当前 task 的 sync deployment process。"""
 
         return run_deployment_process_status_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             runtime_mode="sync",
@@ -337,8 +341,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """读取当前 task 的 sync deployment process 状态。"""
 
         return run_deployment_process_status_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             runtime_mode="sync",
@@ -364,8 +369,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """预热当前 task 的 sync deployment process。"""
 
         return run_deployment_process_health_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             runtime_mode="sync",
@@ -390,8 +396,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """读取当前 task 的 sync deployment runtime 健康状态。"""
 
         return run_deployment_process_health_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             runtime_mode="sync",
@@ -417,8 +424,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """重置当前 task 的 sync deployment runtime。"""
 
         return run_deployment_process_health_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             runtime_mode="sync",
@@ -447,8 +455,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """启动当前 task 的 async deployment process。"""
 
         return run_deployment_process_status_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             gateway_dispatcher_registry=gateway_dispatcher_registry,
@@ -478,8 +487,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """停止当前 task 的 async deployment process。"""
 
         return run_deployment_process_status_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             gateway_dispatcher_registry=gateway_dispatcher_registry,
@@ -508,8 +518,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """读取当前 task 的 async deployment process 状态。"""
 
         return run_deployment_process_status_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             gateway_dispatcher_registry=gateway_dispatcher_registry,
@@ -539,8 +550,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """预热当前 task 的 async deployment process。"""
 
         return run_deployment_process_health_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             gateway_dispatcher_registry=gateway_dispatcher_registry,
@@ -569,8 +581,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """读取当前 task 的 async deployment runtime 健康状态。"""
 
         return run_deployment_process_health_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             gateway_dispatcher_registry=gateway_dispatcher_registry,
@@ -597,8 +610,9 @@ def create_task_deployment_router(config: TaskDeploymentRouteConfig) -> ModelRou
         """重置当前 task 的 async deployment runtime。"""
 
         return run_deployment_process_health_action(
+            task_type=config.route_segment,
             deployment_instance_id=deployment_instance_id,
-            principal=principal,
+            visible_project_ids=principal.project_ids,
             deployment_service=build_current_service(session_factory, dataset_storage),
             supervisor=supervisor,
             runtime_mode="async",

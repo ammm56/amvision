@@ -97,6 +97,37 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 DATASET_IMPORT_QUEUE_NAME = "dataset-imports"
 
 
+def import_processing_state(dataset_import: DatasetImport) -> str:
+    """按导入记录推导处理阶段，已结束的记录保留原终态。"""
+    return {"received": "queued", "extracted": "running", "validated": "running"}.get(
+        dataset_import.status, dataset_import.status,
+    )
+
+
+def import_submission_payload(item: DatasetImport) -> dict[str, object]:
+    """工作台和工作流使用同一份正式入队回执。"""
+    def text(key):
+        value = item.metadata.get(key)
+        return value.strip() if isinstance(value, str) and value.strip() else None
+
+    queue_id = text("queue_task_id")
+    if not queue_id:
+        raise InvalidRequestError("DatasetImport 缺少队列消息 id")
+    size = item.metadata.get("package_size")
+    return {
+        "dataset_import_id": item.dataset_import_id,
+        "task_id": text("task_id"),
+        "status": item.status,
+        "upload_state": text("upload_state") or "uploaded",
+        "processing_state": import_processing_state(item),
+        "package_size": size if type(size) is int else 0,
+        "package_path": item.package_path,
+        "staging_path": item.staging_path,
+        "queue_name": DATASET_IMPORT_QUEUE_NAME,
+        "queue_task_id": queue_id,
+    }
+
+
 class SqlAlchemyDatasetImportService(
     DatasetImportSupportMixin,
     DatasetImportVersionWriterMixin,
@@ -223,6 +254,7 @@ class SqlAlchemyDatasetImportService(
             package_path=import_layout.package_path,
             staging_path=import_layout.extracted_path,
             metadata={
+                **request.metadata,
                 "source_file_name": request.package_file_name,
                 "package_size": package_size,
                 "uploaded_bytes": package_size,
@@ -232,7 +264,6 @@ class SqlAlchemyDatasetImportService(
                 "queue_name": DATASET_IMPORT_QUEUE_NAME,
                 "queue_task_id": queue_task_id,
                 "processing_state": "queued",
-                **request.metadata,
                 "extracted_at": None,
                 "validated_at": None,
             },

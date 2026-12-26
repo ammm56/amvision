@@ -162,6 +162,13 @@ class PublishedInferenceBatchResult:
 class PublishedInferenceGateway(Protocol):
     """定义 workflow 调用已发布推理服务的稳定边界。"""
 
+    def deployment_action(
+        self, *, project_id: str, task_type: str, deployment_instance_id: str,
+        runtime_mode: str, action: str,
+    ) -> dict[str, object]:
+        """通过服务持有的部署通道执行控制或查询。"""
+        ...
+
     def infer(self, request: PublishedInferenceRequest) -> PublishedInferenceResult:
         """执行一次已发布推理服务调用。"""
 
@@ -226,6 +233,47 @@ class TaskTypeDeploymentPublishedInferenceGateway:
     _prepared_process_config_flights: dict[
         tuple[str, str, str, str], _PreparedContextFlight
     ] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    # 控制请求只传部署标识。进程配置、异步调度和管理方均由服务端决定。
+    async_dispatchers: dict[str, object] = field(default_factory=dict)
+    async_owner_id: str | None = None
+
+    def deployment_action(
+        self, *, project_id: str, task_type: str, deployment_instance_id: str,
+        runtime_mode: str, action: str,
+    ) -> dict[str, object]:
+        """在工作台同一管理方上执行部署操作，按当前项目重新解析部署。"""
+        from backend.service.application.deployments.runtime_controls import (
+            run_deployment_process_health_action,
+            run_deployment_process_status_action,
+        )
+
+        if not isinstance(project_id, str) or not project_id.strip() or runtime_mode not in ("sync", "async"):
+            raise InvalidRequestError("部署操作缺少有效项目或调用通道")
+        supervisor = self._resolve_deployment_process_supervisor(
+            task_type, runtime_mode, raw_runtime_mode=runtime_mode,
+        )
+        registry = self.async_dispatchers.get(task_type)
+        prepare = action == "prepare_async"
+        if prepare and (runtime_mode != "async" or not self.async_owner_id):
+            raise ServiceConfigurationError("未配置异步推理管理方")
+        control = (run_deployment_process_health_action if action in ("health", "reset", "warmup")
+                   else run_deployment_process_status_action)
+        result = control(
+            deployment_instance_id=deployment_instance_id,
+            visible_project_ids=(project_id,),
+            task_type=task_type,
+            deployment_service=self._require_deployment_service(task_type),
+            supervisor=supervisor,
+            gateway_dispatcher_registry=registry,
+            runtime_mode=runtime_mode,
+            action="status" if prepare else action,
+        )
+        if prepare:
+            if result.process_state == "running" and registry is not None:
+                registry.ensure_dispatcher_for_deployment(deployment_instance_id)
+            return {"process_state": result.process_state, "owner_id": self.async_owner_id}
+        return result.model_dump(mode="json")
 
     def infer(self, request: PublishedInferenceRequest) -> PublishedInferenceResult:
         """执行一次已发布推理。"""
@@ -683,6 +731,10 @@ class PublishedInferenceGatewayClient:
         )
         self._response_thread.start()
 
+    def deployment_action(self, **payload: str) -> dict[str, object]:
+        """把控制请求交回服务进程，未收到回执时不自动重发。"""
+        return self._send_request(action="deployment", payload=payload)
+
     def infer(self, request: PublishedInferenceRequest) -> PublishedInferenceResult:
         """执行一次 gateway 推理请求。"""
 
@@ -809,11 +861,13 @@ class PublishedInferenceGatewayDispatcher:
         *,
         channel: PublishedInferenceGatewayEventChannel,
         gateway: PublishedInferenceGateway,
+        deployment_project_id: str | None = None,
     ) -> None:
         """初始化事件 dispatcher。"""
 
         self.channel = channel
         self.gateway = gateway
+        self.deployment_project_id = deployment_project_id
         self._stop_event = Event()
         self._thread: Thread | None = None
         self._executor: ThreadPoolExecutor | None = None
@@ -888,7 +942,7 @@ class PublishedInferenceGatewayDispatcher:
                 and isinstance(message.get("payload"), dict)
                 else {}
             )
-            if action in {"infer", "infer_batch"} and self._executor is not None:
+            if action in {"infer", "infer_batch", "deployment"} and self._executor is not None:
                 self._executor.submit(
                     self._handle_and_respond,
                     request_id=request_id,
@@ -932,6 +986,10 @@ class PublishedInferenceGatewayDispatcher:
             return {"state": "running"}
         if action == "shutdown":
             return {"state": "stopping"}
+        if action == "deployment":
+            if not self.deployment_project_id or payload.get("project_id") != self.deployment_project_id:
+                raise InvalidRequestError("当前执行环境不允许控制部署")
+            return self.gateway.deployment_action(**payload)
         if action == "infer":
             return _serialize_result(self.gateway.infer(_deserialize_request(payload)))
         if action == "infer_batch":

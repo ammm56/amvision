@@ -20,10 +20,8 @@ from backend.nodes.core_nodes.support.platform.schemas import (
     build_platform_task_type_parameter_schema,
 )
 from backend.nodes.core_nodes.support.service import (
-    build_service_node_deployment_service,
     build_service_node_inference_task_service,
     build_response_body_output,
-    ensure_running_deployment_process,
     get_optional_bool_parameter,
     get_optional_dict_parameter,
     get_optional_float_parameter,
@@ -45,34 +43,22 @@ def _model_inference_submit_handler(request: WorkflowNodeExecutionRequest) -> di
 
     runtime_context = require_workflow_service_node_runtime(request)
     task_type = require_platform_task_type(request)
-    deployment_service = build_service_node_deployment_service(
-        runtime_context,
-        task_type=task_type,
-    )
     project_id = require_str_parameter(request, "project_id")
     deployment_instance_id = require_str_parameter(request, "deployment_instance_id")
-    deployment_view = deployment_service.get_deployment_instance(deployment_instance_id)
-    if deployment_view.project_id != project_id:
-        raise InvalidRequestError(
-            "deployment_instance_id 与 project_id 不匹配",
-            details={
-                "project_id": project_id,
-                "deployment_project_id": deployment_view.project_id,
-                "deployment_instance_id": deployment_instance_id,
-            },
-        )
-    process_config = deployment_service.resolve_process_config(deployment_instance_id)
-    deployment_process_supervisor = runtime_context.require_async_deployment_process_supervisor(
-        task_type=task_type
-    )
-    deployment_process_supervisor.ensure_deployment(process_config)
-    auto_start_process = get_optional_bool_parameter(request, "auto_start_process")
-    ensure_running_deployment_process(
-        deployment_process_supervisor=deployment_process_supervisor,
-        process_config=process_config,
-        runtime_mode="async",
-        auto_start_process=True if auto_start_process is None else auto_start_process,
-    )
+    gateway = runtime_context.build_published_inference_gateway()
+    target = dict(project_id=project_id, task_type=task_type,
+                  deployment_instance_id=deployment_instance_id, runtime_mode="async")
+    channel = gateway.deployment_action(**target, action="prepare_async")
+    if channel["process_state"] != "running":
+        if (channel["process_state"] != "stopped"
+                or get_optional_bool_parameter(request, "auto_start_process") is False):
+            raise InvalidRequestError("异步推理通道未就绪，请检查部署状态")
+        # 自动启动同样要求部署写权限，提交任务的权限不能代替部署控制权限。
+        if runtime_context.service_authorizer is not None:
+            runtime_context.service_authorizer(request, operation="model-deployment.start")
+        status = gateway.deployment_action(**target, action="start")
+        if status["process_state"] != "running":
+            raise InvalidRequestError("异步推理通道未就绪，请检查部署状态")
 
     image_object_key = get_optional_image_object_key(request)
     normalized_input_uri = image_object_key or get_optional_str_parameter(request, "input_uri")
@@ -93,7 +79,7 @@ def _model_inference_submit_handler(request: WorkflowNodeExecutionRequest) -> di
             input_file_id=input_file_id,
             input_uri=normalized_input_uri,
             input_source_kind=input_source_kind,
-            async_inference_owner_id=runtime_context.async_inference_service_id,
+            async_inference_owner_id=channel["owner_id"],
         ),
         created_by=resolve_created_by(request),
         display_name=resolve_display_name(request),
@@ -136,12 +122,14 @@ def _build_inference_task_request(
         "input_uri": input_uri,
         "input_source_kind": input_source_kind,
         "async_inference_owner_id": async_inference_owner_id,
-        "save_result_image": bool(get_optional_bool_parameter(request, "save_result_image") is True),
+        "save_result_image": get_optional_bool_parameter(request, "save_result_image"),
         "return_preview_image_base64": bool(
             get_optional_bool_parameter(request, "return_preview_image_base64") is True
         ),
         "extra_options": get_optional_dict_parameter(request, "extra_options") or {},
     }
+    if shared_kwargs["save_result_image"] is None:
+        shared_kwargs["save_result_image"] = task_type in ("detection", "anomaly")
     if task_type == DETECTION_TASK_TYPE:
         from backend.service.application.models.inference.detection_inference_task_service import (
             DetectionInferenceTaskRequest,
@@ -156,32 +144,32 @@ def _build_inference_task_request(
             ClassificationInferenceTaskRequest,
         )
 
-        return ClassificationInferenceTaskRequest(
-            **shared_kwargs,
-            top_k=get_optional_int_parameter(request, "top_k") or 5,
-        )
+        top_k = get_optional_int_parameter(request, "top_k")
+        if top_k is not None:
+            shared_kwargs["top_k"] = top_k
+        return ClassificationInferenceTaskRequest(**shared_kwargs)
     if task_type == "segmentation":
         from backend.service.application.models.inference.segmentation_inference_task_service import (
             SegmentationInferenceTaskRequest,
         )
 
+        mask = get_optional_float_parameter(request, "mask_threshold")
+        if mask is not None:
+            shared_kwargs["mask_threshold"] = mask
         return SegmentationInferenceTaskRequest(
             **shared_kwargs,
             score_threshold=get_optional_float_parameter(request, "score_threshold"),
-            mask_threshold=get_optional_float_parameter(request, "mask_threshold") or 0.5,
         )
     if task_type == "pose":
         from backend.service.application.models.inference.pose_inference_task_service import (
             PoseInferenceTaskRequest,
         )
 
+        confidence = get_optional_float_parameter(request, "keypoint_confidence_threshold")
         return PoseInferenceTaskRequest(
             **shared_kwargs,
             score_threshold=get_optional_float_parameter(request, "score_threshold"),
-            keypoint_confidence_threshold=get_optional_float_parameter(
-                request,
-                "keypoint_confidence_threshold",
-            ),
+            keypoint_confidence_threshold=0.3 if confidence is None else confidence,
         )
     if task_type == "obb":
         from backend.service.application.models.inference.obb_inference_task_service import (
@@ -192,6 +180,15 @@ def _build_inference_task_request(
             **shared_kwargs,
             score_threshold=get_optional_float_parameter(request, "score_threshold"),
         )
+    if task_type == "anomaly":
+        from backend.service.application.models.inference.anomaly_inference_task_service import (
+            AnomalyInferenceTaskRequest,
+        )
+
+        margin = get_optional_float_parameter(request, "gray_zone_margin")
+        if margin is not None:
+            shared_kwargs["gray_zone_margin"] = margin
+        return AnomalyInferenceTaskRequest(**shared_kwargs)
     raise ValueError(f"unsupported task_type: {task_type}")
 
 
@@ -221,7 +218,7 @@ CORE_NODE_SPEC = CoreNodeSpec(
         parameter_schema={
             "type": "object",
             "properties": {
-                "task_type": build_platform_task_type_parameter_schema(),
+                "task_type": build_platform_task_type_parameter_schema(anomaly=True),
                 "project_id": {"type": "string"},
                 "deployment_instance_id": {"type": "string"},
                 "model_type": build_platform_model_type_parameter_schema(),
@@ -231,6 +228,7 @@ CORE_NODE_SPEC = CoreNodeSpec(
                 "score_threshold": {"type": "number", "minimum": 0, "maximum": 1},
                 "mask_threshold": {"type": "number", "minimum": 0, "maximum": 1},
                 "keypoint_confidence_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+                "gray_zone_margin": {"type": "number", "minimum": 0, "maximum": 0.5},
                 "auto_start_process": {"type": "boolean"},
                 "save_result_image": {"type": "boolean"},
                 "return_preview_image_base64": {"type": "boolean"},
@@ -239,7 +237,7 @@ CORE_NODE_SPEC = CoreNodeSpec(
                 "created_by": {"type": "string"},
             },
             "required": ["task_type", "model_type", "deployment_instance_id"],
-            "allOf": build_platform_task_model_type_schema_guards(),
+            "allOf": build_platform_task_model_type_schema_guards(anomaly=True),
         },
         capability_tags=("service.model.inference", "task.submit"),
         runtime_requirements={"deployment_process": "async"},

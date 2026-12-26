@@ -57,6 +57,6 @@ def _looks_like_workflow_service_runtime_context(runtime_context: object) -> boo
         "build_evaluation_task_service",
         "build_deployment_service",
         "build_inference_task_service",
-        "require_deployment_process_supervisor",
+        "build_published_inference_gateway",
     )
     return all(hasattr(runtime_context, attribute_name) for attribute_name in required_attributes)

@@ -712,7 +712,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             gateway_channel = self._build_published_inference_gateway_channel()
             setup.callback(worker_process.close_published_inference_gateway_channel, gateway_channel)
             gateway_dispatcher = self._build_published_inference_gateway_dispatcher(
-                gateway_channel
+                gateway_channel, project_id=workflow_app_runtime.project_id
             )
             startup_template = self.dataset_storage.read_json(workflow_app_runtime.template_snapshot_object_key)
             from ..startup_dependencies import entry_dependencies
@@ -3839,6 +3839,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
     def _build_published_inference_gateway_dispatcher(
         self,
         channel: PublishedInferenceGatewayEventChannel | None,
+        *, project_id: str,
     ) -> PublishedInferenceGatewayDispatcher | None:
         """为一个 runtime worker 创建父进程 gateway dispatcher。"""
 
@@ -3849,7 +3850,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
         )
 
         return PublishedInferenceGatewayDispatcher(
-            channel=channel, gateway=self.published_inference_gateway
+            channel=channel, gateway=self.published_inference_gateway, deployment_project_id=project_id
         )
 
 

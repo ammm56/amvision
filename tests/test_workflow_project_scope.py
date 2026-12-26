@@ -49,9 +49,21 @@ def test_deployment_action_rejects_foreign_resource(monkeypatch):
     """拒绝跨项目部署操作，不能进入进程配置或启动阶段。"""
     from backend.nodes.core_nodes.support.service import deployment_process as actions
 
-    service = SimpleNamespace(get_deployment_instance=lambda _: SimpleNamespace(project_id="other"))
-    monkeypatch.setattr(actions, "require_workflow_service_node_runtime", lambda _: object())
-    monkeypatch.setattr(actions, "build_service_node_deployment_service", lambda *a, **k: service)
+    from backend.service.application.deployments.published_inference_gateway import (
+        TaskTypeDeploymentPublishedInferenceGateway,
+    )
+
+    def resolve(deployment_id, *, visible_project_ids):
+        assert deployment_id == "target"
+        assert visible_project_ids == ("current",)
+        raise InvalidRequestError("资源不属于当前工作流项目")
+
+    gateway = TaskTypeDeploymentPublishedInferenceGateway(
+        deployment_services_by_task_type={"detection": SimpleNamespace(resolve_visible_process_context=resolve)},
+        deployment_process_supervisors_by_task_type={"detection": object()},
+    )
+    context = SimpleNamespace(build_published_inference_gateway=lambda: gateway)
+    monkeypatch.setattr(actions, "require_workflow_service_node_runtime", lambda _: context)
     request = submission({"task_type": "detection", "deployment_instance_id": "target", "runtime_mode": "sync"}, {})
     with pytest.raises(InvalidRequestError, match="当前工作流项目"):
-        actions.run_deployment_process_status_action(request, action="start")
+        actions.run_deployment_action(request, action="start")

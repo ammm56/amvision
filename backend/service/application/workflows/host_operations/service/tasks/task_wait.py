@@ -36,8 +36,12 @@ def _task_wait_handler(request: WorkflowNodeExecutionRequest) -> dict[str, objec
     request = overlay_parameters_from_object_input(request)
     runtime_context = require_workflow_service_node_runtime(request)
     include_events = get_optional_bool_parameter(request, "include_events")
-    timeout_seconds = get_optional_float_parameter(request, "timeout_seconds") or _DEFAULT_WAIT_TIMEOUT_SECONDS
-    poll_interval_seconds = get_optional_float_parameter(request, "poll_interval_seconds") or _DEFAULT_POLL_INTERVAL_SECONDS
+    timeout_seconds = get_optional_float_parameter(request, "timeout_seconds")
+    if timeout_seconds is None:
+        timeout_seconds = _DEFAULT_WAIT_TIMEOUT_SECONDS
+    poll_interval_seconds = get_optional_float_parameter(request, "poll_interval_seconds")
+    if poll_interval_seconds is None:
+        poll_interval_seconds = _DEFAULT_POLL_INTERVAL_SECONDS
     if timeout_seconds <= 0:
         raise OperationTimeoutError(
             "task.wait timeout_seconds 必须大于 0",

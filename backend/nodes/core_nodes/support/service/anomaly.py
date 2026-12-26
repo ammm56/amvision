@@ -31,22 +31,11 @@ def train(context, request, model_type):
         AnomalyTrainingTaskRequest,
         SqlAlchemyAnomalyTrainingService,
     )
-    from backend.service.application.models.training.submission_checks import (
-        check_output_model_identity,
-    )
-
     project = require_str_parameter(request, "project_id")
     scale = require_str_parameter(request, "model_scale")
     name = require_str_parameter(request, "output_model_name")
-    check_output_model_identity(
-        session_factory=context.session_factory,
-        project_id=project,
-        task_type="anomaly",
-        model_type=model_type,
-        model_scale=scale,
-        output_model_name=name,
-    )
     options = get_optional_dict_parameter(request, "extra_options") or {}
+    epochs = get_optional_int_parameter(request, "max_epochs")
     size = get_optional_int_parameter(request, "batch_size")
     if size is not None:
         options = {"batch_mode": "fixed", **options}
@@ -74,7 +63,7 @@ def train(context, request, model_type):
                 warm_start_model_version_id=get_optional_str_parameter(
                     request, "warm_start_model_version_id"
                 ),
-                max_epochs=get_optional_int_parameter(request, "max_epochs") or 10,
+                max_epochs=10 if epochs is None else epochs,
                 batch_size=size,
                 input_size=get_optional_int_pair_parameter(request, "input_size"),
                 extra_options=options,
@@ -92,9 +81,14 @@ def evaluate(context, request):
         submit_anomaly_model_evaluation,
     )
 
-    options = get_optional_dict_parameter(request, "extra_options") or {}
-    if options.get("split_name", "test") not in ("test", "val"):
-        raise InvalidRequestError("异常评估只能选择验证集或测试集")
+    from backend.contracts.anomaly_operations import AnomalyModelEvaluationCreateRequestBody
+
+    body = _operation_body(
+        AnomalyModelEvaluationCreateRequestBody, request,
+        model_version_id=require_str_parameter(request, "model_version_id"),
+        dataset_version_id=get_optional_str_parameter(request, "dataset_version_id"),
+        dataset_export_id=get_optional_str_parameter(request, "dataset_export_id"),
+    )
     return _receipt(
         submit_anomaly_model_evaluation(
             context.session_factory,
@@ -102,17 +96,7 @@ def evaluate(context, request):
             created_by=resolve_created_by(request),
             request=AnomalyEvaluationTaskRequest(
                 expected_model_type=require_str_parameter(request, "model_type"),
-                project_id=require_str_parameter(request, "project_id"),
-                model_version_id=require_str_parameter(request, "model_version_id"),
-                dataset_version_id=get_optional_str_parameter(
-                    request, "dataset_version_id"
-                ),
-                dataset_export_id=get_optional_str_parameter(
-                    request, "dataset_export_id"
-                ),
-                split_name=options.get("split_name", "test"),
-                device=options.get("device", "auto"),
-                display_name=resolve_display_name(request),
+                **body.model_dump(),
             ),
         )
     )
@@ -127,14 +111,13 @@ def convert(context, request, formats):
 
     if len(formats) != 1:
         raise InvalidRequestError("异常检测每个转换节点请选择一种目标格式")
-    options = get_optional_dict_parameter(request, "extra_options") or {}
-    for key, low, high in (("opset_version", 14, 20), ("workspace_gib", 1, 32)):
-        if key in options and (
-            type(options[key]) is not int or not low <= options[key] <= high
-        ):
-            raise InvalidRequestError(f"{key} 必须是 {low} 至 {high} 的整数")
-    if options.get("input_shape_mode", "static") not in ("static", "dynamic-batch"):
-        raise InvalidRequestError("输入形状模式只支持 static 或 dynamic-batch")
+    from backend.contracts.anomaly_operations import AnomalyConversionTaskCreateRequestBody
+
+    body = _operation_body(
+        AnomalyConversionTaskCreateRequestBody, request,
+        source_model_version_id=require_str_parameter(request, "source_model_version_id"),
+        target_format=formats[0], runtime_profile_id=get_optional_str_parameter(request, "runtime_profile_id"),
+    )
     service = SqlAlchemyAnomalyConversionTaskService(
         session_factory=context.session_factory,
         dataset_storage=context.dataset_storage,
@@ -143,20 +126,23 @@ def convert(context, request, formats):
         service.submit_conversion_task(
             AnomalyConversionTaskRequest(
                 expected_model_type=require_str_parameter(request, "model_type"),
-                project_id=require_str_parameter(request, "project_id"),
-                source_model_version_id=require_str_parameter(
-                    request, "source_model_version_id"
-                ),
-                target_format=formats[0],
-                precision=options.get("precision", "fp32"),
-                opset_version=options.get("opset_version", 17),
-                workspace_gib=options.get("workspace_gib", 2),
-                input_shape_mode=options.get("input_shape_mode", "static"),
-                runtime_profile_id=get_optional_str_parameter(
-                    request, "runtime_profile_id"
-                ),
-                display_name=resolve_display_name(request),
+                **body.model_dump(),
             ),
             created_by=resolve_created_by(request),
         )
     )
+
+def _operation_body(schema, request, **bindings):
+    """附加参数使用工作台相同的默认值与校验，不允许改写资源绑定。"""
+    from pydantic import ValidationError
+
+    fields = dict(project_id=require_str_parameter(request, "project_id"),
+                  display_name=resolve_display_name(request), **bindings)
+    options = get_optional_dict_parameter(request, "extra_options")
+    if fields.keys() & options.keys():
+        raise InvalidRequestError("附加参数不能覆盖节点已绑定的字段")
+    try:
+        return schema.model_validate({**fields, **options})
+    except ValidationError as exc:
+        error = exc.errors(include_input=False)[0]
+        raise InvalidRequestError("异常检测提交参数无效", details={"field": error["loc"], "reason": error["type"]}) from exc

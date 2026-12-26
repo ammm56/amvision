@@ -9,13 +9,7 @@ from backend.nodes.core_nodes.support.logic import require_value_payload
 from backend.nodes.runtime_support import resolve_image_input
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
-from backend.service.domain.models.model_task_types import (
-    CLASSIFICATION_TASK_TYPE,
-    DETECTION_TASK_TYPE,
-    OBB_TASK_TYPE,
-    POSE_TASK_TYPE,
-    SEGMENTATION_TASK_TYPE,
-)
+from backend.service.domain.models.platform_model_support import SUPPORTED_PLATFORM_TASK_TYPES
 
 
 def require_str_parameter(request: WorkflowNodeExecutionRequest, name: str) -> str:
@@ -286,13 +280,7 @@ def require_service_task_type_parameter(
             details={"node_id": request.node_id, "parameter": "task_type"},
         )
     normalized_task_type = task_type.strip().lower()
-    supported_task_types = {
-        DETECTION_TASK_TYPE,
-        CLASSIFICATION_TASK_TYPE,
-        SEGMENTATION_TASK_TYPE,
-        POSE_TASK_TYPE,
-        OBB_TASK_TYPE,
-    }
+    supported_task_types = SUPPORTED_PLATFORM_TASK_TYPES
     if normalized_task_type not in supported_task_types:
         raise InvalidRequestError(
             "task_type 不受当前 service node 支持",
@@ -303,3 +291,20 @@ def require_service_task_type_parameter(
             },
         )
     return normalized_task_type
+
+def package_output_key(request: WorkflowNodeExecutionRequest, filename: str, *, temporary: bool) -> str | None:
+    """共享包由业务服务命名，运行专用包只能写在本次节点目录内。"""
+    key = get_optional_str_parameter(request, "package_object_key")
+    if not temporary and key is None:
+        return None
+    run_id = request.execution_metadata.get("workflow_run_id")
+    if not run_id:
+        raise InvalidRequestError("自定义或临时结果包需要正式执行编号")
+    prefix = f"workflows/runtime/{run_id}/{request.node_id}/"
+    name = key.removeprefix(prefix) if key else filename
+    for part in (run_id, request.node_id, name):
+        if not isinstance(part, str) or not part.rstrip(" .") or any(c in part for c in "/\\:"):
+            raise InvalidRequestError("结果包只能保存到当前执行的节点目录")
+    if not name.lower().endswith(".zip"):
+        raise InvalidRequestError("结果包需要 ZIP 文件名")
+    return prefix + name

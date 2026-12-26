@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any
-import zipfile
 
 from backend.service.application.conversions.rfdetr_conversion_task_service import (
     SqlAlchemyRfdetrConversionTaskService,
@@ -41,7 +39,7 @@ from backend.service.application.deployments.pose_deployment_service import SqlA
 from backend.service.application.deployments.segmentation_deployment_service import (
     SqlAlchemySegmentationDeploymentService,
 )
-from backend.service.application.errors import InvalidRequestError, ServiceConfigurationError
+from backend.service.application.errors import ServiceConfigurationError
 from backend.service.application.runtime.deployment.deployment_runtime_state_service import (
     DeploymentRuntimeStateService,
 )
@@ -59,6 +57,9 @@ from backend.service.application.models.evaluation.yolov8_classification_evaluat
 )
 from backend.service.application.models.evaluation.segmentation_evaluation_service import (
     SqlAlchemySegmentationEvaluationService,
+)
+from backend.service.application.models.inference.anomaly_inference_task_service import (
+    SqlAlchemyAnomalyInferenceTaskService,
 )
 from backend.service.application.models.inference.classification_inference_task_service import (
     SqlAlchemyClassificationInferenceTaskService,
@@ -128,7 +129,6 @@ from backend.service.application.models.validation.segmentation_session_service 
     LocalSegmentationValidationSessionService,
 )
 from backend.service.application.tasks.task_service import SqlAlchemyTaskService
-from backend.service.application.workflows.service_runtime.payloads import WorkflowEvaluationTaskPackage
 from backend.service.domain.models.model_task_types import (
     ANOMALY_TASK_TYPE,
     CLASSIFICATION_TASK_TYPE,
@@ -202,6 +202,7 @@ _INFERENCE_TASK_SERVICE_BY_TASK_TYPE: dict[str, type] = {
     SEGMENTATION_TASK_TYPE: SqlAlchemySegmentationInferenceTaskService,
     POSE_TASK_TYPE: SqlAlchemyPoseInferenceTaskService,
     OBB_TASK_TYPE: SqlAlchemyObbInferenceTaskService,
+    ANOMALY_TASK_TYPE: SqlAlchemyAnomalyInferenceTaskService,
 }
 
 
@@ -315,64 +316,6 @@ def build_evaluation_task_service(context: Any, *, task_type: str) -> Any:
     )
 
 
-def package_evaluation_result(
-    context: Any,
-    *,
-    task_id: str,
-    task_type: str,
-    rebuild: bool = False,
-    package_object_key: str | None = None,
-    expected_project_id: str | None = None,
-) -> WorkflowEvaluationTaskPackage:
-    """按任务分类生成或复用评估结果包。"""
-
-    normalized_task_type = context.normalize_task_type(task_type)
-    task_record = context.build_task_service().get_task(task_id).task
-    if expected_project_id is not None and task_record.project_id != expected_project_id:
-        raise InvalidRequestError("评估任务不属于当前工作流项目")
-    expected_task_kind = {
-        DETECTION_TASK_TYPE: "detection-evaluation",
-        CLASSIFICATION_TASK_TYPE: "classification-evaluation",
-        SEGMENTATION_TASK_TYPE: "segmentation-evaluation",
-        POSE_TASK_TYPE: "pose-evaluation",
-        OBB_TASK_TYPE: "obb-evaluation",
-    }[normalized_task_type]
-    if task_record.task_kind != expected_task_kind:
-        raise ServiceConfigurationError(
-            "当前评估任务与指定 task_type 不匹配",
-            details={"task_id": task_id, "task_type": normalized_task_type, "task_kind": task_record.task_kind},
-        )
-    result_payload = dict(task_record.result or {})
-    report_object_key = _require_result_object_key(result_payload, key="report_object_key", task_id=task_id)
-    secondary_object_key = _require_result_object_key(
-        result_payload,
-        key="detections_object_key" if normalized_task_type == DETECTION_TASK_TYPE else "predictions_object_key",
-        task_id=task_id,
-    )
-    resolved_package_object_key = package_object_key.strip() if isinstance(package_object_key, str) and package_object_key.strip() else None
-    if resolved_package_object_key is None:
-        resolved_package_object_key = _read_optional_payload_str(
-            result_payload, "result_package_object_key"
-        ) or _build_default_evaluation_package_key(result_payload, task_id=task_id)
-    package_path = context.dataset_storage.resolve(resolved_package_object_key)
-    if rebuild or not package_path.is_file():
-        package_path.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(package_path, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.write(context.dataset_storage.resolve(report_object_key), arcname="report.json")
-            archive.write(
-                context.dataset_storage.resolve(secondary_object_key),
-                arcname="detections.json" if normalized_task_type == DETECTION_TASK_TYPE else "predictions.json",
-            )
-    stat = package_path.stat()
-    return WorkflowEvaluationTaskPackage(
-        task_id=task_id,
-        package_object_key=resolved_package_object_key,
-        package_file_name=package_path.name,
-        package_size=int(stat.st_size),
-        packaged_at=datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
-    )
-
-
 def build_deployment_service(context: Any, *, task_type: str) -> Any:
     """按 task_type 构造 DeploymentInstance service。"""
 
@@ -421,8 +364,8 @@ def build_inference_task_service(context: Any, *, task_type: str) -> Any:
     service_kwargs: dict[str, object] = {
         "session_factory": context.session_factory,
         "dataset_storage": context.dataset_storage,
-        "deployment_process_supervisor": context.require_async_deployment_process_supervisor(
-            task_type=normalized_task_type
+        "deployment_process_supervisor": context.resolve_deployment_process_supervisor(
+            task_type=normalized_task_type, runtime_mode="async"
         ),
     }
     async_gateway_dispatcher_registry = context.resolve_async_inference_gateway_dispatcher_registry(
@@ -455,34 +398,3 @@ def _resolve_detection_conversion_service(model_type: str) -> type:
         "当前 workflow 运行时尚未接通指定 detection 模型分类的转换服务",
         details={"task_type": DETECTION_TASK_TYPE, "model_type": model_type},
     )
-
-
-def _require_result_object_key(result_payload: dict[str, object], *, key: str, task_id: str) -> str:
-    """从评估任务结果中读取必填 object key。"""
-
-    value = _read_optional_payload_str(result_payload, key)
-    if value is None:
-        raise ServiceConfigurationError(
-            "当前评估任务缺少结果文件键",
-            details={"task_id": task_id, "key": key},
-        )
-    return value
-
-
-def _build_default_evaluation_package_key(result_payload: dict[str, object], *, task_id: str) -> str:
-    """按标准输出目录构造评估结果包默认 object key。"""
-
-    output_object_prefix = _read_optional_payload_str(result_payload, "output_object_prefix")
-    if output_object_prefix is None:
-        output_object_prefix = f"task-runs/evaluation/{task_id}"
-    return f"{output_object_prefix}/artifacts/packages/result-package.zip"
-
-
-def _read_optional_payload_str(payload: dict[str, object], key: str) -> str | None:
-    """从任务结果中读取可选字符串字段。"""
-
-    value = payload.get(key)
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return None
-

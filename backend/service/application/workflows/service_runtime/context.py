@@ -42,8 +42,8 @@ if TYPE_CHECKING:
     from backend.service.application.workflows.point_cloud.execution_policy import (
         PointCloudExecutionPolicy,
     )
-    from backend.service.application.workflows.service_runtime.payloads import (
-        WorkflowEvaluationTaskPackage,
+    from backend.service.application.models.evaluation.packages import (
+        EvaluationTaskPackage,
     )
     from backend.service.infrastructure.db.session import SessionFactory
     from backend.service.infrastructure.object_store.local_dataset_storage import (
@@ -132,48 +132,21 @@ class WorkflowServiceNodeRuntimeContext:
 
     def annotation_summary(self, project_id, job_id, *, version_id=None, dataset_id=None):
         """检查同项目作业、指定版本和目标数据集的任务类型。"""
-        from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
-        from backend.service.infrastructure.persistence.annotation_repository import AnnotationRepository
-        from backend.service.infrastructure.persistence.dataset_orm import DatasetRecord
+        from backend.service.application.annotations import AnnotationService
 
-        with self.session_factory.create_session() as session:
-            repo = AnnotationRepository(session)
-            job = repo.job(job_id)
-            if job["project_id"] != project_id:
-                raise ResourceNotFoundError("当前项目中找不到指定的标注作业")
-            if version_id:
-                repo.require_version(job_id, version_id)
-            if dataset_id:
-                target = session.get(DatasetRecord, (project_id, dataset_id))
-                if target is None or target.task_type != job["task_type"]:
-                    raise InvalidRequestError("当前项目的目标数据集不存在或类型不匹配")
-            return {
-                "project_id": project_id, "job_id": job_id, "expected_revision": job["revision"],
-                "state": job["state"], "task_type": job["task_type"], "counts": repo.counts(job_id),
-            }
+        job = AnnotationService(self.session_factory, self.dataset_storage).get(
+            job_id, project_id=project_id, version_id=version_id, dataset_id=dataset_id,
+        )
+        return {
+            "project_id": project_id, "job_id": job_id, "expected_revision": job["revision"],
+            "state": job["state"], "task_type": job["task_type"], "counts": job["counts"],
+        }
 
     def dataset_version_ref(self, project: str, dataset: str, version: str | None) -> dict:
         """复用数据集目录和工作台资源检查，仅返回后续任务需要的两个标识。"""
-        from backend.service.application.datasets.availability import check_version_resources
-        from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
-        from backend.service.infrastructure.persistence.dataset_catalog_repository import DatasetCatalogRepository
+        from backend.service.application.datasets.availability import resolve_version_reference
 
-        with self.session_factory.create_session() as session:
-            catalog = DatasetCatalogRepository(session)
-            catalog.get(project, dataset)
-            if version:
-                item = catalog.version(dataset, version)
-            else:
-                items = catalog.versions(project, dataset_id=dataset, limit=1)["items"]
-                if not items:
-                    raise ResourceNotFoundError("此数据集还没有版本")
-                item = items[0]
-        if item["project_id"] != project or item["dataset_id"] != dataset:
-            raise ResourceNotFoundError("当前项目中找不到指定的数据集版本")
-        status = check_version_resources(self.dataset_storage, item)
-        if status["state"] != "available":
-            raise InvalidRequestError("数据集版本不可用", details={"reason": status["reason"]})
-        return {"dataset_id": dataset, "dataset_version_id": item["dataset_version_id"]}
+        return resolve_version_reference(self.session_factory, self.dataset_storage, project, dataset, version)
 
     def build_training_task_service(self, *, task_type: str, model_type: str) -> Any:
         """构造训练任务 service。"""
@@ -241,17 +214,15 @@ class WorkflowServiceNodeRuntimeContext:
         rebuild: bool = False,
         package_object_key: str | None = None,
         expected_project_id: str | None = None,
-    ) -> WorkflowEvaluationTaskPackage:
+    ) -> EvaluationTaskPackage:
         """按任务分类生成或复用评估结果包。"""
 
-        from backend.service.application.workflows.service_runtime import builders
+        from backend.service.application.models.evaluation.packages import package_evaluation_result
 
-        return builders.package_evaluation_result(
-            self,
-            expected_project_id=expected_project_id,
-            task_id=task_id,
-            task_type=task_type,
-            rebuild=rebuild,
+        task = self.build_task_service().get_task(task_id, include_events=False).task
+        return package_evaluation_result(
+            self.dataset_storage, task, expected_project_id=expected_project_id,
+            task_type=self.normalize_task_type(task_type), rebuild=rebuild,
             package_object_key=package_object_key,
         )
 
@@ -291,36 +262,6 @@ class WorkflowServiceNodeRuntimeContext:
                 details={"task_type": self.normalize_task_type(task_type)},
             )
         return supervisor
-
-    def require_async_deployment_process_supervisor(self, *, task_type: str) -> DeploymentProcessSupervisor:
-        """返回指定 task_type 的异步 deployment supervisor。"""
-
-        supervisor = self.resolve_deployment_process_supervisor(task_type=task_type, runtime_mode="async")
-        if supervisor is None:
-            raise ServiceConfigurationError(
-                "当前 workflow 运行时缺少异步 deployment supervisor",
-                details={"task_type": self.normalize_task_type(task_type)},
-            )
-        return supervisor
-
-    def require_deployment_process_supervisor(
-        self,
-        *,
-        task_type: str,
-        runtime_mode: str,
-    ) -> DeploymentProcessSupervisor:
-        """按 task_type 与 runtime_mode 返回对应的 deployment supervisor。"""
-
-        normalized_runtime_mode = runtime_mode.strip().lower()
-        normalized_task_type = self.normalize_task_type(task_type)
-        if normalized_runtime_mode == "sync":
-            return self.require_sync_deployment_process_supervisor(task_type=normalized_task_type)
-        if normalized_runtime_mode == "async":
-            return self.require_async_deployment_process_supervisor(task_type=normalized_task_type)
-        raise ServiceConfigurationError(
-            "当前 workflow 运行时不支持指定的 deployment runtime_mode",
-            details={"task_type": normalized_task_type, "runtime_mode": runtime_mode},
-        )
 
     def require_local_buffer_reader(self) -> LocalBufferReader:
         """返回读取 LocalBufferBroker 引用所需的 client。"""

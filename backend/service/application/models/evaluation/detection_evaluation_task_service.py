@@ -6,10 +6,10 @@
 from __future__ import annotations
 
 import time
-import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from backend.service.application.models.evaluation.packages import EvaluationTaskPackage
 from backend.service.application.models.evaluation.task_queues import (
     DETECTION_EVALUATION_QUEUE_NAME as DETECTION_EVALUATION_QUEUE_NAME,
 )
@@ -129,17 +129,6 @@ class DetectionEvaluationTaskResult:
     mean_f1: float
     sample_count: int
     report_summary: dict[str, object] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class DetectionEvaluationTaskPackage:
-    """描述一次 detection 评估结果打包输出。"""
-
-    task_id: str
-    package_object_key: str
-    package_file_name: str
-    package_size: int
-    packaged_at: str
 
 
 class SqlAlchemyDetectionEvaluationTaskService:
@@ -577,44 +566,14 @@ class SqlAlchemyDetectionEvaluationTaskService:
         *,
         rebuild: bool = False,
         package_object_key: str | None = None,
-    ) -> DetectionEvaluationTaskPackage:
+    ) -> EvaluationTaskPackage:
         """生成或复用一个 detection 评估结果 zip 包。"""
 
-        dataset_storage = self._require_dataset_storage()
-        task_record = self._require_evaluation_task(task_id)
-        if task_record.state == "cancelled":
-            raise ResourceNotFoundError("已取消的评估没有可用的结果包", details={"task_id": task_id})
-        result_payload = dict(task_record.result)
-        report_object_key = _require_result_object_key(
-            result_payload,
-            key="report_object_key",
-            task_id=task_id,
-        )
-        detections_object_key = _require_result_object_key(
-            result_payload,
-            key="detections_object_key",
-            task_id=task_id,
-        )
-        resolved_package_object_key = _normalize_optional_object_key(package_object_key)
-        if resolved_package_object_key is None:
-            resolved_package_object_key = (
-                _read_optional_payload_str(result_payload, "result_package_object_key")
-                or f"task-runs/evaluation/{task_id}/artifacts/packages/result-package.zip"
-            )
-        package_path = dataset_storage.resolve(resolved_package_object_key)
-        if rebuild or not package_path.is_file():
-            self._write_result_package(
-                resolved_package_object_key,
-                report_object_key,
-                detections_object_key,
-            )
-        stat = package_path.stat()
-        return DetectionEvaluationTaskPackage(
-            task_id=task_id,
-            package_object_key=resolved_package_object_key,
-            package_file_name=package_path.name,
-            package_size=int(stat.st_size),
-            packaged_at=datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+        from backend.service.application.models.evaluation.packages import package_evaluation_result
+
+        return package_evaluation_result(
+            self._require_dataset_storage(), self._require_evaluation_task(task_id),
+            task_type=DETECTION_TASK_TYPE, rebuild=rebuild, package_object_key=package_object_key,
         )
 
     # ── 内部辅助 ──
@@ -738,33 +697,10 @@ class SqlAlchemyDetectionEvaluationTaskService:
     def _write_result_package(
         self, package_key: str, report_key: str, detections_key: str
     ) -> None:
-        ds = self._require_dataset_storage()
-        package_path = ds.resolve(package_key)
-        package_path.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(
-            package_path, mode="w", compression=zipfile.ZIP_DEFLATED
-        ) as archive:
-            archive.write(ds.resolve(report_key), arcname="report.json")
-            archive.write(ds.resolve(detections_key), arcname="detections.json")
+        """调用统一的评估结果包写入逻辑。"""
+        from backend.service.application.models.evaluation.packages import write_result_package
 
-
-def _read_optional_payload_str(payload: dict[str, object], key: str) -> str | None:
-    """从字典中读取可选非空字符串。"""
-
-    value = payload.get(key)
-    if not isinstance(value, str):
-        return None
-    normalized_value = value.strip()
-    return normalized_value or None
-
-
-def _normalize_optional_object_key(value: str | None) -> str | None:
-    """把可选 object key 归一化为非空字符串。"""
-
-    if not isinstance(value, str):
-        return None
-    normalized_value = value.strip()
-    return normalized_value or None
+        write_result_package(self._require_dataset_storage(), package_key, report_key, detections_key, detection=True)
 
 
 def _resolve_optional_float(value: object, default: float) -> float:
@@ -775,20 +711,3 @@ def _resolve_optional_float(value: object, default: float) -> float:
     if isinstance(value, str) and not value.strip():
         return default
     return float(value)
-
-
-def _require_result_object_key(
-    payload: dict[str, object],
-    *,
-    key: str,
-    task_id: str,
-) -> str:
-    """从结果负载中读取必需 object key。"""
-
-    object_key = _read_optional_payload_str(payload, key)
-    if object_key is None:
-        raise InvalidRequestError(
-            "当前评估任务缺少结果文件引用",
-            details={"task_id": task_id, "key": key},
-        )
-    return object_key

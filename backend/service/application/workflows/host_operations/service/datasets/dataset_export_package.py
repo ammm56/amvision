@@ -9,10 +9,10 @@ from backend.contracts.workflows.workflow_graph import (
     NodePortDefinition,
 )
 from backend.nodes.core_nodes.support.base import CoreNodeSpec
+from backend.nodes.core_nodes.support.service.parameters import package_output_key
 from backend.nodes.core_nodes.support.service import (
     build_response_body_output,
     get_optional_bool_parameter,
-    get_optional_str_parameter,
     overlay_parameters_from_object_input,
     require_str_parameter,
     require_workflow_service_node_runtime,
@@ -28,10 +28,8 @@ def _dataset_export_package_handler(request: WorkflowNodeExecutionRequest) -> di
     runtime_context = require_workflow_service_node_runtime(request)
     dataset_export_id = require_str_parameter(request, "dataset_export_id")
     cleanup_on_completion = get_optional_bool_parameter(request, "cleanup_on_completion") is True
-    package_object_key = _resolve_package_object_key(
-        request,
-        dataset_export_id=dataset_export_id,
-        cleanup_on_completion=cleanup_on_completion,
+    package_object_key = package_output_key(
+        request, f"dataset-export-{dataset_export_id}.zip", temporary=cleanup_on_completion,
     )
     package = runtime_context.build_dataset_export_delivery_service().package_export(
         dataset_export_id,
@@ -46,23 +44,6 @@ def _dataset_export_package_handler(request: WorkflowNodeExecutionRequest) -> di
             object_key=package.package_object_key,
         )
     return build_response_body_output(package)
-
-
-def _resolve_package_object_key(
-    request: WorkflowNodeExecutionRequest,
-    *,
-    dataset_export_id: str,
-    cleanup_on_completion: bool,
-) -> str | None:
-    """解析 dataset-export package 节点的目标 object key。"""
-
-    explicit_object_key = get_optional_str_parameter(request, "package_object_key")
-    if explicit_object_key is not None:
-        return explicit_object_key
-    if not cleanup_on_completion:
-        return None
-    workflow_run_id = str(request.execution_metadata.get("workflow_run_id") or "default-run")
-    return f"workflows/runtime/{workflow_run_id}/{request.node_id}/dataset-export-{dataset_export_id}.zip"
 
 
 CORE_NODE_SPEC = CoreNodeSpec(
@@ -98,7 +79,7 @@ CORE_NODE_SPEC = CoreNodeSpec(
                 "rebuild": {"type": "boolean"},
                 "package_object_key": {
                     "type": "string",
-                    "description": "可选下载包 object key；未提供时复用 DatasetExport 默认下载路径。",
+                    "description": "可选 ZIP 文件名，保存在本次执行的节点目录内。留空使用默认路径。",
                 },
                 "cleanup_on_completion": {
                     "type": "boolean",
