@@ -254,7 +254,10 @@ def candidates(service, kinds):
             ]
             key = device["device_id"]
             add("project_device", key, device["name"], shape)
-            results["project_device"][key]["identity"] = digest([project, key, shape, device["revision"]])
+            # 绑定用户确认过的端点和点位。删除后同名重建可复用修订号，运行中的占用变化则不影响配置。
+            choice = results["project_device"][key]
+            config = {k: v for k, v in device.items() if k != "runtime_ids"}
+            choice["selection"] = choice["identity"] = digest([project, key, config])
 
     with service.versions._open_unit_of_work() as unit:
         def add_model(kind, key, name, model, version, build=None):

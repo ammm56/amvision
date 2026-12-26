@@ -1542,8 +1542,15 @@ def _benchmark_model(directory: Path, image: dict):
     return pkg, Path(sample["model"]), {sample["expected"]}
 
 
-def _import_cpu_model(tmp_path, factory, storage, img_binding_payload):
+def _import_cpu_model(
+    tmp_path, factory, storage, img_binding_payload, *, project="project-1", deployment="deployment-1"
+):
     """在测试项目创建独立的 CPU 部署副本，绝不操作开发库原实例。"""
+    from backend.service.domain.models.model_input_spec import (
+        SpatialSize,
+        build_yolo_model_input_spec,
+    )
+
     pkg, onnx_file, expected = _benchmark_model(tmp_path, img_binding_payload)
     onnx_bytes = onnx_file.read_bytes()
     transfer = ModelDeploymentTransferService(factory, storage)
@@ -1568,7 +1575,18 @@ def _import_cpu_model(tmp_path, factory, storage, img_binding_payload):
     pkg.files[0].file_type = "onnx"
     pkg.files[0].sha256 = hashlib.sha256(onnx_bytes).hexdigest()
     pkg.files[0].byte_size = len(onnx_bytes)
-    op = transfer.create("project-1", "import")
+    # 迁移和直接推理使用同一输入契约，避免构建缺少张量信息却能在基准中启动。
+    spec = build_yolo_model_input_spec(
+        spatial_size=SpatialSize(**pkg.inference.input_size), task_type="classification"
+    ).to_payload()
+    pkg.inference.model_input_spec = spec
+    pkg.model_version.metadata.update(
+        model_input_spec=spec, input_size=pkg.inference.input_size, category_names=pkg.inference.labels
+    )
+    pkg.model_build.metadata.update(model_input_spec=spec, input_tensor={"shape": spec["tensor_shape"]})
+    pkg.inference.model_build_metadata = pkg.model_build.metadata
+    pkg.deployment.deployment_instance_id = deployment
+    op = transfer.create(project, "import")
     write_package(
         storage.resolve(f"{transfer.root(op)}/package.zip"),
         pkg,
@@ -2487,6 +2505,7 @@ if __name__ == "__main__":
         process_started = perf_counter()
         proc = subprocess.run(
             [sys.executable, str(runner_script), str(trial_dir), str(custom_root), str(process_started)],
+            check=False,
             env=env,
             capture_output=True,
             text=True,

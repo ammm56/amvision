@@ -7,6 +7,32 @@ from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows import app_package_resources as resources
 
 
+def test_device_selection_tracks_configuration_not_live_users(monkeypatch):
+    """同名重建设备不能复用原端点的选择，启动其他共享实例不影响选择。"""
+    from contextlib import nullcontext
+
+    from backend.service.application.workflows.project_runtime.catalog import (
+        ProjectDeviceCatalog,
+    )
+
+    device = {
+        "device_id": "plc", "name": "PLC", "revision": 1, "driver": "modbus-tcp",
+        "channels": [], "connection": {"port": 502}, "runtime_ids": [],
+    }
+    monkeypatch.setattr(ProjectDeviceCatalog, "list_devices", lambda *_: [device])
+    svc = SimpleNamespace(project="project", versions=SimpleNamespace(
+        dataset_storage=None, _open_unit_of_work=nullcontext))
+
+    def selection():
+        return resources.candidates(svc, {"project_device"})["project_device"]["plc"]["selection"]
+
+    before = selection()
+    device["runtime_ids"].append("reader")
+    assert selection() == before
+    device["connection"]["port"] = 503
+    assert selection() != before
+
+
 def test_package_only_remaps_declared_bindings(monkeypatch):
     """确认目标后才允许调用已有实例，目标版本必须属于所选数据集。"""
     def choices(service, kinds):
