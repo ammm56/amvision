@@ -624,18 +624,26 @@ def test_real_inference_daemon_and_dotnet_net472_sdk_full_lifecycle(
             )
             assert sample_before["state"] == "succeeded", sample_before
             cats_before = sample_before["result"]["categories"]["items"]
-            assert cats_before and cats_before[0]["class_name"] in {
-                "good",
-                "bad",
-            }, sample_before
+            # 固定图像与微型分类模型的已知基准，避免两轮同时返回错误类别。
+            assert cats_before[0]["class_name"] == "good", sample_before
+            assert cats_before[0]["probability"] == pytest.approx(0.638221, abs=1e-4)
 
-            # 阶段 C：强杀 inference-daemon #1 及其模型子进程，验证无孤儿残留、自动掉线 503 且调用明确失败不挂死
-            daemon1_children = [
-                c.pid for c in psutil.Process(daemon1_pid).children(recursive=True)
-            ]
-            _terminate_tree(daemon1_proc, force=True)
-            for child_pid in daemon1_children:
-                assert not psutil.pid_exists(child_pid), f"旧部署子进程未退出: {child_pid}"
+            # 仅结束守护进程，先验证部署自行退出，再在失败路径兜底清理。
+            children = psutil.Process(daemon1_pid).children(recursive=True)
+            assert children, "未发现真实部署子进程"
+            daemon1_proc.kill()
+            daemon1_proc.wait(timeout=15)
+            try:
+                _, remaining = psutil.wait_procs(children, timeout=15)
+                assert not remaining, f"守护进程退出后仍有存活子进程: {remaining}"
+            finally:
+                for child in children:
+                    if child.is_running():
+                        try:
+                            child.kill()
+                        except psutil.NoSuchProcess:
+                            pass
+                psutil.wait_procs(children, timeout=5)
 
             _wait_service_probe(
                 probe,
@@ -656,7 +664,12 @@ def test_real_inference_daemon_and_dotnet_net472_sdk_full_lifecycle(
                     files={"request_image_ref": ("probe.png", fh, "image/png")},
                     headers=headers,
                 )
-            assert outage_resp.status_code in (409, 500, 503) or (
+            assert (
+                outage_resp.status_code in (409, 503)
+                and outage_resp.json()["error"]["code"] in {
+                    "resource_conflict", "inference_unavailable", "service_unavailable"
+                }
+            ) or (
                 outage_resp.status_code == 200
                 and outage_resp.json().get("state") == "failed"
             ), outage_resp.text

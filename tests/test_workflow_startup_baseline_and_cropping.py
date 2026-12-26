@@ -8,7 +8,9 @@ import json
 import os
 import shutil
 import statistics
+import traceback
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from time import monotonic, perf_counter, sleep
@@ -917,6 +919,20 @@ def _publish_and_create_runtime(
     return version_id, created.json()["workflow_runtime_id"]
 
 
+class _LifecycleBusy(Exception):
+    """仅允许在执行组恢复与生命周期锁释放的交接窗口重试。"""
+
+
+def _check_probe_response(response):
+    """成功响应的业务断言由调用者执行，任何异常数据立即失败。"""
+    if response.status_code == 409:
+        error = response.json().get("error", {})
+        if (error.get("code") == "workflow_runtime_busy"
+                and error.get("details", {}).get("busy_phase") == "runtime_lifecycle"):
+            raise _LifecycleBusy(response.text)
+    assert response.status_code == 200, response.text
+
+
 def _measure_single_group_recovery(
     client: TestClient,
     headers: dict[str, str],
@@ -965,13 +981,16 @@ def _measure_single_group_recovery(
                         try:
                             invoke_after_ready()
                             break
-                        except AssertionError:
+                        except _LifecycleBusy:
                             if monotonic() >= data_deadline:
                                 raise
                             sleep(0.05)
                     first_data_ms = round((perf_counter() - t_data) * 1000.0, 2)
                 breakdown: dict[str, object] = {}
                 groups_obj = manager._groups.get(runtime_id)
+                if groups_obj is None:
+                    breakdown.update({k: v for k, v in current.startup_timings_ms.items()
+                                      if isinstance(v, (float, int))})
                 if groups_obj is not None:
                     raw = dict(
                         groups_obj.last_group_recovery_timings_ms.get(group_id) or {}
@@ -1034,7 +1053,7 @@ def _measure_driver_host_recovery(
         ):
             try:
                 invoke_fn(runtime_id, seq)
-            except AssertionError:
+            except _LifecycleBusy:
                 sleep(0.1)
                 continue
             elapsed = round(perf_counter() - kill_started, 3)
@@ -1507,6 +1526,32 @@ def test_status_partial_refresh_staleness_and_generation_guards() -> None:
     assert 1 <= call_count <= 2, f"并发刷新未合并: call_count={call_count}"
 
 
+def _benchmark_model(directory: Path, image: dict):
+    """读取可选的项目实样清单，两个基准共用同一模型、标签顺序和预期类别。"""
+    pkg = sample_package()
+    manifest = os.getenv("AMVAR_BENCHMARK_ONNX")
+    if not manifest:
+        pkg.inference.input_size = {"width": 64, "height": 64}
+        return pkg, _build_tiny_classification_onnx(directory / "tiny_cls.onnx"), {"good", "bad"}
+    sample = json.loads(Path(manifest).read_text("utf-8"))
+    pkg.inference.input_size = sample["input_size"]
+    pkg.inference.labels = sample["labels"]
+    pkg.model.model_scale = sample["scale"]
+    image["image_base64"] = base64.b64encode(Path(sample["image"]).read_bytes()).decode("ascii")
+    assert sample["expected"] in sample["labels"]
+    return pkg, Path(sample["model"]), {sample["expected"]}
+
+
+@contextmanager
+def _record_benchmark_failure():
+    """在退出 TestClient 之前保留最初的业务失败，避免清理异常覆盖堆栈。"""
+    try:
+        yield
+    except Exception:
+        traceback.print_exc()
+        raise
+
+
 def test_startup_timings_memory_and_recovery_benchmark(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1549,7 +1594,7 @@ def test_startup_timings_memory_and_recovery_benchmark(
     summary_rows: list[dict[str, object]] = []
 
     try:
-        with simulated_plc() as plc, TestClient(app) as client:
+        with simulated_plc() as plc, TestClient(app) as client, _record_benchmark_failure():
             # 1) 注册共享 PLC 与模拟海康相机
             dev_api = "/api/v1/workflows/projects/project-1/devices"
             assert (
@@ -1597,10 +1642,9 @@ def test_startup_timings_memory_and_recovery_benchmark(
             )
 
             # 3) 导入并启动真实 ONNXRuntime CPU 分类模型部署（deployment-1）
-            onnx_file = _build_tiny_classification_onnx(tmp_path / "tiny_cls.onnx")
+            pkg, onnx_file, expected = _benchmark_model(tmp_path, img_binding_payload)
             onnx_bytes = onnx_file.read_bytes()
             transfer = ModelDeploymentTransferService(factory, storage)
-            pkg = sample_package()
             pkg.model_build = PortableBuild(
                 model_build_id="build-bench-cls",
                 build_format="onnx",
@@ -1615,7 +1659,6 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     )
                 )
             )
-            pkg.inference.input_size = {"width": 64, "height": 64}
             pkg.inference.checkpoint_file = None
             pkg.files[0].owner = "build"
             pkg.files[0].path = "model.onnx"
@@ -1678,7 +1721,7 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     json={},
                     headers=headers,
                 )
-                assert resp.status_code == 200, resp.text
+                _check_probe_response(resp)
                 assert "Hi, LineA!" in str(resp.json()["outputs"]["out_default"])
 
             def _invoke_combo(rid: str, seq: int) -> None:
@@ -1687,16 +1730,15 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     json={"sequence": seq, "value": 229},
                     headers=headers,
                 )
-                assert r_a.status_code == 200, r_a.text
+                _check_probe_response(r_a)
                 r_b = client.post(
                     f"/api/v1/workflows/app-runtimes/{rid}/entries/evt_meter_b/events",
                     json={"sequence": seq, "value": 229},
                     headers=headers,
                 )
-                assert r_b.status_code == 200, r_b.text
-                if seq == 1:
-                    assert r_a.json()["outputs"]["out_meter_a"]["value"] == 231
-                    assert r_b.json()["outputs"]["out_meter_b"]["value"] == 228
+                _check_probe_response(r_b)
+                assert r_a.json()["outputs"]["out_meter_a"]["value"] == 231
+                assert r_b.json()["outputs"]["out_meter_b"]["value"] == 228
 
             def _invoke_model(rid: str, seq: int) -> None:
                 resp = client.post(
@@ -1704,12 +1746,9 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     json={"input_bindings": {"request_image_base64": img_binding_payload}},
                     headers=headers,
                 )
-                assert resp.status_code == 200, resp.text
+                _check_probe_response(resp)
                 cats = resp.json()["outputs"]["categories"]
-                assert cats["items"] and cats["items"][0]["class_name"] in {
-                    "good",
-                    "bad",
-                }, cats
+                assert cats["items"] and cats["items"][0]["class_name"] in expected, cats
 
             def _invoke_plc_cam(rid: str, seq: int) -> None:
                 r_plc = client.post(
@@ -1717,7 +1756,7 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     json={"sequence": seq, "value": {}},
                     headers=headers,
                 )
-                assert r_plc.status_code == 200, r_plc.text
+                _check_probe_response(r_plc)
                 assert r_plc.json().get("state") == "succeeded", r_plc.json()
                 plc_out = r_plc.json().get("outputs", {}).get("plc_val", {}).get("value", {})
                 assert plc_out.get("value") == plc.registers.get((1, 0), 0), r_plc.json()
@@ -1727,7 +1766,7 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     json={"sequence": seq, "value": {}},
                     headers=headers,
                 )
-                assert r_cam.status_code == 200, r_cam.text
+                _check_probe_response(r_cam)
                 assert r_cam.json().get("state") == "succeeded", r_cam.json()
                 cam_outputs = r_cam.json().get("outputs", {})
                 cam_meta = cam_outputs.get("cam_meta", {}).get("value", {})
@@ -1743,6 +1782,10 @@ def test_startup_timings_memory_and_recovery_benchmark(
                 ("plc_camera_mixed_app", t_mixed, a_mixed, 2, "cam_group", _invoke_plc_cam),
             ]
 
+            case = os.getenv("AMVAR_BENCHMARK_CASE")
+            if case:
+                benchmark_cases = [item for item in benchmark_cases if item[0] == case]
+                assert benchmark_cases, f"未知基准应用 {case}"
             trials = max(1, int(os.getenv("AMVAR_BENCHMARK_TRIALS", "1")))
             for label, tpl, flow_app, expected_groups, recovery_group, invoke_fn in benchmark_cases:
                 files.save_template(project_id="project-1", template=tpl)
@@ -1762,6 +1805,8 @@ def test_startup_timings_memory_and_recovery_benchmark(
                 last_recovery_breakdown: dict[str, object] = {}
 
                 for trial_idx in range(trials):
+                    psutil.cpu_percent()
+                    disk = psutil.disk_io_counters()
                     seq_base = trial_idx * 20
                     # 冷启动（每次试验独立测冷起/停机/热起/恢复）
                     t_cold = perf_counter()
@@ -1868,12 +1913,40 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     )
                     group_rec_trials.append(rec_s)
                     last_recovery_breakdown = rec_breakdown
+                    disk_after = psutil.disk_io_counters()
+                    print("WORKFLOW_TRIAL " + json.dumps({
+                        "cpu_percent": psutil.cpu_percent(),
+                        "available_mib": psutil.virtual_memory().available // 2**20,
+                        "disk_read_ms": (disk_after.read_time - disk.read_time
+                                         if disk and disk_after else None),
+                        "worker_pids": {gid: data["pid"] for gid, data in worker_metrics.items()},
+                        "label": label, "trial": trial_idx + 1,
+                        "cold_s": cold_trials[-1], "warm_s": warm_trials[-1],
+                        "recovery_s": rec_s, "recovery": rec_breakdown,
+                        "workers": {gid: data["startup_timings_ms"]
+                                    for gid, data in worker_metrics.items()},
+                    }, ensure_ascii=False), flush=True)
+
+                    if label == "plc_camera_mixed_app":
+                        hosts = manager.project_runtime._hosts
+                        assert all(h.startup_timings_ms["core_modules_loaded"] == 0 for h in hosts.values())
+                        assert hosts["project-1", "hikrobot-mvs"].startup_timings_ms["prewarmed"]
+                        assert hosts["project-1", "modbus-tcp"].startup_timings_ms["prewarmed"]
 
                     # 带模拟设备的应用额外测量 DriverHost 崩溃自动恢复耗时
                     if label in {"19node_4g_9panel_vue_combo", "plc_camera_mixed_app"}:
+                        active_hosts = {key[1]: dict(host.startup_timings_ms)
+                                        for key, host in manager.project_runtime._hosts.items()}
+                        psutil.cpu_percent()
                         drv_rec_s, drv_rec_timings = _measure_driver_host_recovery(
                             manager, invoke_fn, rid, seq_base + 10
                         )
+                        print("DRIVER_TRIAL " + json.dumps({
+                            "label": label, "trial": trial_idx + 1, "active": active_hosts,
+                            "recovery_s": drv_rec_s, "restart": drv_rec_timings, "cpu_percent": psutil.cpu_percent(),
+                        }), flush=True)
+                        assert all("first_device_attach_ms" in record and "first_attach_connect_ms" in record
+                                   for record in drv_rec_timings.values())
                         driver_rec_trials.append(drv_rec_s)
                         last_driver_timings = drv_rec_timings
 
@@ -1932,6 +2005,8 @@ def test_startup_timings_memory_and_recovery_benchmark(
                     "last_group_recovery_timings_ms": last_recovery_breakdown,
                 }
                 if driver_rec_trials:
+                    # 跨批次复核必须保留每轮观测值，不能对两批中位数再取平均。
+                    row_summary["driver_host_recovery_trials_s"] = driver_rec_trials
                     row_summary["driver_host_recovery_p50_s"] = round(
                         statistics.median(driver_rec_trials), 3
                     )
@@ -2272,10 +2347,9 @@ def main() -> None:
         BackendServiceSettings,
     )
     from tests.api_test_support import build_test_headers, build_valid_test_png_bytes, create_test_runtime
-    from tests.test_model_deployment_package_archive import sample_package
     from tests.test_workflow_startup_baseline_and_cropping import (
         _build_model_deployment_app,
-        _build_tiny_classification_onnx,
+        _benchmark_model,
         _publish_and_create_runtime,
     )
 
@@ -2307,10 +2381,9 @@ def main() -> None:
             backend_boot_s = round(perf_counter() - t_all, 3)
 
             t_model = perf_counter()
-            onnx_file = _build_tiny_classification_onnx(trial_dir / "tiny_cls.onnx")
+            pkg, onnx_file, expected = _benchmark_model(trial_dir, img_payload)
             onnx_bytes = onnx_file.read_bytes()
             transfer = ModelDeploymentTransferService(factory, storage)
-            pkg = sample_package()
             pkg.model_build = PortableBuild(
                 model_build_id="build-fresh-cold",
                 build_format="onnx",
@@ -2321,7 +2394,6 @@ def main() -> None:
             pkg.deployment.runtime_configuration = serialize_deployment_runtime_configuration(
                 build_default_runtime_configuration(runtime_backend="onnxruntime", device_name="cpu")
             )
-            pkg.inference.input_size = {"width": 64, "height": 64}
             pkg.inference.checkpoint_file = None
             pkg.files[0].owner = "build"
             pkg.files[0].path = "model.onnx"
@@ -2339,10 +2411,11 @@ def main() -> None:
                 ImportOptions(analysis_revision=ready_op["analysis_revision"], idempotency_key="fresh-cold-import"),
             )
             transfer.run(op["operation_id"])
-            assert client.post(
+            dep_start = client.post(
                 "/api/v1/models/classification/deployment-instances/deployment-1/sync/start",
                 headers=headers,
-            ).status_code == 200
+            )
+            assert dep_start.status_code == 200, dep_start.text
             model_load_s = round(perf_counter() - t_model, 3)
 
             files = LocalWorkflowJsonService(
@@ -2366,9 +2439,10 @@ def main() -> None:
             )
             assert resp.status_code == 200, resp.text
             cats = resp.json()["outputs"]["categories"]["items"]
-            assert cats and cats[0]["class_name"] in {"good", "bad"}, cats
+            assert cats and cats[0]["class_name"] in expected, cats
             first_valid_result_s = round(perf_counter() - t_infer, 3)
-            end_to_end_cold_s = round(perf_counter() - t_all, 3)
+            first_result_at = perf_counter()
+            end_to_end_cold_s = round(first_result_at - t_all, 3)
 
             assert client.post(f"/api/v1/workflows/app-runtimes/{rid}/stop", headers=headers).status_code == 200
             assert client.post(
@@ -2381,6 +2455,7 @@ def main() -> None:
                 "worker_start_s": worker_start_s,
                 "first_valid_result_s": first_valid_result_s,
                 "end_to_end_cold_s": end_to_end_cold_s,
+                "spawn_to_result_s": round(first_result_at - float(sys.argv[3]), 3),
                 "top_class": cats[0]["class_name"],
             }, ensure_ascii=False))
     finally:
@@ -2403,8 +2478,9 @@ if __name__ == "__main__":
     for idx in range(trials):
         trial_dir = tmp_path / f"trial_{idx}"
         trial_dir.mkdir(parents=True, exist_ok=True)
+        process_started = perf_counter()
         proc = subprocess.run(
-            [sys.executable, str(runner_script), str(trial_dir), str(custom_root)],
+            [sys.executable, str(runner_script), str(trial_dir), str(custom_root), str(process_started)],
             env=env,
             capture_output=True,
             text=True,
@@ -2424,6 +2500,7 @@ if __name__ == "__main__":
 
     summary = {
         "trials": trials,
+        "spawn_to_result_p50_s": round(statistics.median(r["spawn_to_result_s"] for r in rows), 3),
         "backend_boot_p50_s": round(statistics.median(r["backend_boot_s"] for r in rows), 3),
         "backend_boot_max_s": max(r["backend_boot_s"] for r in rows),
         "model_load_p50_s": round(statistics.median(r["model_load_s"] for r in rows), 3),

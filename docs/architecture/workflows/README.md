@@ -5,6 +5,7 @@
 ## Runtime 与版本
 
 - [Workflow Runtime](runtime.md)
+- [当前收尾计划与任务续接设计](workflow-recovery-plan.md)
 - [常驻流程与入口](workflow-entries.md) · [六阶段联调记录](workflow-entries-validation.md) · [实现复核与后续验收计划](workflow-entries-next.md)
 - [Workflow App 版本管理](app-versioning.md)
 - [Workflow App 输入契约](app-inputs.md)

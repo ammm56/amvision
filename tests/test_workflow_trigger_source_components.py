@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -29,6 +28,7 @@ from backend.contracts.workflows.workflow_graph import (
     NodeDefinition,
 )
 from backend.nodes.core_nodes.support.deployment_model import run_direct_model_inference
+from backend.service.application.deployments import PublishedInferenceRequest, PublishedInferenceResult
 from backend.service.application.errors import (
     InvalidRequestError,
     OperationTimeoutError,
@@ -808,6 +808,7 @@ def test_zeromq_bgr24_trigger_invokes_deployment_model_without_diagnostics_by_de
     assert local_buffer_writer.write_calls[0]["pixel_format"] == "bgr24"
     assert runtime_service.gateway.last_request is not None
     assert runtime_service.gateway.last_request.runtime_mode == "sync"
+    assert runtime_service.gateway.last_request.expected_project_id == "project-1"
     assert runtime_service.gateway.last_request.input_image_bytes is None
     assert (
         runtime_service.gateway.last_request.image_payload["transport_kind"] == "buffer"
@@ -2045,96 +2046,26 @@ def _run_bgr24_deployment_trigger_smoke(
     )
     bgr24_bytes = bytes(range(12))
 
-    with _install_fake_published_inference_module():
-        trigger_result = adapter.handle_multipart_message(
-            trigger_source=trigger_source,
-            frames=[
-                json.dumps(
-                    {
-                        "event_id": "event-bgr24",
-                        "trace_id": "trace-bgr24",
-                        "media_type": "image/raw",
-                        "shape": [2, 2, 3],
-                        "dtype": "uint8",
-                        "layout": "HWC",
-                        "pixel_format": "bgr24",
-                        "metadata": {"line_id": "line-a"},
-                    }
-                ).encode("utf-8"),
-                bgr24_bytes,
-            ],
-            event_handler=supervisor,
-        )
+    trigger_result = adapter.handle_multipart_message(
+        trigger_source=trigger_source,
+        frames=[
+            json.dumps(
+                {
+                    "event_id": "event-bgr24",
+                    "trace_id": "trace-bgr24",
+                    "media_type": "image/raw",
+                    "shape": [2, 2, 3],
+                    "dtype": "uint8",
+                    "layout": "HWC",
+                    "pixel_format": "bgr24",
+                    "metadata": {"line_id": "line-a"},
+                }
+            ).encode("utf-8"),
+            bgr24_bytes,
+        ],
+        event_handler=supervisor,
+    )
     return trigger_result, runtime_service, local_buffer_writer
-
-
-@dataclass(frozen=True)
-class _PublishedInferenceRequest:
-    """测试用 PublishedInferenceRequest 最小形状。"""
-
-    task_type: str
-    deployment_instance_id: str
-    image_payload: dict[str, object]
-    input_image_bytes: bytes | None = None
-    score_threshold: float | None = None
-    top_k: int | None = None
-    mask_threshold: float | None = None
-    keypoint_confidence_threshold: float | None = None
-    gray_zone_margin: float | None = None
-    auto_start_process: bool = False
-    runtime_mode: str = "sync"
-    save_result_image: bool = False
-    return_preview_image_base64: bool = False
-    extra_options: dict[str, object] | None = None
-    trace_id: str | None = None
-    execution_scope_id: str | None = None
-
-
-@dataclass(frozen=True)
-class _PublishedInferenceResult:
-    """测试用 PublishedInferenceResult 最小形状。"""
-
-    task_type: str
-    deployment_instance_id: str
-    latency_ms: float | None
-    image_width: int
-    image_height: int
-    detections: tuple[dict[str, object], ...] = ()
-    categories: tuple[dict[str, object], ...] = ()
-    top_category: dict[str, object] | None = None
-    instances: tuple[dict[str, object], ...] = ()
-    preview_image_payload: dict[str, object] | None = None
-    runtime_session_info: dict[str, object] | None = None
-    metadata: dict[str, object] | None = None
-
-
-class _FakePublishedInferenceModule:
-    """供 deployment_model helper 延迟 import 使用的轻量模块替身。"""
-
-    PublishedInferenceRequest = _PublishedInferenceRequest
-    PublishedInferenceResult = _PublishedInferenceResult
-
-
-class _install_fake_published_inference_module:
-    """临时注入轻量 deployments 模块，避免测试环境加载 torch。"""
-
-    module_name = "backend.service.application.deployments"
-
-    def __enter__(self):
-        """安装 fake module。"""
-
-        self.previous_module = sys.modules.get(self.module_name)
-        sys.modules[self.module_name] = _FakePublishedInferenceModule()
-        return self
-
-    def __exit__(self, exc_type, exc, traceback) -> None:
-        """恢复原始 module。"""
-
-        _ = exc_type, exc, traceback
-        if self.previous_module is None:
-            sys.modules.pop(self.module_name, None)
-            return
-        sys.modules[self.module_name] = self.previous_module
 
 
 class _DeploymentModelWorkflowRuntimeService:
@@ -2175,7 +2106,7 @@ class _DeploymentModelWorkflowRuntimeService:
                 input_values={
                     "image": request.input_bindings["request_image_ref"],
                 },
-                execution_metadata=dict(request.execution_metadata),
+                execution_metadata={**request.execution_metadata, "project_id": "project-1"},
                 runtime_context=_FakeWorkflowServiceNodeRuntimeContext(self.gateway),
             ),
             task_type="detection",
@@ -2222,13 +2153,13 @@ class _CapturingPublishedInferenceGateway:
     def __init__(self) -> None:
         """初始化最后一次请求。"""
 
-        self.last_request: _PublishedInferenceRequest | None = None
+        self.last_request: PublishedInferenceRequest | None = None
 
-    def infer(self, request: _PublishedInferenceRequest) -> _PublishedInferenceResult:
+    def infer(self, request: PublishedInferenceRequest) -> PublishedInferenceResult:
         """返回包含 diagnostics 的固定推理结果。"""
 
         self.last_request = request
-        return _PublishedInferenceResult(
+        return PublishedInferenceResult(
             task_type=request.task_type,
             deployment_instance_id=request.deployment_instance_id,
             latency_ms=2.25,
