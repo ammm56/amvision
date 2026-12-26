@@ -5,14 +5,14 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 
-from .task_records import TaskEvent, TaskRecord
+from .task_records import TaskRecord
 
 _current = ContextVar("workflow_task_origin", default=None)
 
 
-def prefix(runtime_id: str) -> str:
-    """固定长度前缀可按运行实例检索，不把外部名称拼入条件。"""
-    return "wf-link-" + sha256(runtime_id.encode()).hexdigest()[:32] + "-"
+def step_key(entry: str, task_id: str, attempt: int) -> str:
+    """同一实例内只允许同一入口处理同一任务尝试一次。"""
+    return sha256(f"{entry}\0{task_id}\0{attempt}".encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,7 @@ class TaskOrigin:
     submission_id: str
     group: str
     routes: dict
+    owner: str | None = None
 
 
 @contextmanager
@@ -40,8 +41,8 @@ def submitting(origin, node_id):
         _current.reset(token)
 
 
-def submission_event(task: TaskRecord) -> TaskEvent | None:
-    """同一运行和来源节点重复创建根任务时由事件主键阻止第二次提交。"""
+def submission_step(task: TaskRecord) -> dict | None:
+    """同一运行和来源节点重复创建根任务时由提交唯一键阻止第二次提交。"""
     context = _current.get()
     if not context or task.parent_task_id:
         return None
@@ -49,12 +50,12 @@ def submission_event(task: TaskRecord) -> TaskEvent | None:
     if task.project_id != origin.project_id:
         raise ValueError("续接任务不能跨项目提交")
     entry = origin.routes[node_id]
-    digest = sha256(f"{origin.submission_id}\0{node_id}".encode()).hexdigest()
-    return TaskEvent(
-        event_id=prefix(origin.runtime_id) + digest, task_id=task.task_id,
-        created_at=task.created_at, message="工作流任务已关联完成入口",
-        payload={"format": "amvar.workflow-task-link.v1", "runtime_id": origin.runtime_id,
-                 "project_id": task.project_id, "version": origin.version, "entry_id": entry,
-                 "submission_id": origin.submission_id, "source": node_id,
-                 "group": origin.group, "attempt": max(task.current_attempt_no, 1)},
-    )
+    attempt = max(task.current_attempt_no, 1)
+    source = f"{origin.runtime_id}\0{origin.submission_id}\0{node_id}"
+    return {
+        "runtime_id": origin.runtime_id, "step_id": step_key(entry, task.task_id, attempt),
+        "submission_key": sha256(source.encode()).hexdigest(), "state": "pending_submission",
+        "payload": {"project_id": task.project_id, "version": origin.version, "entry_id": entry,
+                    "submission_id": origin.submission_id, "task_id": task.task_id,
+                    "group": origin.group, "attempt": attempt, "owner": origin.owner},
+    }

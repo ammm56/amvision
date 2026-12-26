@@ -473,7 +473,7 @@ class SnapshotExecutionService:
                 body = outputs.get("body")
                 if not isinstance(body, dict) or not isinstance(body.get("task_id"), str) or not body["task_id"]:
                     raise ServiceConfigurationError("任务来源未返回任务编号")
-                receipts[node] = body["task_id"]
+                receipts[node] = (body["task_id"], body.get("current_attempt_no"))
 
         workflow_execute_started_at = perf_counter()
         graph_execution_result = WorkflowGraphExecutor(

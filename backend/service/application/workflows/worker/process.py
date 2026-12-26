@@ -785,7 +785,7 @@ def run_workflow_runtime_worker_process(
 
                 execution_metadata["_task_origin"] = TaskOrigin(
                     workflow_runtime_id, snapshot_project_id, workflow_app_version_id, workflow_run_id,
-                    group_id, command["task_routes"],
+                    group_id, command["task_routes"], runtime_payload.get("runtime_owner"),
                 )
             execution_metadata["workflow_run_id"] = workflow_run_id
             execution_metadata[WORKFLOW_MODEL_SESSION_SCOPE_ID_METADATA_KEY] = (

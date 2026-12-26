@@ -2,12 +2,12 @@
 
 import logging
 from collections import deque
-from hashlib import sha256
-from threading import Lock, Thread
+from contextlib import contextmanager
+from threading import Lock, RLock, Thread
+from weakref import WeakValueDictionary
 
-from backend.contracts.workflows.resource_semantics import (
-    build_workflow_app_runtime_snapshot_object_key,
-)
+from backend.service.domain.tasks.workflow_link import step_key
+from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.application.errors import (
     ResourceConflictError,
     ResourceNotFoundError,
@@ -61,66 +61,68 @@ def fair_steps(pending, resume, last):
 
 
 class Continuations:
-    """只在存在待处理步骤时启动一个观察线程。按实例保存，独立于运行历史。"""
+    """只在存在待处理步骤时启动一个观察线程。只保存调度凭据，独立于运行历史。"""
 
     def __init__(self, manager):
         self.manager = manager
-        self.storage = manager.dataset_storage
         self.service = None
         self._lock = Lock()
+        self._runtime_locks: WeakValueDictionary[str, RLock] = WeakValueDictionary()
         self._watching = set()
         self._thread = None
 
-    @staticmethod
-    def _path(rid):
-        return build_workflow_app_runtime_snapshot_object_key(rid, "continuations-v1.json")
+    def _runtime_lock(self, rid: str) -> RLock:
+        """返回按运行实例隔离的可重入锁，避免单实例登记阻塞其他实例。"""
+        with self._lock:
+            lock = self._runtime_locks.get(rid)
+            if lock is None:
+                lock = RLock()
+                self._runtime_locks[rid] = lock
+            return lock
 
-    def _load(self, rid):
-        path = self._path(rid)
-        if not self.storage.resolve(path).is_file():
-            return {}
-        doc = self.storage.read_json(path)
-        if doc["runtime_id"] != rid or doc["format"] != "amvar.workflow-continuations.v1":
-            raise ResourceConflictError("任务续接记录与实例不符")
-        return doc["steps"]
+    @contextmanager
+    def _steps(self, *, write=False):
+        """单次读取或状态转换，绝不跨外部调用持有事务。"""
+        unit = SqlAlchemyUnitOfWork(self.manager.session_factory.create_session())
+        try:
+            yield unit.tasks
+            if write:
+                unit.commit()
+        finally:
+            unit.close()
 
-    def _save(self, rid, rows):
-        # 在同一次原子替换中保留防重键，不另设完成日志或清理线程。
-        rows = {k: {"state": "completed"} if v["state"] == "completed" else v for k, v in rows.items()}
-        self.storage.write_json(self._path(rid), {
-            "format": "amvar.workflow-continuations.v1", "runtime_id": rid, "steps": rows,
-        })
+    def _step(self, rid, key):
+        """按完整键查找，避免因单次派发加载整个实例的历史。"""
+        with self._steps() as repo:
+            return repo.workflow_step(rid, key)
 
     def _watch(self, rid):
-        self._watching.add(rid)
-        if self.service and not self._thread:
-            self._thread = Thread(target=self._loop, name="workflow-task-completion", daemon=True)
-            self._thread.start()
+        with self._lock:
+            self._watching.add(rid)
+            if self.service and not self._thread:
+                self._thread = Thread(target=self._loop, name="workflow-task-completion", daemon=True)
+                self._thread.start()
 
     def attach(self, rid, *, group=None):
-        """只恢复尚未派发的批次。进程中断前已派发的记录保留待核对。"""
-        if group is not None:
-            self._recover_runtime(rid, group=group)
-        with self._lock:
-            if any(r["state"] == "waiting" for r in self._load(rid).values()):
+        """只自动恢复已确认提交、尚未派发的步骤。"""
+        with self._runtime_lock(rid):
+            with self._steps() as repo:
+                waiting = repo.workflow_steps(rid, "waiting")
+            if waiting:
                 self._watch(rid)
 
     def pause(self, rid):
-        """操作员停机后，待处理的步骤必须逐条确认。"""
-        if getattr(self.manager, "session_factory", None):
-            self._recover_runtime(rid)
-        with self._lock:
-            self._watching.discard(rid)
-            rows = self._load(rid)
-            pending = [r for r in rows.values() if r["state"] == "waiting"]
-            for row in pending:
-                row.update(state="confirm")
-            if pending:
-                self._save(rid, rows)
+        """主动停机先关准入，已提交但尚未收到原分支成功回执的步骤也不能自动执行。"""
+        with self._runtime_lock(rid):
+            with self._lock:
+                self._watching.discard(rid)
+            with self._steps(write=True) as repo:
+                repo.pause_workflow_steps(rid)
 
     def list_steps(self, rid):
-        with self._lock:
-            return [row for row in self._load(rid).values() if row["state"] != "completed"]
+        """只展示未决步骤和异常结果。"""
+        with self._steps() as repo:
+            return repo.workflow_steps(rid)
 
     def _task(self, task_id):
         from backend.service.application.tasks.task_service import SqlAlchemyTaskService
@@ -130,72 +132,54 @@ class Continuations:
         except ResourceNotFoundError:
             return None
 
-    @staticmethod
-    def _add(rows, runtime, submission, entry, task_id, attempt, version, state="waiting"):
-        """正常回执与恢复共用同一个步骤键。已有步骤包括终态均不覆盖。"""
-        key = sha256(f"{entry}\0{task_id}\0{attempt}".encode()).hexdigest()
-        if key in rows:
-            return False
-        rows[key] = {
-            "id": key, "task_id": task_id, "attempt": attempt, "entry_id": entry,
-            "submission_id": submission, "project_id": runtime.project_id,
-            "version": version, "state": state, "owner": runtime.created_by,
-        }
-        return True
-
-    def _recover_runtime(self, rid, *, group=None):
-        """仅核对本次恢复的提交组，避免提前处理其他组仍在执行的提交。"""
-        from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
-
-        unit = SqlAlchemyUnitOfWork(self.manager.session_factory.create_session())
-        try:
-            runtime = unit.workflow_runtime.get_workflow_app_runtime(rid)
-        finally:
-            unit.close()
-        if runtime:
-            self.recover(runtime, group=group)
-
     def recover(self, runtime, *, group=None, submission=None, review=False):
-        """从任务事务补齐缺失的回执。仅补登记，绝不重新入队。"""
-        from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
-
+        """失败或失联只核对原提交。任务完成本身不能代替原分支成功回执。"""
         rid = runtime.workflow_runtime_id
-        unit = SqlAlchemyUnitOfWork(self.manager.session_factory.create_session())
-        try:
-            events = unit.tasks.workflow_links(rid, runtime.project_id)
-        finally:
-            unit.close()
-        if not events:
-            return
-        with self._lock:
-            rows = self._load(rid)
-            before = len(rows)
-            for event in events:
-                d = event.payload
-                if (d.get("format") != "amvar.workflow-task-link.v1" or d.get("runtime_id") != rid
-                        or d.get("project_id") != runtime.project_id
-                        or group is not None and d.get("group") != group
-                        or submission is not None and d.get("submission_id") != submission):
-                    continue
-                self._add(rows, runtime, d["submission_id"], d["entry_id"], event.task_id,
-                          d["attempt"], d["version"], "check_result" if review else "waiting")
-            if len(rows) != before:
-                self._save(rid, rows)
-                if not review:
-                    self._watch(rid)
+        if review:
+            with self._runtime_lock(rid), self._steps(write=True) as repo:
+                for row in repo.workflow_steps(rid):
+                    if (row["project_id"] == runtime.project_id and row["submission_id"] == submission
+                            and row["state"] in ("pending_submission", "paused_submission", "waiting", "confirm")):
+                        repo.change_step(rid, row["id"], row["state"], "submission_review")
+        else:
+            self.attach(rid, group=group)
 
-    def register(self, runtime, submission_id, entry, task_id, *, submitted=False):
-        """同一任务查询可能重复到达，提交节点固定跟踪入队时的首次尝试。"""
+    def register(self, runtime, submission_id, entry, task_id, *, submitted=False, observed_attempt=None, stopped=False):
+        """提交必须命中原事务。查询使用 Worker 当次读到的尝试，不能重新取最新尝试。"""
         task = self._task(task_id)
         if not task or task.project_id != runtime.project_id:
             raise ResourceConflictError("续接任务不属于当前项目")
+        if not submitted and (type(observed_attempt) is not int or observed_attempt < 0):
+            raise ResourceConflictError("查询回执缺少任务尝试号")
         rid = runtime.workflow_runtime_id
-        attempt = 1 if submitted else max(1, task.current_attempt_no)
-        with self._lock:
-            rows = self._load(rid)
-            if self._add(rows, runtime, submission_id, entry, task_id, attempt,
-                         runtime.metadata["workflow_app_version_id"]):
-                self._save(rid, rows)
+        attempt = 1 if submitted else max(1, observed_attempt)
+        key = step_key(entry, task_id, attempt)
+        version = runtime.metadata["workflow_app_version_id"]
+        with self._runtime_lock(rid):
+            with self._steps(write=True) as repo:
+                current = repo.workflow_step(rid, key)
+                state = "confirm" if stopped else "waiting"
+                if submitted:
+                    if not current:
+                        raise ResourceConflictError("未找到同事务的任务提交凭据")
+                    if current["state"] not in ("pending_submission", "paused_submission"):
+                        return
+                    if (current["submission_id"] != submission_id or current["project_id"] != runtime.project_id
+                            or current["version"] != version):
+                        raise ResourceConflictError("原提交与任务回执不匹配")
+                    if current["state"] == "paused_submission":
+                        state = "confirm"
+                    if not repo.change_step(rid, key, current["state"], state, owner=runtime.created_by):
+                        return
+                elif current:
+                    return
+                else:
+                    repo.observe_step(rid, key, state, {
+                        "task_id": task_id, "attempt": attempt, "entry_id": entry,
+                        "submission_id": submission_id, "project_id": runtime.project_id,
+                        "version": version, "owner": runtime.created_by,
+                    })
+            if state == "waiting":
                 self._watch(rid)
 
     def _loop(self):
@@ -223,10 +207,12 @@ class Continuations:
                 last = {rid: key for rid, key in last.items() if rid in ids}
                 for rid in ids:
                     try:
-                        with self._lock:
-                            keys = [k for k, row in self._load(rid).items() if row["state"] == "waiting"]
+                        with self._runtime_lock(rid):
+                            with self._steps() as repo:
+                                keys = [row["id"] for row in repo.workflow_steps(rid, "waiting")]
                             if not keys:
-                                self._watching.discard(rid)
+                                with self._lock:
+                                    self._watching.discard(rid)
                         pending[rid] = [k for k in keys if (rid, k) not in active]
                     except Exception:
                         LOG.exception("未能读取运行实例 %s 的续接记录", rid)
@@ -270,47 +256,43 @@ class Continuations:
 
     def _change(self, rid, key, expected, state, **extra):
         """只有当前步骤仍匹配才能改变状态，防止手动确认与自动恢复同时派发。"""
-        with self._lock:
-            rows = self._load(rid)
-            if key not in rows or rows[key]["state"] != expected:
+        with self._runtime_lock(rid), self._steps(write=True) as repo:
+            if not repo.change_step(rid, key, expected, state, **extra):
                 raise ResourceConflictError("续接状态已经变化")
-            rows[key].update(state=state, **extra)
-            self._save(rid, rows)
 
     def reconcile(self, rid, key, *, actor):
         """核对已派发步骤的原始执行证据。无记录或结果未知时不关闭、不重发。"""
         from backend.contracts.workflows.entries import ROUTE_KEY
 
-        with self._lock:
-            row = self._load(rid).get(key)
-        if not row or row["state"] not in ("dispatching", "check_result") or not row.get("run_id"):
-            raise ResourceConflictError("没有可核对的续接执行记录")
-        run = self.service.get_workflow_run(row["run_id"])
-        event = {k: row[k] for k in ("task_id", "attempt", "submission_id")}
-        if (run.workflow_run_id != row["run_id"] or run.workflow_runtime_id != rid
+        row = self._step(rid, key)
+        original = row and row["state"] in ("pending_submission", "paused_submission", "submission_review")
+        if not original and (not row or row["state"] not in ("dispatching", "check_result") or not row.get("run_id")):
+            raise ResourceConflictError("没有可核对的执行记录")
+        run_id = row["submission_id"] if original else row["run_id"]
+        run = self.service.get_workflow_run(run_id)
+        if (run.workflow_run_id != run_id or run.workflow_runtime_id != rid
                 or run.project_id != row["project_id"] or run.workflow_app_version_id != row["version"]
-                or run.metadata.get(ROUTE_KEY) != "task:" + row["entry_id"]
-                or run.metadata.get("task_completion") != event
-                or run.state not in ("succeeded", "failed", "cancelled", "timed_out")
-                or task_state(self._task(row["task_id"]), row) != "succeeded"):
-            raise ResourceConflictError("原任务或执行结果无法确认，保留待核对状态")
-        with self._lock:
-            rows = self._load(rid)
-            if rows.get(key) != row:
+                or run.state not in ("succeeded", "failed", "cancelled", "timed_out")):
+            raise ResourceConflictError("执行结果无法确认，保留待核对状态")
+        event = {k: row[k] for k in ("task_id", "attempt", "submission_id")}
+        if not original and (run.metadata.get(ROUTE_KEY) != "task:" + row["entry_id"]
+                             or run.metadata.get("task_completion") != event
+                             or task_state(self._task(row["task_id"]), row) != "succeeded"):
+            raise ResourceConflictError("续接执行与任务不一致，保留待核对状态")
+        with self._runtime_lock(rid):
+            if self._step(rid, key) != row:
                 raise ResourceConflictError("续接状态已经变化")
             self.service._append_workflow_run_event(
-                run, event_type="run.continuation_reconciled", message="已核对续接执行记录，未重新执行",
+                run, event_type="run.continuation_reconciled", message="已核对原执行记录，未重新执行",
                 payload={"actor": actor, "step_id": key, "result": run.state},
             )
-            rows[key] = {"state": "completed"}
-            self._save(rid, rows)
+            self._change(rid, key, row["state"], "completed")
         return {"state": "completed", "run_id": run.workflow_run_id, "result": run.state}
 
     def advance(self, rid, key, *, actor=None):
         """仅任务成功才派发。提交与执行之间先持久化执行编号，异常后不重放。"""
         expected = "confirm" if actor else "waiting"
-        with self._lock:
-            row = self._load(rid).get(key)
+        row = self._step(rid, key)
         if not row or row["state"] != expected:
             raise ResourceConflictError("任务已处理或不处于可续接状态")
         state = task_state(self._task(row["task_id"]), row)

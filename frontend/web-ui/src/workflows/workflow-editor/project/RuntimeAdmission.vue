@@ -27,7 +27,7 @@
       </details>
       <small v-if="group.error" class="fault">{{ group.error }}</small>
     </div>
-    <div v-for="{ step, entry } in visibleSteps" :key="step.id" class="group">
+    <div v-for="{ step, entry, original, recordId } in visibleSteps" :key="step.id" class="group">
       <div class="row">
         <span :title="step.task_id">{{ entry?.display_name || step.entry_id }} · {{ step.task_id }}</span>
         <small>{{ t('step.' + (step.state === 'missing' ? 'task_missing' : step.state)) }}</small>
@@ -36,10 +36,10 @@
           {{ t('step.resume') }}
         </Button>
       </div>
-      <div v-if="step.run_id" class="row">
-        <code>{{ step.run_id }}</code>
-        <Button size="sm" variant="ghost" @click="inspect(step.run_id)">{{ t('step.inspect') }}</Button>
-        <Button v-if="reviewed === step.run_id && ['dispatching', 'check_result'].includes(step.state)"
+      <div v-if="recordId" class="row">
+        <code>{{ recordId }}</code>
+        <Button size="sm" variant="ghost" @click="inspect(recordId)">{{ t(original ? 'step.inspect_submission' : 'step.inspect') }}</Button>
+        <Button v-if="reviewed === recordId && (original || ['dispatching', 'check_result'].includes(step.state))"
           size="sm" variant="secondary" :disabled="!!confirming" @click="resume(step, 'reconcile')">
           {{ t('step.reconcile') }}
         </Button>
@@ -62,7 +62,7 @@ const { t, te } = useI18n({ useScope: 'local', messages: admissionMessages })
 const props = defineProps<{ runtime: WorkflowAppRuntime }>()
 const status = shallowRef<RuntimeAdmission | null>(null)
 const pending = ref(true)
-type Step = { id: string; entry_id: string; task_id: string; state: string; run_id?: string }
+type Step = { id: string; entry_id: string; task_id: string; state: string; run_id?: string; submission_id?: string }
 const steps = ref<Step[]>([])
 const confirming = ref('')
 const reviewed = ref('')
@@ -86,9 +86,13 @@ async function resume(step: Step, action: 'confirm' | 'reconcile' = 'confirm') {
     confirming.value = ''
   }
 }
-const visibleSteps = computed(() => steps.value.map(step => ({
-  step, entry: status.value?.entries.find(e => e.kind === 'task' && e.entry_id === step.entry_id),
-})))
+const visibleSteps = computed(() => steps.value.map(step => {
+  const original = ['pending_submission', 'paused_submission', 'submission_review'].includes(step.state)
+  return {
+    step, original, recordId: original ? step.submission_id : step.run_id,
+    entry: status.value?.entries.find(e => e.kind === 'task' && e.entry_id === step.entry_id),
+  }
+}))
 async function inspect(id: string) {
   const runtimeId = props.runtime.workflow_runtime_id
   reviewed.value = ''

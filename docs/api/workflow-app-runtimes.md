@@ -21,6 +21,9 @@ Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVe
 - GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}
 - DELETE /api/v1/workflows/app-runtimes/{workflow_runtime_id}
 - GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}/events
+- GET /api/v1/workflows/app-runtimes/{workflow_runtime_id}/continuations
+- POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/continuations/{step_id}/confirm
+- POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/continuations/{step_id}/reconcile
 - POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/start
 - POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/stop
 - POST /api/v1/workflows/app-runtimes/{workflow_runtime_id}/restart
@@ -35,6 +38,18 @@ Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVe
 - /ws/v1/workflows/app-runtimes/preview
 
 预览观察通道与业务调用独立，使用实际发布图、仅显示后续执行结果。消息、客户端确认和容量边界见 [Runtime 预览监视](workflow-runtime-preview.md)。
+
+## 长任务续接
+
+以上三个续接接口均要求实例在当前用户可见的项目内，并具有 `tasks:read` 权限。
+
+| 操作 | 工作流权限 | 行为 |
+|---|---|---|
+| GET continuations | `workflows:read` | 返回 `steps` 列表，已完结的防重记录不显示 |
+| POST confirm | `workflows:write` | 只处理 `confirm` 状态。任务尝试成功且实例就绪后执行后续分支，不重新提交任务 |
+| POST reconcile | `workflows:read`、`workflows:write` | 核对原提交或后续执行的终态，返回 `state`、`run_id`、`result`。不执行任何分支 |
+
+原分支回执缺失时核对 `submission_id`，已派发后结果未知时核对 `run_id`。没有对应执行证据时保留原状态。详见[完成入口和异常恢复](../architecture/workflows/workflow-entries.md)。
 
 ## 资源定位
 

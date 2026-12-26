@@ -1544,11 +1544,12 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
                             project_id=workflow_app_runtime.project_id if allowed else None, allowed=allowed,
                             chain=execution_metadata.get('_state_chain', []) if str(execution_metadata.get(ROUTE_KEY, '')).startswith(('change:', 'timeout:')) else [],
                         )
-                        for node, task_id in message.get("task_receipts", {}).items():
+                        for node, (task_id, attempt) in message.get("task_receipts", {}).items():
                             entry = handle.task_routes[node]
                             self.continuations.register(
                                 workflow_app_runtime, workflow_run_id, entry, task_id,
-                                submitted=node in handle.task_submitters,
+                                submitted=node in handle.task_submitters, observed_attempt=attempt,
+                                stopped=handle.expected_shutdown,
                             )
                     elif handle.task_routes:
                         # 明确失败的提交分支不能在重启后自动执行后续业务。
@@ -1569,12 +1570,12 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
                             "process_exit_code": process_exit_code,
                         },
                     )
-        except BaseException as exc:
+        except BaseException:
             if getattr(handle, "task_routes", None):
                 try:
                     self.continuations.recover(
                         workflow_app_runtime, submission=workflow_run_id,
-                        review=isinstance(exc, (OperationCancelledError, OperationTimeoutError)),
+                        review=True,
                     )
                 except Exception:
                     LOGGER.exception("本次续接核对失败，实例重新启动时将再次核对")

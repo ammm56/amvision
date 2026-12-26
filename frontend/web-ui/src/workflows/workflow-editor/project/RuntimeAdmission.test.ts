@@ -138,3 +138,22 @@ it('切换运行代次后丢弃旧响应，取消前一次请求', async () => {
   expect(wrapper.find('summary').exists()).toBe(false)
   wrapper.unmount()
 })
+
+it('原提交失败只核对原始执行，不提供续接或重发', async () => {
+  query.mockResolvedValue(status)
+  run.mockResolvedValue({ workflow_run_id: 'original', workflow_runtime_id: 'r', state: 'failed' })
+  api.mockResolvedValueOnce({ steps: [
+    { id: 'a', task_id: 'job', entry_id: 'finish', submission_id: 'original', state: 'submission_review' },
+  ] }).mockResolvedValueOnce({ state: 'completed' })
+  const wrapper = mount(RuntimeAdmission, { props: {runtime}, global: { plugins: [i18n] } })
+  await flushPromises()
+  expect(wrapper.get('button').text()).toBe('查看原提交')
+  expect(wrapper.text()).not.toContain('确认继续')
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(run).toHaveBeenLastCalledWith('original')
+  await wrapper.findAll('button').find(b => b.text() === '核对完结')!.trigger('click')
+  await flushPromises()
+  expect(api).toHaveBeenLastCalledWith('/workflows/app-runtimes/r/continuations/a/reconcile', {method:'POST'})
+  wrapper.unmount()
+})

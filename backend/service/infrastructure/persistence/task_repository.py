@@ -20,6 +20,7 @@ from backend.service.infrastructure.persistence.task_orm import (
     TaskAttemptEntity,
     TaskEventEntity,
     TaskRecordEntity,
+    WorkflowStepEntity,
 )
 
 
@@ -45,12 +46,12 @@ class SqlAlchemyTaskRepository:
         try:
             existing_record = self.session.get(TaskRecordEntity, task_record.task_id)
             if existing_record is None:
-                from backend.service.domain.tasks.workflow_link import submission_event
+                from backend.service.domain.tasks.workflow_link import submission_step
 
                 self.session.add(self._to_task_record_entity(task_record))
-                link = submission_event(task_record)
+                link = submission_step(task_record)
                 if link:
-                    self.session.add(self._to_task_event_entity(link))
+                    self.session.add(WorkflowStepEntity(**link))
                 return
 
             existing_record.task_kind = task_record.task_kind
@@ -708,16 +709,52 @@ class SqlAlchemyTaskRepository:
 
         return self._to_task_event_domain(record)
 
-    def workflow_links(self, runtime_id: str, project_id: str) -> tuple[TaskEvent, ...]:
-        """按事件主键范围查找提交事务中的关联，避免遍历任务详情或依赖执行历史。"""
-        from backend.service.domain.tasks.workflow_link import prefix
-
-        start = prefix(runtime_id)
-        query = select(TaskEventEntity).join(TaskRecordEntity).where(
-            TaskEventEntity.event_id >= start + "0", TaskEventEntity.event_id < start + "g",
-            TaskRecordEntity.project_id == project_id,
+    def workflow_steps(self, rid: str, state: str | None = None) -> list[dict]:
+        """只取未决项，历史完成键不进入工作台和调度器。"""
+        step = WorkflowStepEntity
+        base = select(step.step_id, step.state, step.payload).where(step.runtime_id == rid)
+        # 用两个互斥的索引范围跳过完成键，避免 SQLite 对 != 扫描该实例全部历史。
+        query = base.where(step.state == state) if state else base.where(step.state < "completed").union_all(
+            base.where(step.state > "completed")
         )
-        return tuple(self._to_task_event_domain(item) for item in self.session.scalars(query))
+        return [dict(payload, id=key, state=value) for key, value, payload in self.session.execute(query)]
+
+    def workflow_step(self, rid: str, key: str) -> dict | None:
+        """按实例和步骤键核对单个凭据。"""
+        row = self.session.get(WorkflowStepEntity, (rid, key))
+        return dict(row.payload, id=key, state=row.state) if row else None
+
+    def observe_step(self, rid: str, key: str, state: str, payload: dict) -> None:
+        """任务查询只登记观察到的尝试，不重复提交任务。"""
+        self.session.add(WorkflowStepEntity(runtime_id=rid, step_id=key, state=state, payload=payload))
+
+    def change_step(self, rid: str, key: str, expected: str, state: str, **extra) -> bool:
+        """按原状态抢占。仅在受理成功后发送，终态释放业务字段。"""
+        step = WorkflowStepEntity
+        values = {"state": state}
+        if state == "completed":
+            values["payload"] = {}
+        elif extra:
+            row = self.session.get(step, (rid, key))
+            if row is None:
+                return False
+            values["payload"] = {**row.payload, **extra}
+        result = self.session.execute(update(step).where(
+            step.runtime_id == rid, step.step_id == key, step.state == expected,
+        ).values(**values))
+        return result.rowcount == 1
+
+    def pause_workflow_steps(self, rid: str) -> None:
+        """只更改未派发步骤，不重新开放已发送或结果未知的操作。"""
+        step = WorkflowStepEntity
+        for state, target in (("waiting", "confirm"), ("pending_submission", "paused_submission")):
+            self.session.execute(update(step).where(step.runtime_id == rid, step.state == state).values(state=target))
+
+    def delete_workflow_steps(self, rid: str) -> None:
+        """随已停止且明确删除的实例一并释放凭据。"""
+        from sqlalchemy import delete
+
+        self.session.execute(delete(WorkflowStepEntity).where(WorkflowStepEntity.runtime_id == rid))
 
     def list_task_events(
         self,

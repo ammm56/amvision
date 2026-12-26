@@ -1562,6 +1562,9 @@ class SqlAlchemyWorkflowRuntimeRepository:
             record = self.session.get(WorkflowAppRuntimeRecord, workflow_runtime_id)
             if record is None:
                 return
+            from .task_repository import SqlAlchemyTaskRepository
+
+            SqlAlchemyTaskRepository(self.session).delete_workflow_steps(workflow_runtime_id)
             self.session.delete(record)
         except SQLAlchemyError as error:
             raise PersistenceOperationError(

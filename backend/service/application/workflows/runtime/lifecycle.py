@@ -300,6 +300,8 @@ class WorkflowRuntimeLifecycle:
                 raise ResourceConflictError(
                     "WorkflowAppRuntime 状态已发生变化，不能停止"
                 )
+            # 停机意图与续接暂停同事务，排空后门面再核对期间提交的任务。
+            unit_of_work.tasks.pause_workflow_steps(workflow_runtime_id)
             unit_of_work.commit()
         runtime_state = self.worker_manager.stop_runtime(workflow_runtime_id)
         # 已启动的进程缺失回执时，重复请求停止不能把空响应当成释放证明。

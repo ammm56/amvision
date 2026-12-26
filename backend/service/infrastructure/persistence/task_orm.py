@@ -36,6 +36,19 @@ class ResourceProfileEntity(Base):
     )
 
 
+class WorkflowStepEntity(Base):
+    """任务续接的最小事务凭据。完成后只保留唯一键，不存日志或业务结果。"""
+
+    __tablename__ = "workflow_task_steps"
+    __table_args__ = (Index("ix_workflow_steps_state", "runtime_id", "state"),)
+
+    runtime_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    step_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    submission_key: Mapped[str | None] = mapped_column(String(64), unique=True)
+    state: Mapped[str] = mapped_column(String(32))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class TaskRecordEntity(Base):
     """映射 TaskRecord 对象。"""
 

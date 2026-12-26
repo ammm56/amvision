@@ -15,6 +15,26 @@ class TaskRepository(Protocol):
     该仓储负责 TaskRecord、TaskAttempt、TaskEvent 三类对象的保存与读取。
     """
 
+    def workflow_steps(self, rid: str, state: str | None = None) -> list[dict]:
+        """列出当前实例未决步骤或指定状态的步骤。"""
+        ...
+
+    def workflow_step(self, rid: str, key: str) -> dict | None:
+        """读取指定尝试的防重凭据。"""
+        ...
+
+    def observe_step(self, rid: str, key: str, state: str, payload: dict) -> None:
+        """登记观察到的任务尝试。"""
+        ...
+
+    def change_step(self, rid: str, key: str, expected: str, state: str, **extra) -> bool:
+        """只有预期状态仍匹配时才推进。"""
+        ...
+
+    def pause_workflow_steps(self, rid: str) -> None:
+        """固定主动停机时尚未发送的步骤。"""
+        ...
+
     def save_task(self, task_record: TaskRecord) -> None:
         """保存一个 TaskRecord。
 

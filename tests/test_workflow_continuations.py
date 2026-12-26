@@ -6,17 +6,14 @@ import pytest
 
 from backend.service.application.errors import ResourceConflictError
 from backend.service.application.workflows.continuations import Continuations
-from backend.service.infrastructure.object_store.local_dataset_storage import (
-    DatasetStorageSettings,
-    LocalDatasetStorage,
-)
+from tests.api_test_support import create_test_runtime, get_default_test_principal_id
 
 
 @pytest.fixture
 def source(tmp_path):
-    """原始工作流执行历史可以关闭，续接只依赖独立步骤文件和任务记录。"""
-    storage = LocalDatasetStorage(DatasetStorageSettings(root_dir=tmp_path))
-    manager = Row(dataset_storage=storage)
+    """独立事务凭据不依赖可关闭的执行日志。"""
+    factory, storage, _ = create_test_runtime(tmp_path, database_name="steps.db")
+    manager = Row(dataset_storage=storage, session_factory=factory)
     runtime = Row(project_id="p", created_by="owner", metadata={"workflow_app_version_id": "v1"},
                   workflow_runtime_id="r", desired_state="running", observed_state="running")
     task = Row(project_id="p", state="queued", current_attempt_no=0)
@@ -26,7 +23,7 @@ def source(tmp_path):
         c = Continuations(manager)
         c._task = lambda _: task
         c._authorized = lambda _: True
-        c.register(runtime, "first", "done", "task")
+        c.register(runtime, "first", "done", "task", observed_attempt=0)
         return c
 
     def admit(rid, req, **kwargs):
@@ -44,7 +41,8 @@ def source(tmp_path):
     task.state = "succeeded"
     service = Row(get_workflow_app_runtime=lambda _: runtime, admit_sync_workflow_run=admit,
                   invoke_admitted_sync_workflow_run=dispatch)
-    return first, register, runtime, task, key, calls, service
+    yield first, register, runtime, task, key, calls, service
+    factory.engine.dispose()
 
 
 def test_recovery_does_not_repeat(source):
@@ -171,7 +169,7 @@ def test_slow_completion_does_not_block_independent_runtime(source):
 
     c, _, runtime, _, _, calls, service = source
     c.manager._stopping = Event()
-    c.register(Row(**{**vars(runtime), "workflow_runtime_id": "other"}), "second", "done", "task")
+    c.register(Row(**{**vars(runtime), "workflow_runtime_id": "other"}), "second", "done", "task", observed_attempt=1)
     slow, fast = tuple(c._watching)
     started, release, finished = Event(), Event(), Event()
 
@@ -219,21 +217,21 @@ def test_completed_steps_remain_deduplicated_after_interrupted_save(source, monk
     """先保存派发编号，压缩失败不允许重启后补发。"""
     c, register, _, _, key, calls, service = source
     c.service = service
-    save = c.storage.write_json
+    change = c._change
 
-    def interrupt(path, data):
-        if data["steps"][key]["state"] == "completed":
+    def interrupt(rid, step, expected, state, **extra):
+        if state == "completed":
             raise OSError("interrupted")
-        save(path, data)
+        change(rid, step, expected, state, **extra)
 
     with monkeypatch.context() as patch:
-        patch.setattr(c.storage, "write_json", interrupt)
+        patch.setattr(c, "_change", interrupt)
         with pytest.raises(OSError):
             c.advance("r", key)
     after = register()
     assert after.list_steps("r")[0]["state"] == "dispatching"
     after._change("r", key, "dispatching", "completed")
-    assert register()._load("r")[key] == {"state": "completed"}
+    assert register()._step("r", key) == {"id": key, "state": "completed"}
     assert not register().list_steps("r") and calls == ["next"]
 
 
@@ -287,7 +285,7 @@ def test_saturated_pool_serves_next_instance_before_backlog(source):
     for rid in "abcd":
         other = Row(**{**vars(runtime), "workflow_runtime_id": rid})
         for i in range(2):
-            c.register(other, "submit", "done", f"job-{i}")
+            c.register(other, "submit", "done", f"job-{i}", observed_attempt=1)
     gates = {rid: Event() for rid in "abcd"}
     started = {rid: Event() for rid in "abcdr"}
 
@@ -350,14 +348,12 @@ def test_task_entry_in_worker(tmp_path, monkeypatch):
         # 模拟 Worker 已完成累加，但父进程尚未写回终态。核对仅追加事件。
         steps = service.worker_manager.continuations
         runtime = service.get_workflow_app_runtime(rid)
-        rows = {}
         run = result.workflow_run
-        steps._add(rows, runtime, "first", "done", "task-a", 1, run.workflow_app_version_id, "dispatching")
-        key, = rows
-        rows[key]["run_id"] = run.workflow_run_id
-        steps._save(rid, rows)
         task = Row(project_id=runtime.project_id, current_attempt_no=1, state="succeeded")
         monkeypatch.setattr(steps, "_task", lambda _: task)
+        steps.register(runtime, "first", "done", "task-a", observed_attempt=1, stopped=True)
+        key = steps.list_steps(rid)[0]["id"]
+        steps._change(rid, key, "confirm", "dispatching", run_id=run.workflow_run_id)
         endpoint = f"/api/v1/workflows/app-runtimes/{rid}/continuations/{key}/reconcile"
         limited = AuthenticatedPrincipal("operator", "user", scopes=("workflows:read", "workflows:write"))
         with monkeypatch.context() as override:
@@ -372,3 +368,90 @@ def test_task_entry_in_worker(tmp_path, monkeypatch):
         response = client.post(f"/api/v1/workflows/app-runtimes/{rid}/invoke?response_mode=run",
                                json={}, headers=headers)
         assert response.json()["outputs"]["point"]["value"] == 1
+
+        # 由真实 Worker 运行查询节点，第二次尝试不能复用第一次尝试的步骤。
+        from backend.service.domain.tasks.task_records import TaskRecord
+
+        monkeypatch.undo()
+        with steps._steps(write=True) as repo:
+            repo.save_task(TaskRecord("task-a", "export", runtime.project_id, state="running", current_attempt_no=2))
+        read = service.invoke_workflow_app_runtime(
+            rid, WorkflowRuntimeInvokeRequest(entry_key="sdk:load"),
+            created_by=get_default_test_principal_id(steps.manager.session_factory),
+        )
+        assert read.state == "succeeded", read.metadata.get("error_details")
+        observed, = steps.list_steps(rid)
+        assert (observed["attempt"], observed["submission_id"]) == (2, read.workflow_run_id)
+
+
+def test_ten_thousand_completed_steps_fast_query_and_per_runtime_isolation(source):
+    """一万条终态记录压缩体积与毫秒级查询，且不同运行实例锁互不阻塞。"""
+    import statistics
+    from threading import Event, Thread
+    from time import perf_counter
+
+    c, _, runtime, _, _, _, _ = source
+    rid1, rid2 = "r-heavy", "r-light"
+    from backend.service.infrastructure.persistence.task_orm import WorkflowStepEntity
+    from sqlalchemy import insert
+
+    rt1 = Row(**{**vars(runtime), "workflow_runtime_id": rid1})
+    rt2 = Row(**{**vars(runtime), "workflow_runtime_id": rid2})
+    with c.manager.session_factory.create_session() as session:
+        session.execute(insert(WorkflowStepEntity), [
+            {"runtime_id": rid1, "step_id": f"{i:064x}", "state": "completed", "payload": {}}
+            for i in range(10_000)
+        ])
+        session.commit()
+    for i in (1, 2):
+        c.register(rt1, "s1", "done", f"task-live-{i}", observed_attempt=1)
+
+    query_times_ms = []
+    for _ in range(5):
+        t0 = perf_counter()
+        active = c.list_steps(rid1)
+        query_times_ms.append((perf_counter() - t0) * 1000.0)
+        assert len(active) == 2
+    assert statistics.median(query_times_ms) < 2.0, query_times_ms
+
+    # 2. 按实例分段锁：持住 rid1 的锁时，rid2 读写完全不阻塞
+    c.register(rt2, "s-light", "done", "task-light-1", observed_attempt=1)
+    r1_locked = Event()
+    release_r1 = Event()
+    r2_elapsed_ms: list[float] = []
+
+    def hold_r1():
+        with c._runtime_lock(rid1):
+            r1_locked.set()
+            release_r1.wait(5)
+
+    holder = Thread(target=hold_r1, daemon=True)
+    holder.start()
+    try:
+        assert r1_locked.wait(2)
+        t0 = perf_counter()
+        r2_steps = c.list_steps(rid2)
+        r2_elapsed_ms.append((perf_counter() - t0) * 1000.0)
+        assert len(r2_steps) == 1
+        assert r2_elapsed_ms[0] < 50.0
+    finally:
+        release_r1.set()
+        holder.join(3)
+
+    after = Continuations(c.manager)
+    assert len(after.list_steps(rid1)) == 2
+    assert after._step(rid1, f"{0:064x}")["state"] == "completed"
+    print(f"continuations_10k list_median_ms={statistics.median(query_times_ms):.3f} "
+          f"r2_unblocked_ms={r2_elapsed_ms[0]:.3f}")
+
+
+def test_completed_keys_survive_restart_and_log_cleanup(source):
+    """清理日志不会恢复已完成的尝试，重复通知不派发。"""
+    c, register, runtime, _, _, _, _ = source
+    for i in range(100):
+        c.register(runtime, f"sub-{i}", "done", f"task-{i}", observed_attempt=1)
+    for step in c.list_steps("r"):
+        c._change("r", step["id"], "waiting", "completed")
+    again = register()
+    again.register(runtime, "sub-0", "done", "task-0", observed_attempt=1)
+    assert not again.list_steps("r")
