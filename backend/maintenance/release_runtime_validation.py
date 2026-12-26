@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 from importlib import metadata
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -36,6 +37,19 @@ from backend.service.application.runtime.support.tensorrt_runtime import (
     build_tensorrt_process_environment,
     prepare_tensorrt_python_runtime,
 )
+
+
+def _validate_application_imports(app_root: Path) -> list[str]:
+    """防止可编辑安装、外部链接或同名包掩盖发行目录缺件。"""
+    root = app_root.resolve()
+    issues = []
+    for name in ("backend", "amvar_node_sdk", "amvar_modbus", "amvar_yolo", "amvar_text", "amvar_metrology"):
+        expected = root / "app" / name / "__init__.py"
+        spec = find_spec(name)
+        origin = Path(spec.origin).resolve() if spec and spec.origin else None
+        if not expected.is_file() or origin != expected or not expected.resolve().is_relative_to(root):
+            issues.append(f"发行模块 {name} 必须从 {expected} 加载，实际来源为 {origin}")
+    return issues
 
 
 def validate_release_runtime(
@@ -78,8 +92,11 @@ def validate_release_runtime(
     expected_os = {"windows": "nt", "ubuntu": "posix"}.get(target_os)
     if expected_os is None or os.name != expected_os or (target_os == "ubuntu" and platform.system() != "Linux"):
         issues.append(f"发行目标系统不匹配: target={target_os}, actual={platform.system()}")
+    issues.extend(_validate_application_imports(app_root))
     python_root = (app_root / "python").resolve()
-    if not all(Path(path).resolve().is_relative_to(python_root) for path in (sys.executable, sys.prefix, sys.base_prefix)):
+    if not python_root.is_relative_to(app_root.resolve()) or not all(
+        Path(path).resolve().is_relative_to(python_root) for path in (sys.executable, sys.prefix, sys.base_prefix)
+    ):
         issues.append("解释器或标准库根目录指向发行包之外，不能使用外部 venv 或系统 Python")
 
     # HTTP accept 使用隔离的 CPython IOCP 接口；发行不接受未经回归的 Uvicorn 组合。
@@ -154,9 +171,9 @@ def _validate_ipc_locks(app_root: Path) -> dict:
                 owner.release()
             if is_mmap_owner_lock_held(path):
                 raise RuntimeError("owner 释放后仍被原生探测为活动")
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - 将原生探测错误汇总到同一份发行验收报告
         issues.append(f"IPC 句柄锁原生校验失败: {error}")
-    return dict(valid=not issues, issues=issues)
+    return {"valid": not issues, "issues": issues}
 
 
 def _validate_installed_requirements(

@@ -12,6 +12,23 @@ import pytest
 from backend.maintenance import release_runtime_validation
 
 
+def test_application_imports_must_resolve_inside_release(tmp_path, monkeypatch):
+    """文件仍存在时也应识别来自开发安装的同名 SDK。"""
+    origins = {}
+    for name in ("backend", "amvar_node_sdk", "amvar_modbus", "amvar_yolo", "amvar_text", "amvar_metrology"):
+        path = tmp_path / "app" / name / "__init__.py"
+        path.parent.mkdir(parents=True)
+        path.touch()
+        origins[name] = SimpleNamespace(origin=str(path))
+    monkeypatch.setattr(release_runtime_validation, "find_spec", origins.get)
+    check = release_runtime_validation._validate_application_imports
+    assert not check(tmp_path)
+    origins["amvar_node_sdk"].origin = str(tmp_path.parent / "src/amvar_node_sdk/__init__.py")
+    del origins["amvar_text"]
+    issues = check(tmp_path)
+    assert len(issues) == 2 and "amvar_node_sdk" in issues[0] and "amvar_text" in issues[1]
+
+
 def test_nvidia_validation_checks_each_visible_device(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
