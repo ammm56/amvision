@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from backend.contracts.datasets.dataset_formats import (
@@ -22,6 +22,9 @@ from backend.service.application.datasets.exports.formats.common import (
 from backend.service.application.datasets.exports.service import (
     SqlAlchemyDatasetExporter,
 )
+from backend.service.application.datasets.exports.transfer_options import (
+    validate_options,
+)
 from backend.service.application.errors import (
     InvalidRequestError,
     ResourceNotFoundError,
@@ -29,22 +32,63 @@ from backend.service.application.errors import (
 )
 from backend.service.application.ports.object_store import ObjectStore
 from backend.service.application.project_mutation import ProjectMutationAdmissionService
+from backend.service.application.tasks.queue_outbox import build_queue_outbox_message
 from backend.service.application.tasks.task_service import (
     AppendTaskEventRequest,
     SqlAlchemyTaskService,
     TaskExecutionFence,
     TaskStateCommandRequest,
 )
-from backend.service.application.tasks.queue_outbox import build_queue_outbox_message
 from backend.service.domain.datasets.dataset_export import DatasetExport
-from backend.service.domain.datasets.dataset_version import DatasetVersion, DatasetCategory
+from backend.service.domain.datasets.dataset_version import (
+    DatasetCategory,
+    DatasetVersion,
+)
 from backend.service.domain.tasks.task_records import TaskEvent, TaskRecord
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
-
 DATASET_EXPORT_TASK_KIND = "dataset-export"
 DATASET_EXPORT_QUEUE_NAME = "dataset-exports"
+
+
+def read_export_source(catalog, request: DatasetExportRequest) -> DatasetVersion:
+    """提交和应用包检查共用来源、归属和格式校验，不加载全量标注。"""
+    for field in ("project_id", "dataset_id", "dataset_version_id"):
+        if not getattr(request, field).strip():
+            raise InvalidRequestError(f"{field} 不能为空")
+    if request.format_id not in IMPLEMENTED_DATASET_EXPORT_FORMATS:
+        raise InvalidRequestError("当前导出格式不受支持", details={"format_id": request.format_id})
+    summary = catalog.version(request.dataset_id, request.dataset_version_id)
+    if summary["project_id"] != request.project_id or summary["dataset_id"] != request.dataset_id:
+        raise InvalidRequestError(
+            "请求中的 project_id 与 DatasetVersion 不一致",
+            details={"dataset_version_id": request.dataset_version_id},
+        )
+    if not _dataset_export_format_matches_task_type(format_id=request.format_id, task_type=summary["task_type"]):
+        raise InvalidRequestError(
+            "当前导出格式与 DatasetVersion.task_type 不匹配",
+            details={"dataset_version_id": request.dataset_version_id, "format_id": request.format_id,
+                     "task_type": summary["task_type"]},
+        )
+    return DatasetVersion(
+        dataset_version_id=request.dataset_version_id,
+        dataset_id=summary["dataset_id"], project_id=summary["project_id"],
+        categories=tuple(DatasetCategory(**category) for category in summary["categories"]),
+        samples=(), task_type=summary["task_type"], metadata=summary["metadata"],
+    )
+
+
+def check_export_selection(catalog, request: DatasetExportRequest) -> tuple[str, ...]:
+    """对当前筛选与导出划分取交集，避免空任务入队。"""
+    counts = catalog.selection_summary(
+        request.dataset_version_id, request.selection if request.selection is not None else {"mode": "filter"}
+    )["split_counts"]
+    splits = request.included_splits or ("train", "val", "test")
+    active = tuple(s for s in splits if counts.get(s) and (request.include_test_split or s != "test"))
+    if not active:
+        raise InvalidRequestError("当前选择没有可导出的样本", details={"field": "selection / included_splits"})
+    return active
 
 
 class SqlAlchemyDatasetExportTaskService:
@@ -81,24 +125,13 @@ class SqlAlchemyDatasetExportTaskService:
     ) -> DatasetExportTaskSubmission:
         """创建并入队一条 DatasetExport 任务。"""
 
-        self._validate_submission_request(request)
-        dataset_version = self._require_dataset_version(request)
-        self._validate_dataset_version_identity(
-            request=request,
-            dataset_version=dataset_version,
-        )
-        if request.annotation_handoff:
-            from backend.service.application.datasets.annotation_handoff import (
-                HANDOFF_FORMATS,
-            )
-
-            if (
-                request.format_id not in HANDOFF_FORMATS
-                or request.category_names
-                and request.category_names
-                != tuple(c.name for c in dataset_version.categories)
-            ):
-                raise InvalidRequestError("外部标注交接须使用 COCO 并保留来源类别名称")
+        unit = SqlAlchemyUnitOfWork(self.session_factory.create_session())
+        try:
+            dataset_version = read_export_source(unit.dataset_catalog, request)
+            validate_options(request, dataset_version)
+            check_export_selection(unit.dataset_catalog, request)
+        finally:
+            unit.close()
         created_at = self._now_iso()
         task_id = self._next_id("task")
         queue_task_id = f"queue-message-{task_id}"
@@ -316,21 +349,6 @@ class SqlAlchemyDatasetExportTaskService:
             artifact=artifact,
         )
 
-    def _validate_submission_request(self, request: DatasetExportRequest) -> None:
-        """校验导出任务提交请求。"""
-
-        if not request.project_id.strip():
-            raise InvalidRequestError("project_id 不能为空")
-        if not request.dataset_id.strip():
-            raise InvalidRequestError("dataset_id 不能为空")
-        if not request.dataset_version_id.strip():
-            raise InvalidRequestError("dataset_version_id 不能为空")
-        if request.format_id not in IMPLEMENTED_DATASET_EXPORT_FORMATS:
-            raise InvalidRequestError(
-                "当前导出格式不受支持",
-                details={"format_id": request.format_id},
-            )
-
     def _build_task_spec(
         self,
         request: DatasetExportRequest,
@@ -425,66 +443,6 @@ class SqlAlchemyDatasetExportTaskService:
             unit_of_work.commit()
         finally:
             unit_of_work.close()
-
-    def _require_dataset_version(self, request: DatasetExportRequest) -> DatasetVersion:
-        """提交阶段只读取身份、类别和 SQL 选择统计，避免加载全部图片标注。"""
-
-        unit_of_work = SqlAlchemyUnitOfWork(self.session_factory.create_session())
-        try:
-            summary = unit_of_work.dataset_catalog.version(
-                request.dataset_id, request.dataset_version_id
-            )
-            if request.selection is not None:
-                selected = unit_of_work.dataset_catalog.selection_summary(
-                    request.dataset_version_id, request.selection
-                )
-                count = selected["sample_count"] - (
-                    selected["split_counts"].get("test", 0) if not request.include_test_split else 0
-                )
-                if count == 0:
-                    raise InvalidRequestError("当前选择没有可导出的样本")
-        finally:
-            unit_of_work.close()
-
-        return DatasetVersion(
-            dataset_version_id=request.dataset_version_id,
-            dataset_id=summary["dataset_id"], project_id=summary["project_id"],
-            categories=tuple(DatasetCategory(**category) for category in summary["categories"]),
-            samples=(), task_type=summary["task_type"], metadata=summary["metadata"],
-        )
-
-    def _validate_dataset_version_identity(
-        self,
-        *,
-        request: DatasetExportRequest,
-        dataset_version: DatasetVersion,
-    ) -> None:
-        """校验导出请求与 DatasetVersion 身份是否一致。"""
-
-        from .transfer_options import validate_options
-        validate_options(request, dataset_version)
-        if dataset_version.project_id != request.project_id:
-            raise InvalidRequestError(
-                "请求中的 project_id 与 DatasetVersion 不一致",
-                details={"dataset_version_id": dataset_version.dataset_version_id},
-            )
-        if dataset_version.dataset_id != request.dataset_id:
-            raise InvalidRequestError(
-                "请求中的 dataset_id 与 DatasetVersion 不一致",
-                details={"dataset_version_id": dataset_version.dataset_version_id},
-            )
-        if not _dataset_export_format_matches_task_type(
-            format_id=request.format_id,
-            task_type=dataset_version.task_type,
-        ):
-            raise InvalidRequestError(
-                "当前导出格式与 DatasetVersion.task_type 不匹配",
-                details={
-                    "dataset_version_id": dataset_version.dataset_version_id,
-                    "format_id": request.format_id,
-                    "task_type": dataset_version.task_type,
-                },
-            )
 
     def _require_dataset_export(self, dataset_export_id: str) -> DatasetExport:
         """按 id 读取一个 DatasetExport。"""
@@ -688,7 +646,7 @@ class SqlAlchemyDatasetExportTaskService:
     def _now_iso(self) -> str:
         """返回当前 UTC 时间的 ISO 格式字符串。"""
 
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(UTC).isoformat()
 
     def _next_id(self, prefix: str) -> str:
         """生成一个带前缀的新对象 id。"""

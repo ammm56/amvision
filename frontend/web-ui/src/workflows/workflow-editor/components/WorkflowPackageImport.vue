@@ -201,7 +201,10 @@ const generalIssues = computed(() => report.value?.issues.filter(i =>
 const triggerIssues = computed(() => report.value?.issues.filter(i => enabled.value.has(i.key)).length || 0)
 const versionName = (key: string) => report.value?.versions.find(v => v.key === key)?.display_version
   || report.value?.resources.find(r => r.key === key)?.name || report.value?.runtimes.find(r => r.key === key)?.display_name || key
-const issue = (key: string) => report.value?.issues.find(i => i.key === key)?.message
+// 同一版本可同时被草稿和多个发布节点使用，逐行显示各自的范围错误。
+const issue = (key: string) => report.value?.issues.filter(i => i.key === key)
+  .map(i => i.message.replace(/^(draft|version-\d+) \/ /, (_, scope: string) =>
+    (scope === 'draft' ? '应用草稿' : versionName(scope)) + ' / ')).join('\n')
 const resourceLabel = (kind: string) => ({deployment_instance_id: '模型部署', execution_policy_id: '执行策略', model_version_id: '模型版本', dataset_version_id: '数据集版本', model_build_id: '模型构建',
   job_id: '标注作业', annotation_version_id: '标注版本', dataset_id: '数据集', dataset_export_id: '数据集导出',
   runtime_id: '被调用实例', project_device: '项目设备', rule_id: '外部规则'} as Record<string,string>)[kind] || '固定资源'
@@ -289,7 +292,15 @@ async function next() {
     try {
       const receipt = await getReceipt(props.projectId, operation, controller.signal)
       if (receipt.state === 'completed') { result.value = receipt; error.value = '' }
-      else if (receipt.state === 'failed') { operation = ''; uncertain.value = false; step.value = 1 }
+      else if (receipt.state === 'failed') {
+        operation = ''
+        uncertain.value = false
+        step.value = 1
+        if (e instanceof ApiError && e.status === 409) {
+          await validate(false)
+          if (!error.value) error.value = getErrorMessage(e)
+        }
+      }
     } catch (lookup) {
       // 未登记的请求可用原操作号重试，避免网络断开后生成第二份应用。
       if (lookup instanceof ApiError && lookup.status === 404) {
@@ -326,7 +337,7 @@ button.link { border-block:1px solid var(--am-border); }
 .link span { margin-left:auto; }
 .trigger button { display:grid; gap:4px; min-width:0; flex:1; }
 .trigger button:disabled { opacity:.55; }
-.problem { color:var(--am-danger, #c34a43); font-size:13px; }
+.problem { color:var(--am-danger, #c34a43); font-size:13px; white-space:pre-line; }
 label { gap:6px; }
 input:not([type=checkbox]), textarea { width:100%; box-sizing:border-box; min-width:0; padding:8px 10px; background:var(--am-surface); color:var(--am-text); border:1px solid var(--am-border-strong); border-radius:var(--am-radius-sm); }
 summary { cursor:pointer; font-weight:600; margin-bottom:8px; }

@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from backend.contracts.datasets.sample_selection import DatasetSampleSelection
 from backend.service.application.errors import (
     InvalidRequestError,
     ResourceConflictError,
     ResourceNotFoundError,
 )
-from backend.contracts.datasets.sample_selection import DatasetSampleSelection
 from backend.service.infrastructure.persistence.dataset_orm import (
-    DatasetRecord,
-    DatasetVersionRecord,
-    DatasetCategoryRecord,
-    DatasetSampleRecord,
     DatasetAnnotationRecord,
+    DatasetCategoryRecord,
+    DatasetRecord,
+    DatasetSampleRecord,
+    DatasetVersionRecord,
 )
 
 
@@ -71,7 +71,7 @@ class DatasetCatalogRepository:
         """首次导入或直接保存版本时登记身份；同一数据集不混合不同任务类型。"""
         record = self.session.get(DatasetRecord, (project_id, dataset_id))
         if record is None:
-            now = created_at or datetime.now(timezone.utc).isoformat()
+            now = created_at or datetime.now(UTC).isoformat()
             try:
                 with self.session.begin_nested():
                     self.session.add(
@@ -156,7 +156,7 @@ class DatasetCatalogRepository:
             .values(
                 display_name=display_name,
                 description=description,
-                updated_at=datetime.now(timezone.utc).isoformat(),
+                updated_at=datetime.now(UTC).isoformat(),
                 revision=uuid4().hex,
             )
         )
@@ -331,7 +331,9 @@ class DatasetCatalogRepository:
 
     def _version_tasks(self, project_id: str, ids: list[str]):
         """返回当前项目中直接使用这些版本的训练、评估任务投影。"""
-        from backend.service.infrastructure.persistence.task_orm import TaskRecordEntity as Task
+        from backend.service.infrastructure.persistence.task_orm import (
+            TaskRecordEntity as Task,
+        )
 
         version = func.coalesce(
             Task.task_spec_json["dataset_version_id"].as_string(),
@@ -689,14 +691,43 @@ class DatasetCatalogRepository:
             )
         return conditions
 
-    def selection_summary(self, version_id: str, raw: dict) -> dict:
-        """SQL 统计选择，不返回或加载全部筛选结果的 ID 和标注。"""
+    def binding_samples(self, version_id: str, *, ids=None, names=None):
+        """仅查找应用包显式指定的样本或对应的同名候选，按批读取附属标注。"""
+        model = DatasetSampleRecord
+        condition = model.sample_id.in_(ids) if ids is not None else model.file_name.in_(names)
+        statement = select(model).where(model.dataset_version_id == version_id, condition)
+        for row in self.session.scalars(statement.options(selectinload(model.annotations))):
+            yield self._sample(row, annotations=True)
+
+    def _selection_filters(self, version_id: str, raw: dict):
+        """范围统计、后台取样和关键点核对使用相同查询。"""
         selection = DatasetSampleSelection.model_validate(raw)
         conditions = self._sample_filters(
             version_id, **selection.model_dump(exclude={"mode", "sample_ids"})
         )
         if selection.mode == "ids":
             conditions.append(DatasetSampleRecord.sample_id.in_(selection.sample_ids))
+        return selection, conditions
+
+    def pose_point_counts(self, version_id, selection, splits, categories):
+        """仅查询实际导出范围内的关键点，按原类别返回点数。"""
+        _, conditions = self._selection_filters(version_id, selection or {"mode": "filter"})
+        samples = select(DatasetSampleRecord.sample_id).where(
+            *conditions, DatasetSampleRecord.split.in_(splits)
+        )
+        annotation = DatasetAnnotationRecord
+        query = select(annotation.category_id, annotation.keypoints_json).where(
+            annotation.sample_id.in_(samples), annotation.category_id.in_(categories)
+        )
+        counts = {}
+        for key, points in self.session.execute(query):
+            if not points or len(points) % 3 or counts.setdefault(key, len(points) // 3) != len(points) // 3:
+                raise InvalidRequestError("关键点数量无效或同一类别关键点数量不一致")
+        return counts
+
+    def selection_summary(self, version_id: str, raw: dict) -> dict:
+        """SQL 统计选择，不返回或加载全部筛选结果的 ID 和标注。"""
+        selection, conditions = self._selection_filters(version_id, raw)
         splits = dict(
             self.session.execute(
                 select(DatasetSampleRecord.split, func.count())
@@ -711,12 +742,7 @@ class DatasetCatalogRepository:
 
     def selected_ids(self, version_id: str, raw: dict) -> set[str]:
         """后台操作复用数据库筛选，避免 Unicode 筛选与页面不一致。"""
-        selection = DatasetSampleSelection.model_validate(raw)
-        conditions = self._sample_filters(
-            version_id, **selection.model_dump(exclude={"mode", "sample_ids"})
-        )
-        if selection.mode == "ids":
-            conditions.append(DatasetSampleRecord.sample_id.in_(selection.sample_ids))
+        selection, conditions = self._selection_filters(version_id, raw)
         ids = set(
             self.session.scalars(
                 select(DatasetSampleRecord.sample_id).where(*conditions)
@@ -839,17 +865,17 @@ class DatasetCatalogRepository:
         limit: int = 20,
     ) -> dict:
         """导入导出执行记录独立分页，终态历史不会挤占全部页面。"""
-        from backend.service.infrastructure.persistence.dataset_import_orm import (
-            DatasetImportRecord,
-        )
         from backend.service.infrastructure.persistence.dataset_export_orm import (
             DatasetExportRecord,
         )
-        from backend.service.infrastructure.persistence.dataset_import_repository import (
-            SqlAlchemyDatasetImportRepository,
-        )
         from backend.service.infrastructure.persistence.dataset_export_repository import (
             SqlAlchemyDatasetExportRepository,
+        )
+        from backend.service.infrastructure.persistence.dataset_import_orm import (
+            DatasetImportRecord,
+        )
+        from backend.service.infrastructure.persistence.dataset_import_repository import (
+            SqlAlchemyDatasetImportRepository,
         )
 
         model = DatasetImportRecord if kind == "imports" else DatasetExportRecord

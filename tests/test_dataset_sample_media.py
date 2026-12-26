@@ -197,7 +197,7 @@ def test_cloud_strict_reader_preserves_all_fields(tmp_path, encoding, endian):
 
 def test_cloud_dependency_mismatch_is_configuration_error(tmp_path, monkeypatch):
     """依赖错配不伪装为坏文件，也不退回自建解析器。"""
-    from backend.service.infrastructure import controlled_dependencies
+    from amvar_node_sdk import controlled_dependencies
 
     monkeypatch.setattr(controlled_dependencies, "version", lambda _: "5.1.1")
     (tmp_path / "a.ply").write_bytes(ply_bytes())

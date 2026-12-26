@@ -32,6 +32,23 @@ def validate_options(request, version):
             or len({n.strip() for n in request.category_names}) != len(ids)
         ):
             raise InvalidRequestError("目标类别名称数量不匹配")
+    elif request.category_names and tuple(n.strip() for n in request.category_names) != tuple(
+        c.name for c in sorted(version.categories, key=lambda c: c.category_id)
+    ):
+        raise InvalidRequestError("category_names 未选择来源类别时不能重命名类别")
+    if request.annotation_handoff:
+        from backend.service.application.datasets.annotation_handoff import (
+            HANDOFF_FORMATS,
+        )
+
+        if request.format_id not in HANDOFF_FORMATS or (
+            request.category_names and request.category_names != tuple(c.name for c in version.categories)
+        ):
+            raise InvalidRequestError("外部标注交接须使用 COCO 并保留来源类别名称")
+    if request.selection and request.selection.get("category_id") is not None and (
+        request.selection["category_id"] not in {c.category_id for c in version.categories}
+    ):
+        raise InvalidRequestError("selection.category_id 不属于当前版本")
     name = request.package_name
     if name and (
         len(name) > 180
@@ -57,8 +74,14 @@ def apply_category_order(version, ids, names):
         return version
     categories = {c.category_id: c for c in version.categories}
     mapping = {source: target for target, source in enumerate(ids)}
+    metadata = version.metadata
+    if version.task_type == "pose" and (schemas := metadata.get("pose_category_schemas")):
+        metadata = {**metadata, "pose_category_schemas": {
+            str(dst): schemas[str(src)] for src, dst in mapping.items() if str(src) in schemas
+        }}
     return replace(
         version,
+        metadata=metadata,
         categories=tuple(
             replace(
                 categories[src],

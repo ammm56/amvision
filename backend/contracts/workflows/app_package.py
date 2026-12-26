@@ -13,6 +13,25 @@ class PackageModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class PackageSample(PackageModel):
+    """显式样本的查找条件和内容摘要，不保存原库主键或本机路径。"""
+
+    file_name: str
+    split: str
+    sha256: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+class DatasetExportScopeV1(PackageModel):
+    """各草稿、发布版本内按节点保存的导出范围。"""
+
+    node_id: str
+    categories: dict[str, str]
+    splits: list[Literal["train", "val", "test"]]
+    pose: str
+    samples: dict[str, PackageSample] = Field(max_length=1000)
+    options_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+
+
 class PackageVersion(PackageModel):
     """发布快照以及还原时需要核对的公开契约。"""
 

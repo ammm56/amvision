@@ -63,7 +63,11 @@ def summary(package):
         ],
         "runtimes": [r.model_dump() for r in package.runtimes],
         "triggers": [t.model_dump() for t in package.triggers],
-        "dependencies": package.dependencies,
+        # 抽屉只需要资源摘要，固定样本清单保留在 ZIP 内供导入服务核对。
+        "dependencies": {
+            key: [{k: v for k, v in row.items() if k != "export_scopes_v1"} for row in rows]
+            for key, rows in package.dependencies.items()
+        },
     }
 
 

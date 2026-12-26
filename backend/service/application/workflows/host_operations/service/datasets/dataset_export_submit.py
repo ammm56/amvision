@@ -17,12 +17,15 @@ from backend.nodes.core_nodes.support.service import (
     resolve_created_by,
     resolve_display_name,
 )
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
 
 
 def _dataset_export_submit_handler(request: WorkflowNodeExecutionRequest) -> dict[str, object]:
     """调用现有 DatasetExport 任务提交服务。"""
 
+    fixed = request.parameters
     request = overlay_parameters_from_object_input(request)
     runtime_context = require_workflow_service_node_runtime(request)
     from pydantic import ValidationError
@@ -31,6 +34,13 @@ def _dataset_export_submit_handler(request: WorkflowNodeExecutionRequest) -> dic
     from backend.service.application.datasets.exports import DatasetExportRequest
     from backend.service.application.errors import InvalidRequestError
 
+    # 不能把已经核对过的固定范围带到上游传来的另一个版本。
+    if fixed.get("dataset_version_id") and any(
+        fixed.get(k) is not None for k in ("selection", "source_category_ids", "category_names", "included_splits")
+    ):
+        for key in ("dataset_id", "dataset_version_id"):
+            if fixed.get(key) and fixed[key] != request.parameters.get(key):
+                raise InvalidRequestError(f"{key} 与固定导出范围不一致")
     # 仅提取导出接口声明的字段，忽略上游同时传入的其他业务引用。
     fields = {k: v for k, v in request.parameters.items() if k in DatasetExportCreateRequestBody.model_fields
               and v is not None}

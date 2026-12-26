@@ -1,5 +1,8 @@
 """应用包的节点外部引用。按结构化字段替换，避免全局替换用户文本。"""
 
+from copy import deepcopy
+
+from backend.contracts.workflows.app_package import DatasetExportScopeV1
 from backend.contracts.workflows.devices import DEVICE_PREFIX
 from backend.service.application.errors import (
     InvalidRequestError,
@@ -30,7 +33,7 @@ def _schemas(service):
     return {n.node_type_id: n.parameter_schema for n in registry.get_catalog_snapshot().node_definitions}
 
 
-def _walk(value, replace, schemas, *, scope, project=None, parents=None, locations=None):
+def _walk(value, replace, schemas, *, scope, project=None, parents=None, locations=None, exports=None):
     """导出和导入共用同一遍历，按节点核对组合引用的从属关系。"""
     from backend.contracts.workflows.node_roles import system_action
 
@@ -126,8 +129,12 @@ def _walk(value, replace, schemas, *, scope, project=None, parents=None, locatio
         params = node.get("parameters", {})
         schema = schemas.get(name, {})
         fields = {}
-        if system_action(name):
+        if action := system_action(name):
             fields = SYSTEM_FIELDS
+            if params.get("dataset_export_manifest_key"):
+                if not params.get("dataset_export_id"):
+                    raise InvalidRequestError(f"{location}.dataset_export_manifest_key 请改用数据集导出记录或运行输入")
+                params.pop("dataset_export_manifest_key")
             for key in ("task_id", "input_file_id"):
                 if params.get(key):
                     raise InvalidRequestError(f"{location}.{key} 引用本机历史记录，请移除固定值或改用运行输入")
@@ -148,6 +155,13 @@ def _walk(value, replace, schemas, *, scope, project=None, parents=None, locatio
             if params.get(key) is not None:
                 fixed(params[key], kind, f"{location}.{key}")
         parameters(params, schema, location, fields)
+        if exports is not None and action == "dataset-export.submit":
+            if params.get("output_object_prefix"):
+                raise InvalidRequestError(f"{location}.output_object_prefix 请清空固定输出目录，使用目标项目的导出路径")
+            if params.get("dataset_version_id"):
+                exports.append((location, node["node_id"], params))
+            elif params.get("category_names") or any(params.get(k) is not None for k in ("source_category_ids", "selection")):
+                raise InvalidRequestError(f"{location}.dataset_version_id 固定样本或类别须指定数据集版本")
     contract = value.get("contract", {})
     if not isinstance(contract, dict):
         raise InvalidRequestError(f"{scope} 的发布契约无效")
@@ -222,7 +236,7 @@ def candidates(service, kinds):
         results[kind][key] = {
             "name": name,
             "parents": parents or {},
-            "identity": digest([kind, key, shape]),
+            "identity": digest([project, kind, key, shape] if kind.startswith("dataset_") else [kind, key, shape]),
             "contract": digest(shape),
             "value": value or key,
         }
@@ -315,14 +329,17 @@ def candidates(service, kinds):
                     for version in annotations.versions(job["id"]):
                         add("annotation_version_id", version["id"], f"{job['name']} v{version['number']}",
                             job["task_type"], parents={"job_id": job["id"]})
-        if "dataset_id" in kinds:
+        dataset_names = {}
+        if kinds & {"dataset_id", "dataset_version_id", "dataset_export_id"}:
             for item in unit.dataset_catalog.list(project, limit=None)["items"]:
-                add("dataset_id", item["dataset_id"], item["display_name"], item["task_type"])
+                dataset_names[item["dataset_id"]] = item["display_name"]
+                if "dataset_id" in kinds:
+                    add("dataset_id", item["dataset_id"], item["display_name"], item["task_type"])
         if "dataset_export_id" in kinds:
             for export in unit.dataset_exports.list_dataset_exports_by_project(project):
                 if export.status == "completed":
                     add("dataset_export_id", export.dataset_export_id,
-                        f"{export.dataset_id} · {export.format_id} · {export.created_at}",
+                        f"{dataset_names.get(export.dataset_id, export.dataset_id)} · {export.format_id} · {export.created_at}",
                         [export.task_type, export.format_id, export.category_names],
                         parents={"dataset_id": export.dataset_id, "dataset_version_id": export.dataset_version_id})
         if "dataset_version_id" in kinds:
@@ -330,7 +347,7 @@ def candidates(service, kinds):
                 add(
                     "dataset_version_id",
                     row.dataset_version_id,
-                    f"{row.dataset_id} v{row.version_number}",
+                    f"{dataset_names.get(row.dataset_id, row.dataset_id)} v{row.version_number}",
                     row.task_type,
                     parents={"dataset_id": row.dataset_id},
                 )
@@ -403,7 +420,19 @@ def portable_resources(service, data):
             records[key] = {"key": key, "kind": kind}
             return {"resource_id": key, "project_id": "package"} if ref else key
 
-        _walk(value, substitute, schemas, scope=group, project=service.project, locations=locations)
+        exports = []
+        _walk(value, substitute, schemas, scope=group, project=service.project, locations=locations, exports=exports)
+        for location, node_id, params in exports:
+            from .app_package_datasets import check_dataset_export
+
+            local = deepcopy(params)
+            for field in ("dataset_id", "dataset_version_id"):
+                if local.get(field):
+                    local[field] = originals[local[field]]
+            scope = check_dataset_export(service, location, node_id, local)
+            if scope.samples:
+                params["selection"] = local["selection"]
+            records[params["dataset_version_id"]].setdefault("export_scopes_v1", []).append(scope.model_dump())
         refs["refs-" + group] = list(records.values())
     flat = [row for rows in refs.values() for row in rows]
     if flat:
@@ -434,10 +463,18 @@ def resolve_resources(service, data, dependencies, mappings):
     required = {}
     chosen = {}
     related = []
+    checks = []
     locations = {}
     schemas = _schemas(service)
     for group, value in groups(data):
-        specs = {item["key"]: item for item in dependencies["refs-" + group]}
+        specs = {item["key"]: item.copy() for item in dependencies["refs-" + group]}
+        scopes = {}
+        for key, spec in specs.items():
+            for item in spec.pop("export_scopes_v1", []):
+                scope = DatasetExportScopeV1.model_validate(item)
+                if (key, scope.node_id) in scopes:
+                    raise InvalidRequestError(f"{group} 数据集导出范围重复")
+                scopes[key, scope.node_id] = scope
 
         seen = set()
 
@@ -452,7 +489,16 @@ def resolve_resources(service, data, dependencies, mappings):
                 raise InvalidRequestError(f"{group} 的 {kind} 资源引用不一致，请核对节点包并重新导出")
             return ref or key
 
-        _walk(value, collect, schemas, scope=group, parents=related, locations=locations)
+        exports = []
+        _walk(value, collect, schemas, scope=group, parents=related, locations=locations, exports=exports)
+        for location, node_id, params in exports:
+            key = params["dataset_version_id"]
+            scope = scopes.pop((key, node_id), None)
+            if scope is None:
+                raise InvalidRequestError(f"{location}.dataset_version_id 缺少导出范围，请重新导出应用")
+            checks.append((key, location, params, scope))
+        if scopes:
+            raise InvalidRequestError(f"{group} 数据集导出范围与节点不匹配")
         if seen != set(specs) or len(specs) != len(dependencies["refs-" + group]):
             raise InvalidRequestError(f"{group} 中存在无法识别的资源，请核对节点包并重新导出")
     if not required:
@@ -494,7 +540,24 @@ def resolve_resources(service, data, dependencies, mappings):
                 for parent, expected in candidate.get("parents", {}).items():
                     if parent in linked and matches[linked[parent]] != expected:
                         issues.append({"key": key, "message": f"{location} 的 {kind} 与所选 {parent} 不匹配"})
+    changes = []
+    if not issues:
+        for key, location, params, scope in checks:
+            from .app_package_datasets import check_dataset_export
+
+            local = deepcopy(params)
+            for field in ("dataset_id", "dataset_version_id"):
+                if local.get(field):
+                    local[field] = matches[local[field]]
+            try:
+                check_dataset_export(service, location, scope.node_id, local, scope)
+            except InvalidRequestError as exc:
+                issues.append({"key": key, "message": f"{exc}，请重新选择目标版本或修改源图"})
+            else:
+                changes.append((params, {k: local[k] for k in ("selection", "source_category_ids") if k in local}))
     if not issues:
         for group, value in groups(data):
             _walk(value, lambda kind, key, ref: matches[key], schemas, scope=group)
+        for params, local in changes:
+            params.update(local)
     return list(rows.values()), issues

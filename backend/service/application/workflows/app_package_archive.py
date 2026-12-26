@@ -8,7 +8,7 @@ from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
 from pydantic import ValidationError
 
-from backend.contracts.workflows.app_package import AppPackage
+from backend.contracts.workflows.app_package import AppPackage, DatasetExportScopeV1
 from backend.service.application.errors import InvalidRequestError
 
 FORMAT = "amvision.workflow-app-package.v2"
@@ -159,6 +159,13 @@ def _validate_members(package: AppPackage):
             else {"key", "name", "kind", "identity", "contract"}
         )
         for row in rows:
+            if not is_node and row.get("kind") == "dataset_version_id" and "export_scopes_v1" in row:
+                row = row.copy()
+                scopes = row.pop("export_scopes_v1")
+                if not isinstance(scopes, list) or not scopes:
+                    raise ValueError("数据集导出范围")
+                for scope in scopes:
+                    DatasetExportScopeV1.model_validate(scope)
             if set(row) != fields or not all(isinstance(v, str) for v in row.values()):
                 raise ValueError("依赖字段")
             if is_node and row["kind"] not in ("node", "pack"):
