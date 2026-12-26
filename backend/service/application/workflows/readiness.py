@@ -106,6 +106,7 @@ class WorkflowReadiness:
         self._lock = Lock()
         self._mutation_seq = 0
         self._runtime_seq: dict[str, int] = {}
+        self._committed_seq: dict[str, int] = {}
         self._deleted_seqs: dict[str, int] = {}
         self._active_refresh_counts: dict[str, int] = {}
         self._runtime_triggers: dict[str, tuple[object, ...]] = {}
@@ -134,6 +135,13 @@ class WorkflowReadiness:
             )
             return seq
 
+    def committed_sequence(self, runtime_id: str, request_seq: int) -> int | None:
+        """返回仍有效的局部提交版本，未完成的查询不推进摘要发布水位。"""
+        with self._lock:
+            if self._runtime_seq.get(runtime_id) == request_seq:
+                return self._committed_seq.get(runtime_id)
+            return None
+
     def end_runtime_refresh(self, runtime_id: str) -> None:
         """结束一次在途局部刷新并释放引用计数。"""
         with self._lock:
@@ -157,7 +165,7 @@ class WorkflowReadiness:
             superseded_triggers: dict[str, tuple[object, ...]] = {}
             deleted_rids: set[str] = set()
             if collected_at_seq is not None:
-                for rid, r_seq in list(self._runtime_seq.items()):
+                for rid, r_seq in list(self._committed_seq.items()):
                     if r_seq <= collected_at_seq:
                         continue
                     del_seq = self._deleted_seqs.get(rid, 0)
@@ -170,17 +178,21 @@ class WorkflowReadiness:
                         if rid in current_updated:
                             merged_updated[rid] = current_updated[rid]
                         superseded_triggers[rid] = self._runtime_triggers.get(rid, ())
+                    elif rid in merged_scopes:
+                        # 首次局部采集失败时索引还没有旧作用域，不能把更早的成功样本发布为就绪。
+                        merged_scopes[rid] = replace(merged_scopes[rid], problem="status_collection_failed")
                 # 仅在全量采集水位已越过且无在途局部刷新时，回收已删除/已退出实例的历史代次与墓碑。
                 for rid, r_seq in list(self._runtime_seq.items()):
                     if (
-                        r_seq <= collected_at_seq
+                        max(r_seq, self._committed_seq.get(rid, 0)) <= collected_at_seq
                         and rid not in merged_scopes
                         and self._active_refresh_counts.get(rid, 0) == 0
                     ):
                         self._deleted_seqs.pop(rid, None)
                         self._runtime_seq.pop(rid, None)
+                        self._committed_seq.pop(rid, None)
                         self._runtime_triggers.pop(rid, None)
-                    elif r_seq <= collected_at_seq and rid in merged_scopes:
+                    elif self._committed_seq.get(rid, r_seq) <= collected_at_seq and rid in merged_scopes:
                         self._deleted_seqs.pop(rid, None)
                         self._runtime_triggers.pop(rid, None)
             self._snapshot = (started, now_iso, merged_scopes, models, None, merged_updated)
@@ -198,6 +210,8 @@ class WorkflowReadiness:
         with self._lock:
             if self._runtime_seq.get(runtime_id) != mutation_seq:
                 return False
+            self._mutation_seq += 1
+            self._committed_seq[runtime_id] = self._mutation_seq
             self._deleted_seqs.pop(runtime_id, None)
             self._runtime_triggers[runtime_id] = tuple(runtime_triggers)
             stamp, checked, scopes, models, problem, updated = self._snapshot
@@ -214,7 +228,9 @@ class WorkflowReadiness:
         with self._lock:
             if self._runtime_seq.get(runtime_id) != mutation_seq:
                 return False
-            self._deleted_seqs[runtime_id] = mutation_seq
+            self._mutation_seq += 1
+            self._committed_seq[runtime_id] = self._mutation_seq
+            self._deleted_seqs[runtime_id] = self._mutation_seq
             self._runtime_triggers.pop(runtime_id, None)
             stamp, checked, scopes, models, problem, updated = self._snapshot
             next_scopes = {k: v for k, v in scopes.items() if k != runtime_id}
@@ -229,6 +245,8 @@ class WorkflowReadiness:
         with self._lock:
             if self._runtime_seq.get(runtime_id) != mutation_seq:
                 return False
+            self._mutation_seq += 1
+            self._committed_seq[runtime_id] = self._mutation_seq
             stamp, checked, scopes, models, problem, updated = self._snapshot
             existing = scopes.get(runtime_id)
             if existing is not None:

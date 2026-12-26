@@ -46,6 +46,7 @@ class ServiceStatusMonitor:
         self._pending_collect_done: Event | None = None
         self._cached_resources: list[dict[str, object]] | None = None
         self._cached_trigger_runtimes: dict[str, str] = {}
+        self._published_through = -1
         self._pending_runtime_patches: dict[str, dict[str, object]] = {}
         self._thread: Thread | None = None
         self._ever_ready = False
@@ -186,7 +187,9 @@ class ServiceStatusMonitor:
                 with self._publish_lock:
                     rid = str(patch["runtime_id"])
                     existing = self._pending_runtime_patches.get(rid)
-                    if existing is None or int(patch["seq"]) >= int(existing["seq"]):
+                    if int(patch["seq"]) > self._published_through and (
+                        existing is None or int(patch["seq"]) > int(existing["seq"])
+                    ):
                         self._pending_runtime_patches[rid] = patch
                         stamp, _ = self._snapshot
                         if (
@@ -244,6 +247,7 @@ class ServiceStatusMonitor:
                 merged_resources = list(resources)
                 need_followup = False
                 if publish_seq is not None:
+                    self._published_through = max(self._published_through, publish_seq)
                     for rid, patch in list(self._pending_runtime_patches.items()):
                         if int(patch["seq"]) > publish_seq:
                             merged_resources = self._apply_runtime_patch(

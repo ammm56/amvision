@@ -46,7 +46,9 @@ class ServiceStatusCollector:
         """绑定当前 HTTP 服务装配的资源。"""
         self.runtime = runtime
         self._cache_lock = Lock()
-        self._dependencies: dict[tuple[str, str | None], dict] = {}
+        self._catalog_refresh_lock = Lock()
+        self._prune_epoch = 0
+        self._dependencies: dict[tuple[str, str | None, str | None], dict] = {}
         # 装配阶段 loader 尚未 refresh，不能提前生成并缓存只有 core nodes 的目录。
         self._model_modes: dict[str, str] = {}
         self._model_modes_revision: str | None = None
@@ -54,6 +56,12 @@ class ServiceStatusCollector:
 
     def _refresh_model_modes(self) -> None:
         """通过公开 get_versioned_catalog_snapshot() 缓存模型能力映射；目录版本变更时原子失效依赖缓存。"""
+        # 串行读取和应用目录快照，避免旧版本的慢计算回写到较新的版本。
+        with self._catalog_refresh_lock:
+            self._sync_model_modes()
+
+    def _sync_model_modes(self) -> None:
+        """在目录刷新锁内更新映射，目录查询期间不占用依赖缓存锁。"""
         registry = self.runtime.node_catalog_registry
         get_versioned = getattr(registry, "get_versioned_catalog_snapshot", None)
         if callable(get_versioned):
@@ -64,10 +72,9 @@ class ServiceStatusCollector:
             modes = model_modes(snapshot.node_definitions)
             with self._cache_lock:
                 self._model_modes_revision = revision
-                if modes != self._model_modes:
-                    self._model_modes = modes
-                    self.runtime.workflow_runtime_worker_manager.model_modes = modes
-                    self._dependencies.clear()
+                self._model_modes = modes
+                self.runtime.workflow_runtime_worker_manager.model_modes = modes
+                self._dependencies.clear()
             return
 
         # 兼容极简测试桩对象（未实现 get_versioned_catalog_snapshot）
@@ -80,28 +87,35 @@ class ServiceStatusCollector:
 
     def _model_dependencies(self, workflow) -> dict:
         """按节点声明缓存发布版本的静态部署依赖，不读取草稿或执行节点，并限制缓存上限。"""
-        key = (workflow.workflow_runtime_id, workflow.active_revision_id)
-        with self._cache_lock:
-            cached = self._dependencies.get(key)
-            if cached is not None:
-                return cached
-            modes_snapshot = dict(self._model_modes)
-        template = self.runtime.dataset_storage.read_json(
-            workflow.template_snapshot_object_key
-        )
-        computed = entry_dependencies(template, modes_snapshot)
-        with self._cache_lock:
-            if len(self._dependencies) >= MAX_DEPENDENCY_CACHE:
-                oldest_key = next(iter(self._dependencies))
-                self._dependencies.pop(oldest_key, None)
-            self._dependencies[key] = computed
-            return computed
+        while True:
+            with self._cache_lock:
+                revision = self._model_modes_revision
+                key = (workflow.workflow_runtime_id, workflow.active_revision_id, revision)
+                cached = self._dependencies.get(key)
+                if cached is not None:
+                    return cached
+                modes = self._model_modes
+                epoch = self._prune_epoch
+            template = self.runtime.dataset_storage.read_json(
+                workflow.template_snapshot_object_key
+            )
+            computed = entry_dependencies(template, modes)
+            with self._cache_lock:
+                if modes is not self._model_modes or revision != self._model_modes_revision:
+                    continue
+                # 清理与读取交错时不再缓存。实例是否仍可发布由刷新代次决定。
+                if epoch == self._prune_epoch:
+                    if len(self._dependencies) >= MAX_DEPENDENCY_CACHE:
+                        self._dependencies.pop(next(iter(self._dependencies)))
+                    self._dependencies[key] = computed
+                return computed
 
     def _prune_runtime_dependencies(
         self, workflow_runtime_id: str, active_revision_id: str | None
     ) -> None:
         """清理指定运行实例已失效的历史修订依赖缓存。"""
         with self._cache_lock:
+            self._prune_epoch += 1
             stale_keys = [
                 key
                 for key in self._dependencies
@@ -308,8 +322,14 @@ class ServiceStatusCollector:
             if trigger.workflow_runtime_id not in superseded_triggers
             and trigger.workflow_runtime_id not in deleted_rids
         ]
-        for rid_triggers in superseded_triggers.values():
+        for rid, rid_triggers in superseded_triggers.items():
             merged_triggers.extend(rid_triggers)
+            # 绑定与监听状态必须来自同一轮局部采样，旧全量探测可能来自上一个实例版本。
+            for trigger in rid_triggers:
+                trigger_running_map.pop(trigger.trigger_source_id, None)
+            for bindings in merged_scopes[rid].bindings.values():
+                for tid, _, _, running in bindings:
+                    trigger_running_map[tid] = running
 
         trigger_runtimes: dict[str, str] = {}
         for trigger in merged_triggers:
@@ -342,6 +362,15 @@ class ServiceStatusCollector:
         return items
 
     def refresh_runtime(self, workflow_runtime_id: str) -> dict[str, object] | None:
+        """把请求代次转换为索引实际提交代次，供全量和增量摘要排序。"""
+        patch = self._refresh_runtime_scope(workflow_runtime_id)
+        if patch is None:
+            return None
+        index = self.runtime.workflow_runtime_worker_manager.readiness
+        committed = index.committed_sequence(workflow_runtime_id, patch["seq"])
+        return {**patch, "seq": committed} if committed is not None else None
+
+    def _refresh_runtime_scope(self, workflow_runtime_id: str) -> dict[str, object] | None:
         """单实例定向查库刷新（仅查目标实例与关联启用触发器）并按严格代次相等校验写入，返回系统摘要增量补丁。"""
         runtime = self.runtime
         index = getattr(runtime.workflow_runtime_worker_manager, "readiness", None)

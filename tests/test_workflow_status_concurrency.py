@@ -183,6 +183,12 @@ def test_unified_system_and_workflow_status_preserve_unbound_triggers_and_isolat
     fresh_scope = RuntimeScope(
         "project-1", "rt-live", "v2", "rev-2", 2, "fp-2", _routes()
     )
+    bound_trigger = SimpleNamespace(
+        trigger_source_id="trig-bound", workflow_runtime_id="rt-live",
+        entry_id="signal", trigger_kind="http",
+    )
+    fresh_scope.routes["trigger:signal"] = dict(_routes("signal")["invoke"], kind="trigger")
+    fresh_scope.bindings["signal"] = [("trig-bound", "http", None, True)]
     mgr.readiness.publish(monotonic(), {"rt-live": stale_scope}, {})
 
     # 模拟并发：全量采集在 seq=0 开始查库，随后局部刷新把 rt-live 推进到 v2，再由全量采集合入发布
@@ -237,7 +243,7 @@ def test_unified_system_and_workflow_status_preserve_unbound_triggers_and_isolat
         ),
         deployment_runtime_reconciler=SimpleNamespace(bindings_by_task_type={}),
         trigger_source_supervisor=SimpleNamespace(
-            get_health=lambda _: {"adapter_health": {"running": True, "stopping": False}}
+            get_health=lambda tid: {"adapter_health": {"running": tid != "trig-bound", "stopping": False}}
         ),
     )
 
@@ -252,7 +258,7 @@ def test_unified_system_and_workflow_status_preserve_unbound_triggers_and_isolat
                 "rt-live",
                 fresh_scope,
                 mutation_seq=seq,
-                runtime_triggers=(unbound_trigger,),
+                runtime_triggers=(unbound_trigger, bound_trigger),
             )
         finally:
             mgr.readiness.end_runtime_refresh("rt-live")
@@ -265,7 +271,7 @@ def test_unified_system_and_workflow_status_preserve_unbound_triggers_and_isolat
                 get_workflow_runtime_revisions=lambda ids: {"rev-1": fake_rev},
             ),
             workflow_trigger_sources=SimpleNamespace(
-                list_enabled_trigger_sources=lambda: (orphan_trigger, unbound_trigger)
+                list_enabled_trigger_sources=lambda: (orphan_trigger, unbound_trigger, bound_trigger)
             ),
             deployments=SimpleNamespace(get_deployment_instance_counts=lambda _: {}),
             close=lambda: None,
@@ -287,6 +293,7 @@ def test_unified_system_and_workflow_status_preserve_unbound_triggers_and_isolat
     body = json.loads(body_bytes.decode("utf-8"))
     by_kind_id = {(r["kind"], r["id"]): r for r in body["resources"]}
     assert by_kind_id[("runtimes", "rt-live")]["ready"] is True
+    assert by_kind_id[("triggers", "trig-bound")]["ready"] is True
     assert by_kind_id[("triggers", "trig-orphan")]["ready"] is False
     assert by_kind_id[("triggers", "trig-unbound")]["ready"] is False
 
@@ -500,5 +507,117 @@ def test_scoped_trigger_query_uses_sqlite_index_and_bounded_cache_gc(
         assert len(readiness._runtime_seq) == 0
         assert len(readiness._deleted_seqs) == 0
         assert len(readiness._runtime_triggers) == 0
+        assert not readiness._committed_seq
     finally:
         factory.engine.dispose()
+
+
+def test_late_summary_after_full_collection_and_pending_read():
+    """旧补丁晚于全量发布时丢弃，已开始但尚未提交的刷新仍能发布。"""
+    index = _StubManager({}).readiness
+    request = index.begin_runtime_refresh("rt")
+    watermark = index.current_mutation_seq()
+    full_seq, *_ = index.publish(monotonic(), {}, {}, collected_at_seq=watermark)
+    assert index.upsert_runtime_scope(
+        "rt", RuntimeScope("p", "rt", "v", "r", 1, "fp", _routes()), mutation_seq=request
+    )
+    index.end_runtime_refresh("rt")
+    committed = index.committed_sequence("rt", request)
+    assert committed > full_seq
+
+    class Collector:
+        """模拟全量结果已包含较新状态，过期的补丁才交给监控器。"""
+        last_collection_meta = {"publish_seq": full_seq}
+
+        def __call__(self):
+            return []
+
+        def refresh_runtime(self, rid):
+            return {"seq": committed, "runtime_id": rid, "trigger_items": (),
+                    "runtime_item": {"kind": "runtimes", "id": rid, "ready": False, "code": "old"}}
+
+    collector = Collector()
+    monitor = ServiceStatusMonitor(collector, "test")
+    monitor.refresh()
+    monitor.notify_runtime_changed("rt")
+    assert monitor._cached_resources[0]["code"] == "old"
+    # 用屏障控制补丁已计算完成、摘要尚未发布的窗口。
+    pending = threading.Event()
+    resume = threading.Event()
+    build = collector.refresh_runtime
+
+    def delayed(rid):
+        result = build(rid)
+        pending.set()
+        assert resume.wait(5)
+        return result
+
+    collector.refresh_runtime = delayed
+    thread = threading.Thread(target=monitor.notify_runtime_changed, args=("rt",))
+    thread.start()
+    try:
+        assert pending.wait(5)
+        collector.last_collection_meta = {"publish_seq": committed + 1}
+        monitor.refresh()
+    finally:
+        resume.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert monitor._cached_resources == []
+    assert not monitor._pending_runtime_patches
+
+
+def test_catalog_change_during_dependency_read_and_revision_gc(monkeypatch):
+    """切换目录后重新计算正在读盘的旧依赖，并验证真实依赖缓存回收。"""
+    from backend.service.application import service_status_collector as module
+
+    registry = SimpleNamespace(rev="old")
+    registry.get_versioned_catalog_snapshot = lambda: (
+        registry.rev, SimpleNamespace(node_definitions={"node": registry.rev})
+    )
+    monkeypatch.setattr(module, "model_modes", dict)
+    monkeypatch.setattr(module, "entry_dependencies", lambda template, modes: dict(modes))
+    runtime = SimpleNamespace(node_catalog_registry=registry,
+                              workflow_runtime_worker_manager=_StubManager({}))
+    collector = ServiceStatusCollector(runtime)
+    collector._refresh_model_modes()
+
+    def read_template(key):
+        if registry.rev == "old":
+            registry.rev = "new"
+            collector._refresh_model_modes()
+        return {}
+
+    runtime.dataset_storage = SimpleNamespace(read_json=read_template)
+    workflow = SimpleNamespace(workflow_runtime_id="r", active_revision_id="a",
+                               template_snapshot_object_key="template")
+    assert collector._model_dependencies(workflow) == {"node": "new"}
+    for i in range(1000):
+        workflow.active_revision_id = str(i)
+        collector._prune_runtime_dependencies("r", str(i))
+        assert collector._model_dependencies(workflow) == {"node": "new"}
+        assert len(collector._dependencies) == 1
+    collector._prune_runtime_dependencies("r", None)
+    assert not collector._dependencies
+
+    def delete_during_read(key):
+        collector._prune_runtime_dependencies("r", None)
+        return {}
+
+    runtime.dataset_storage.read_json = delete_during_read
+    collector._model_dependencies(workflow)
+    assert not collector._dependencies
+
+
+def test_initial_refresh_failure_prevents_stale_ready_until_new_collection():
+    """首次局部刷新失败时，已开始的全量查询不能误报成功。"""
+    index = _StubManager({}).readiness
+    request = index.begin_runtime_refresh("rt")
+    watermark = index.current_mutation_seq()
+    scope = RuntimeScope("p", "rt", "v", "r", 1, "fp", _routes())
+    assert index.invalidate_runtime_scope("rt", "status_collection_failed", mutation_seq=request)
+    index.end_runtime_refresh("rt")
+    seq, merged, *_ = index.publish(monotonic(), {"rt": scope}, {}, collected_at_seq=watermark)
+    assert merged["rt"].problem == "status_collection_failed"
+    _, restored, *_ = index.publish(monotonic(), {"rt": scope}, {}, collected_at_seq=seq)
+    assert restored["rt"].problem is None
