@@ -3,17 +3,23 @@
 import logging
 from collections import deque
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from threading import Lock, RLock, Thread
 from weakref import WeakValueDictionary
 
-from backend.service.domain.tasks.workflow_link import step_key
-from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.application.errors import (
     ResourceConflictError,
     ResourceNotFoundError,
     WorkflowRuntimeBusyError,
 )
+from backend.service.domain.tasks.workflow_link import (
+    FIRST_ATTEMPT,
+    bind_attempt,
+    step_key,
+)
+from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
+from .runtime.event_lines import continuation_event_exists
 from .runtime.invokes import WorkflowRuntimeInvokeRequest
 
 LOG = logging.getLogger(__name__)
@@ -26,12 +32,13 @@ def task_routes(template):
 
 
 def task_state(task, row):
-    """刚入队的第零次对应首次尝试。重试、取消或删除不延续到另一批。"""
+    """核对原尝试。尚未领取就终止的任务只能结束等待，不能据此派发。"""
     if not task or task.project_id != row["project_id"]:
         return "missing"
-    if task.current_attempt_no != row["attempt"] and not (
-        task.current_attempt_no == 0 and row["attempt"] == 1 and task.state == "queued"
-    ):
+    current = task.current_attempt_no
+    if task.state in ("failed", "cancelled", "timed_out") and current + 1 == row["attempt"]:
+        return task.state
+    if bind_attempt(task.state, current) != row["attempt"]:
         return "attempt_changed"
     if task.state in {"failed", "cancelled", "timed_out", "succeeded"}:
         return task.state
@@ -107,7 +114,7 @@ class Continuations:
         """只自动恢复已确认提交、尚未派发的步骤。"""
         with self._runtime_lock(rid):
             with self._steps() as repo:
-                waiting = repo.workflow_steps(rid, "waiting")
+                waiting = repo.workflow_steps(rid, "waiting", "log_pending", "confirm")
             if waiting:
                 self._watch(rid)
 
@@ -120,7 +127,7 @@ class Continuations:
                 repo.pause_workflow_steps(rid)
 
     def list_steps(self, rid):
-        """只展示未决步骤和异常结果。"""
+        """只展示未决步骤，已知终态可从实例事件查看。"""
         with self._steps() as repo:
             return repo.workflow_steps(rid)
 
@@ -152,7 +159,7 @@ class Continuations:
         if not submitted and (type(observed_attempt) is not int or observed_attempt < 0):
             raise ResourceConflictError("查询回执缺少任务尝试号")
         rid = runtime.workflow_runtime_id
-        attempt = 1 if submitted else max(1, observed_attempt)
+        attempt = FIRST_ATTEMPT if submitted else observed_attempt
         key = step_key(entry, task_id, attempt)
         version = runtime.metadata["workflow_app_version_id"]
         with self._runtime_lock(rid):
@@ -179,7 +186,7 @@ class Continuations:
                         "submission_id": submission_id, "project_id": runtime.project_id,
                         "version": version, "owner": runtime.created_by,
                     })
-            if state == "waiting":
+            if state == "waiting" or task.state != "succeeded" or task.current_attempt_no != attempt:
                 self._watch(rid)
 
     def _loop(self):
@@ -209,7 +216,12 @@ class Continuations:
                     try:
                         with self._runtime_lock(rid):
                             with self._steps() as repo:
-                                keys = [row["id"] for row in repo.workflow_steps(rid, "waiting")]
+                                rows = repo.workflow_steps(rid, "waiting", "log_pending", "confirm")
+                                # 停机期间结束的任务只清理失败项，已成功的留给操作员，不持续轮询。
+                                keys = [
+                                    row["id"] for row in rows if row["state"] != "confirm"
+                                    or task_state(repo.get_task(row["task_id"]), row) != "succeeded"
+                                ]
                             if not keys:
                                 with self._lock:
                                     self._watching.discard(rid)
@@ -260,6 +272,45 @@ class Continuations:
             if not repo.change_step(rid, key, expected, state, **extra):
                 raise ResourceConflictError("续接状态已经变化")
 
+    def _close(self, rid, row, *, reason=None, run=None, actor=None):
+        """条件更新先关闭业务步骤。日志失败只补写事件，不重新受理业务。"""
+        key = row["id"]
+        if reason:
+            pending = {k: row[k] for k in ("task_id", "attempt", "entry_id")}
+            pending["reason"] = reason
+        else:
+            pending = {"run_id": run.workflow_run_id, "result": run.state, "actor": actor}
+        with self._runtime_lock(rid):
+            pending["closed_at"] = datetime.now(UTC).isoformat()
+            self._change(rid, key, row["state"], "log_pending", **pending)
+            try:
+                self._flush_log(rid, key, pending, run=run)
+            except Exception:
+                LOG.exception("续接步骤已关闭，事件待补写 %s / %s", rid, key)
+                self._watch(rid)
+
+    def _flush_log(self, rid, key, pending, *, run=None):
+        """补写时以实例、步骤和执行编号去重，不从日志恢复派发权。"""
+        reason = pending.get("reason")
+        if reason:
+            runtime = self.service.get_workflow_app_runtime(rid)
+            self.service._append_workflow_app_runtime_event(
+                runtime, event_type="runtime.continuation_skipped", message="原任务不再满足续接条件，未派发",
+                created_at=pending["closed_at"],
+                payload={"step_id": key, **{k: pending[k] for k in ("task_id", "attempt", "entry_id", "reason")}},
+            )
+        else:
+            run = run or self.service.get_workflow_run(pending["run_id"])
+            if (run.workflow_runtime_id != rid or run.workflow_run_id != pending["run_id"]
+                    or run.state != pending["result"]):
+                raise ResourceConflictError("核对记录已变化")
+            self.service._append_workflow_run_event(
+                run, event_type="run.continuation_reconciled", message="已核对原执行记录，未重新执行",
+                payload={"actor": pending["actor"], "step_id": key, "result": run.state,
+                         "closed_at": pending["closed_at"]},
+            )
+        self._change(rid, key, "log_pending", reason or "completed")
+
     def reconcile(self, rid, key, *, actor):
         """核对已派发步骤的原始执行证据。无记录或结果未知时不关闭、不重发。"""
         from backend.contracts.workflows.entries import ROUTE_KEY
@@ -269,42 +320,56 @@ class Continuations:
         if not original and (not row or row["state"] not in ("dispatching", "check_result") or not row.get("run_id")):
             raise ResourceConflictError("没有可核对的执行记录")
         run_id = row["submission_id"] if original else row["run_id"]
-        run = self.service.get_workflow_run(run_id)
+        try:
+            run = self.service.get_workflow_run(run_id)
+        except ResourceNotFoundError as exc:
+            raise ResourceConflictError("未保存或已清理原执行记录，无法核对，未重新执行") from exc
         if (run.workflow_run_id != run_id or run.workflow_runtime_id != rid
                 or run.project_id != row["project_id"] or run.workflow_app_version_id != row["version"]
                 or run.state not in ("succeeded", "failed", "cancelled", "timed_out")):
             raise ResourceConflictError("执行结果无法确认，保留待核对状态")
         event = {k: row[k] for k in ("task_id", "attempt", "submission_id")}
+        # 派发时已核实任务成功并持久化 run_id。事后只允许关闭这次执行，任务现状不能替代历史凭据。
         if not original and (run.metadata.get(ROUTE_KEY) != "task:" + row["entry_id"]
                              or run.metadata.get("task_completion") != event
-                             or task_state(self._task(row["task_id"]), row) != "succeeded"):
+                             or key != step_key(row["entry_id"], row["task_id"], row["attempt"])):
             raise ResourceConflictError("续接执行与任务不一致，保留待核对状态")
         with self._runtime_lock(rid):
             if self._step(rid, key) != row:
                 raise ResourceConflictError("续接状态已经变化")
-            self.service._append_workflow_run_event(
-                run, event_type="run.continuation_reconciled", message="已核对原执行记录，未重新执行",
-                payload={"actor": actor, "step_id": key, "result": run.state},
-            )
-            self._change(rid, key, row["state"], "completed")
+            self._close(rid, row, run=run, actor=actor)
         return {"state": "completed", "run_id": run.workflow_run_id, "result": run.state}
 
     def advance(self, rid, key, *, actor=None):
         """仅任务成功才派发。提交与执行之间先持久化执行编号，异常后不重放。"""
         expected = "confirm" if actor else "waiting"
         row = self._step(rid, key)
+        if not actor and row and row["state"] == "log_pending":
+            with self._runtime_lock(rid):
+                if self._step(rid, key) == row:
+                    if continuation_event_exists(self.manager.dataset_storage, rid, key, row.get("run_id")):
+                        self._change(rid, key, "log_pending", row.get("reason", "completed"))
+                    else:
+                        self._flush_log(rid, key, row)
+            return
+        if not actor and row and row["state"] == "confirm":
+            state = task_state(self._task(row["task_id"]), row)
+            if state not in ("waiting", "succeeded"):
+                self._close(rid, row, reason=state)
+                return
+            raise ResourceConflictError("主动停机后需要人工确认")
         if not row or row["state"] != expected:
             raise ResourceConflictError("任务已处理或不处于可续接状态")
         state = task_state(self._task(row["task_id"]), row)
         if state != "succeeded":
             if state != "waiting":
-                self._change(rid, key, expected, state)
+                self._close(rid, row, reason=state)
             if actor:
                 raise ResourceConflictError("原任务尚未成功或尝试次数已变化")
             return
         runtime = self.service.get_workflow_app_runtime(rid)
         if runtime.metadata.get("workflow_app_version_id") != row["version"] or runtime.project_id != row["project_id"]:
-            self._change(rid, key, expected, "version_changed")
+            self._close(rid, row, reason="version_changed")
             raise ResourceConflictError("运行版本与登记任务时不一致")
         if not actor and not self._authorized(row):
             self._change(rid, key, expected, "confirm")

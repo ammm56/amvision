@@ -709,13 +709,15 @@ class SqlAlchemyTaskRepository:
 
         return self._to_task_event_domain(record)
 
-    def workflow_steps(self, rid: str, state: str | None = None) -> list[dict]:
-        """只取未决项，历史完成键不进入工作台和调度器。"""
+    def workflow_steps(self, rid: str, *states: str) -> list[dict]:
+        """按实例和状态索引查待办，历史终态和待补写日志不进工作台。"""
         step = WorkflowStepEntity
-        base = select(step.step_id, step.state, step.payload).where(step.runtime_id == rid)
-        # 用两个互斥的索引范围跳过完成键，避免 SQLite 对 != 扫描该实例全部历史。
-        query = base.where(step.state == state) if state else base.where(step.state < "completed").union_all(
-            base.where(step.state > "completed")
+        states = states or (
+            "pending_submission", "paused_submission", "submission_review",
+            "waiting", "confirm", "dispatching", "check_result",
+        )
+        query = select(step.step_id, step.state, step.payload).where(
+            step.runtime_id == rid, step.state.in_(states)
         )
         return [dict(payload, id=key, state=value) for key, value, payload in self.session.execute(query)]
 
@@ -732,8 +734,10 @@ class SqlAlchemyTaskRepository:
         """按原状态抢占。仅在受理成功后发送，终态释放业务字段。"""
         step = WorkflowStepEntity
         values = {"state": state}
-        if state == "completed":
+        if state in ("completed", "failed", "cancelled", "timed_out", "attempt_changed", "missing", "version_changed"):
             values["payload"] = {}
+        elif state == "log_pending":
+            values["payload"] = extra
         elif extra:
             row = self.session.get(step, (rid, key))
             if row is None:

@@ -2818,12 +2818,14 @@ class WorkflowRuntimeService:
         event_type: str,
         message: str,
         payload: dict[str, object] | None = None,
+        created_at: str | None = None,
     ) -> WorkflowAppRuntimeEvent:
         """向 WorkflowAppRuntime 的 events.jsonl 追加一条事件。"""
 
-        if not workflow_app_runtime.updated_at:
+        # 补记事件可指定实际发生时间，不改变已保存的实例状态。
+        if created_at or not workflow_app_runtime.updated_at:
             workflow_app_runtime = replace(
-                workflow_app_runtime, updated_at=_now_isoformat()
+                workflow_app_runtime, updated_at=created_at or _now_isoformat()
             )
         return append_workflow_app_runtime_event(
             dataset_storage=self.dataset_storage,

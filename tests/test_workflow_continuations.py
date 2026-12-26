@@ -23,7 +23,7 @@ def source(tmp_path):
         c = Continuations(manager)
         c._task = lambda _: task
         c._authorized = lambda _: True
-        c.register(runtime, "first", "done", "task", observed_attempt=0)
+        c.register(runtime, "first", "done", "task", observed_attempt=1)
         return c
 
     def admit(rid, req, **kwargs):
@@ -40,6 +40,7 @@ def source(tmp_path):
     task.current_attempt_no = 1
     task.state = "succeeded"
     service = Row(get_workflow_app_runtime=lambda _: runtime, admit_sync_workflow_run=admit,
+                  _append_workflow_app_runtime_event=lambda *a, **kw: None,
                   invoke_admitted_sync_workflow_run=dispatch)
     yield first, register, runtime, task, key, calls, service
     factory.engine.dispose()
@@ -92,8 +93,83 @@ def test_no_invalid_resume(source, change):
     else:
         c.advance("r", key)
     assert not calls
-    if change == "timed_out":
-        assert c.list_steps("r")[0]["state"] == "timed_out"
+    if change not in ("permission", "stopped"):
+        assert not c.list_steps("r")
+        assert c._step("r", key)["state"] == {
+            "attempt": "attempt_changed", "project": "missing", "version": "version_changed",
+        }.get(change, change)
+
+
+@pytest.mark.parametrize("state", ["failed", "cancelled", "timed_out"])
+def test_unclaimed_task_ends_without_replay(source, state):
+    """首次领取前结束也有真实终态，清理待办后重复登记仍被防重键拦截。"""
+    c, register, _, task, key, calls, service = source
+    task.current_attempt_no = 0
+    task.state = state
+    c.service = service
+    events = []
+    service._append_workflow_app_runtime_event = lambda _, **kw: events.append(kw)
+    c.advance("r", key)
+    assert c._step("r", key)["state"] == state
+    assert not register().list_steps("r") and not calls
+    assert [e["payload"]["reason"] for e in events] == [state]
+
+
+def test_failed_while_stopped_does_not_require_manual_resume(source):
+    """主动停机只会阻止派发，失败不应一直显示为待确认。"""
+    c, register, _, task, key, calls, service = source
+    c.pause("r")
+    task.state = "failed"
+    after = register()
+    after.attach("r")
+    assert "r" in after._watching
+    after.service = service
+    after.advance("r", key)
+    assert after._step("r", key)["state"] == "failed"
+    assert not register().list_steps("r") and not calls
+
+
+def test_missing_run_requires_review(source):
+    """关闭历史或清理执行记录后不得假设成功。"""
+    from backend.service.application.errors import ResourceNotFoundError
+
+    c, _, _, _, key, calls, service = source
+    c.service = service
+    c._change("r", key, "waiting", "dispatching", run_id="next")
+
+    def missing(_):
+        raise ResourceNotFoundError("未保存执行")
+
+    service.get_workflow_run = missing
+    with pytest.raises(ResourceConflictError, match="无法核对"):
+        c.reconcile("r", key, actor="operator")
+    assert c.list_steps("r")[0]["state"] == "dispatching" and not calls
+
+
+def test_reconcile_commit_failure_writes_no_success_event(source, monkeypatch):
+    """数据库状态未提交时磁盘上不能提前出现已核对。"""
+    from backend.contracts.workflows.entries import ROUTE_KEY
+
+    c, _, _, _, key, calls, service = source
+    c.service = service
+    c._change("r", key, "waiting", "dispatching", run_id="next")
+    events = []
+    service._append_workflow_run_event = lambda *a, **kw: events.append(kw)
+    service.get_workflow_run = lambda _: Row(
+        workflow_run_id="next", workflow_runtime_id="r", project_id="p", workflow_app_version_id="v1",
+        state="succeeded", metadata={ROUTE_KEY: "task:done", "task_completion": {
+            "task_id": "task", "attempt": 1, "submission_id": "first",
+        }},
+    )
+
+    def interrupt(*args, **kwargs):
+        raise OSError("未提交")
+
+    monkeypatch.setattr(c, "_change", interrupt)
+    with pytest.raises(OSError):
+        c.reconcile("r", key, actor="operator")
+    assert not events and not calls
+    assert c._step("r", key)["state"] == "dispatching"
 
 
 def test_lost_receipt_is_not_replayed(source):
@@ -160,7 +236,8 @@ def test_no_dispatch_after_attempt_changes_during_admission(source):
         c.advance("r", key)
     c.advance("r", key)
     assert not calls and len(rejected) == 1
-    assert c.list_steps("r")[0]["state"] == "attempt_changed"
+    assert not c.list_steps("r")
+    assert c._step("r", key)["state"] == "attempt_changed"
 
 
 def test_slow_completion_does_not_block_independent_runtime(source):
@@ -235,7 +312,7 @@ def test_completed_steps_remain_deduplicated_after_interrupted_save(source, monk
     assert not register().list_steps("r") and calls == ["next"]
 
 
-@pytest.mark.parametrize("change", ["ok", "run", "project", "version", "entry", "submission", "attempt", "state", "retry"])
+@pytest.mark.parametrize("change", ["ok", "run", "project", "version", "entry", "submission", "attempt", "state", "retry", "deleted"])
 def test_reconcile_requires_same_terminal_run(source, change):
     """核对只能关闭有终态证据的原执行，不能重发。"""
     from backend.contracts.workflows.entries import ROUTE_KEY
@@ -265,7 +342,9 @@ def test_reconcile_requires_same_terminal_run(source, change):
         run.state = "running"
     if change == "retry":
         task.current_attempt_no = 2
-    if change == "ok":
+    if change == "deleted":
+        c._task = lambda _: None
+    if change in ("ok", "retry", "deleted"):
         assert c.reconcile("r", key, actor="operator")["state"] == "completed"
         assert events[0]["payload"]["actor"] == "operator"
         assert not register().list_steps("r")
@@ -273,7 +352,7 @@ def test_reconcile_requires_same_terminal_run(source, change):
         assert not events
     with pytest.raises(ResourceConflictError):
         c.reconcile("r", key, actor="operator")
-    assert not calls and len(events) == (change == "ok")
+    assert not calls and len(events) == (change in ("ok", "retry", "deleted"))
 
 
 def test_saturated_pool_serves_next_instance_before_backlog(source):
@@ -314,7 +393,8 @@ def test_saturated_pool_serves_next_instance_before_backlog(source):
     assert not thread.is_alive() and len(calls) == len(set(calls))
 
 
-def test_task_entry_in_worker(tmp_path, monkeypatch):
+@pytest.mark.parametrize("interrupt", ["before_log", "after_log"])
+def test_task_entry_in_worker(tmp_path, monkeypatch, interrupt):
     """实际子进程必须能将完成通知与普通调用分开执行。"""
     from backend.contracts.workflows.workflow_graph import WorkflowGraphNode as Node
     from backend.service.api.deps.auth import AuthenticatedPrincipal, require_principal
@@ -339,7 +419,7 @@ def test_task_entry_in_worker(tmp_path, monkeypatch):
     graph = graph.model_copy(update={"nodes": nodes, "edges": (), "template_outputs": (output,)})
     with running(tmp_path, (graph, app)) as (service, rid, client, headers):
         req = WorkflowRuntimeInvokeRequest(entry_key="task:done", execution_metadata={
-            "workflow_run_record_mode": "full",
+            "workflow_run_record_mode": "full" if interrupt == "after_log" else "minimal",
             "task_completion": {"task_id": "task-a", "attempt": 1, "submission_id": "first"}
         }, public_response_only=True)
         admission = service.admit_sync_workflow_run(rid, req, created_by="user")
@@ -359,9 +439,28 @@ def test_task_entry_in_worker(tmp_path, monkeypatch):
         with monkeypatch.context() as override:
             override.setitem(client.app.dependency_overrides, require_principal, lambda: limited)
             assert client.post(endpoint, headers=headers).status_code == 403
-        receipt = client.post(endpoint, headers=headers)
+        # 模拟核对提交后进程中断，分开覆盖写日志前、已追加但未清除补记标志两处。
+        with monkeypatch.context() as fault:
+            fault.setattr(steps, "_watch", lambda _: None)
+            original = steps.service._append_workflow_run_event
+
+            def interrupted(*args, **kwargs):
+                if interrupt == "after_log":
+                    original(*args, **kwargs)
+                raise OSError("日志写入中断")
+
+            fault.setattr(steps.service, "_append_workflow_run_event", interrupted)
+            receipt = client.post(endpoint, headers=headers)
         assert receipt.status_code == 200, receipt.text
         assert receipt.json()["run_id"] == run.workflow_run_id
+        assert steps._step(rid, key)["state"] == "log_pending"
+        assert not steps.list_steps(rid)
+        again = Continuations(steps.manager)
+        again.attach(rid)
+        assert rid in again._watching
+        again.service = steps.service
+        again.advance(rid, key)
+        assert again._step(rid, key)["state"] == "completed"
         assert client.post(endpoint, headers=headers).status_code == 409
         events = service.get_workflow_run_events(run.workflow_run_id)
         assert [e.event_type for e in events].count("run.continuation_reconciled") == 1
@@ -374,14 +473,41 @@ def test_task_entry_in_worker(tmp_path, monkeypatch):
 
         monkeypatch.undo()
         with steps._steps(write=True) as repo:
-            repo.save_task(TaskRecord("task-a", "export", runtime.project_id, state="running", current_attempt_no=2))
+            zero = interrupt == "before_log"
+            repo.save_task(TaskRecord("task-a", "export", runtime.project_id,
+                                      state="succeeded" if zero else "queued", current_attempt_no=0 if zero else 1))
+        monkeypatch.setattr(steps, "_watch", lambda _: None)
         read = service.invoke_workflow_app_runtime(
             rid, WorkflowRuntimeInvokeRequest(entry_key="sdk:load"),
             created_by=get_default_test_principal_id(steps.manager.session_factory),
         )
         assert read.state == "succeeded", read.metadata.get("error_details")
         observed, = steps.list_steps(rid)
-        assert (observed["attempt"], observed["submission_id"]) == (2, read.workflow_run_id)
+        assert (observed["attempt"], observed["submission_id"]) == (0 if zero else 2, read.workflow_run_id)
+        if zero:
+            monkeypatch.setattr(steps, "_authorized", lambda _: True)
+            assert steps.advance(rid, observed["id"])["state"] == "completed"
+            response = client.post(f"/api/v1/workflows/app-runtimes/{rid}/invoke?response_mode=run",
+                                   json={}, headers=headers)
+            assert response.json()["outputs"]["point"]["value"] == 2
+        else:
+            # 第二次尚未领取就取消，实例事件写完后再次中断，也不能重复记账。
+            steps.pause(rid)
+            with steps._steps(write=True) as repo:
+                repo.save_task(TaskRecord("task-a", "export", runtime.project_id,
+                                          state="cancelled", current_attempt_no=1))
+            with monkeypatch.context() as fault:
+                original = steps.service._append_workflow_app_runtime_event
+                fault.setattr(steps.service, "_append_workflow_app_runtime_event", interrupted)
+                steps.advance(rid, observed["id"])
+            pending = steps._step(rid, observed["id"])
+            assert pending["state"] == "log_pending"
+            again.advance(rid, observed["id"])
+            skipped, = [e for e in service.get_workflow_app_runtime_events(rid)
+                        if e.event_type == "runtime.continuation_skipped"]
+            assert skipped.payload["reason"] == "cancelled"
+            assert skipped.created_at == pending["closed_at"]
+            assert not again.list_steps(rid)
 
 
 def test_ten_thousand_completed_steps_fast_query_and_per_runtime_isolation(source):
@@ -392,14 +518,16 @@ def test_ten_thousand_completed_steps_fast_query_and_per_runtime_isolation(sourc
 
     c, _, runtime, _, _, _, _ = source
     rid1, rid2 = "r-heavy", "r-light"
-    from backend.service.infrastructure.persistence.task_orm import WorkflowStepEntity
     from sqlalchemy import insert
+
+    from backend.service.infrastructure.persistence.task_orm import WorkflowStepEntity
 
     rt1 = Row(**{**vars(runtime), "workflow_runtime_id": rid1})
     rt2 = Row(**{**vars(runtime), "workflow_runtime_id": rid2})
     with c.manager.session_factory.create_session() as session:
         session.execute(insert(WorkflowStepEntity), [
-            {"runtime_id": rid1, "step_id": f"{i:064x}", "state": "completed", "payload": {}}
+            {"runtime_id": rid1, "step_id": f"{i:064x}",
+             "state": ("completed", "failed", "cancelled", "timed_out")[i % 4], "payload": {}}
             for i in range(10_000)
         ])
         session.commit()

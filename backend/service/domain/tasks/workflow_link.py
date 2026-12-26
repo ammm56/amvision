@@ -9,6 +9,13 @@ from .task_records import TaskRecord
 
 _current = ContextVar("workflow_task_origin", default=None)
 
+FIRST_ATTEMPT = 1
+
+
+def bind_attempt(state: str, current: int) -> int:
+    """队列在领取时才递增尝试号，已运行或结束的同步任务可能始终为 0。"""
+    return current + 1 if state == "queued" else current
+
 
 def step_key(entry: str, task_id: str, attempt: int) -> str:
     """同一实例内只允许同一入口处理同一任务尝试一次。"""
@@ -50,7 +57,8 @@ def submission_step(task: TaskRecord) -> dict | None:
     if task.project_id != origin.project_id:
         raise ValueError("续接任务不能跨项目提交")
     entry = origin.routes[node_id]
-    attempt = max(task.current_attempt_no, 1)
+    # 新提交只预约首次领取。已存在任务由查询节点按当时状态绑定。
+    attempt = FIRST_ATTEMPT
     source = f"{origin.runtime_id}\0{origin.submission_id}\0{node_id}"
     return {
         "runtime_id": origin.runtime_id, "step_id": step_key(entry, task.task_id, attempt),

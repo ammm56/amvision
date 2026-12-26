@@ -29,6 +29,7 @@ from backend.nodes import (
 )
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
 from backend.service.application.errors import ServiceConfigurationError, ServiceError
+from backend.service.domain.tasks.workflow_link import bind_attempt
 from backend.service.application.runtime.resource_scope import (
     get_or_create_workflow_resource_scope,
 )
@@ -473,7 +474,11 @@ class SnapshotExecutionService:
                 body = outputs.get("body")
                 if not isinstance(body, dict) or not isinstance(body.get("task_id"), str) or not body["task_id"]:
                     raise ServiceConfigurationError("任务来源未返回任务编号")
-                receipts[node] = (body["task_id"], body.get("current_attempt_no"))
+                # 用同一次查询的状态解释尝试号，不能等父进程收到回执后再猜。
+                attempt = body.get("current_attempt_no")
+                if type(attempt) is int and attempt >= 0:
+                    attempt = bind_attempt(body["state"], attempt)
+                receipts[node] = (body["task_id"], attempt)
 
         workflow_execute_started_at = perf_counter()
         graph_execution_result = WorkflowGraphExecutor(

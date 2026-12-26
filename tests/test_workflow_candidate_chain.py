@@ -56,11 +56,12 @@ def test_no_task_loop():
         graph_entries(chain("second"))
 
 
-def test_only_successful_attempt_yields_references(monkeypatch):
+@pytest.mark.parametrize("attempt", [0, 1])
+def test_only_successful_attempt_yields_references(monkeypatch, attempt):
     """已重试、缺标定、跨项目都不能向后传递。"""
     task = SimpleNamespace(
         state="succeeded",
-        current_attempt_no=1,
+        current_attempt_no=attempt,
         project_id="current",
         task_spec={},
         result={
@@ -74,7 +75,7 @@ def test_only_successful_attempt_yields_references(monkeypatch):
         WorkflowServiceNodeRuntimeContext, "build_task_service", lambda self: service
     )
     req = replace(
-        submission({"require_calibration": True}, {"task_id": "train", "attempt": 1}),
+        submission({"require_calibration": True}, {"task_id": "train", "attempt": attempt}),
         node_definition=CORE_NODE_SPEC.node_definition,
         runtime_context=WorkflowServiceNodeRuntimeContext(None, None),
     )
@@ -88,7 +89,7 @@ def test_only_successful_attempt_yields_references(monkeypatch):
     }
     task.result["model_build_id"] = "build"
     assert CORE_NODE_SPEC.handler(req)["value"]["value"] == {"model_build_id": "build"}
-    task.current_attempt_no = 2
+    task.current_attempt_no = attempt + 1
     with pytest.raises(ResourceConflictError, match="尝试"):
         CORE_NODE_SPEC.handler(req)
     task.project_id = "other"

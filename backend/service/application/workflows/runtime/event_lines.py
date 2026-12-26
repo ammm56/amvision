@@ -1,7 +1,32 @@
 """工作流执行与实例事件共用的 JSONL 尾部读写。"""
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
+
+
+def continuation_event_exists(storage, runtime_id: str, step_id: str, run_id: str | None) -> bool:
+    """仅中断补记时查找已经追加的事件，忽略损坏或错属行。"""
+    from backend.contracts.workflows.resource_semantics import (
+        build_workflow_app_runtime_events_object_key,
+        build_workflow_run_events_object_key,
+    )
+
+    key = (build_workflow_run_events_object_key(run_id) if run_id else
+           build_workflow_app_runtime_events_object_key(runtime_id))
+    kind = "run.continuation_reconciled" if run_id else "runtime.continuation_skipped"
+    for line in reverse_event_lines(storage.resolve(key)):
+        if step_id.encode() not in line:
+            continue
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if (isinstance(event, dict) and event.get("event_type") == kind
+                and event.get("workflow_runtime_id") == runtime_id and event.get("workflow_run_id") == run_id
+                and isinstance(event.get("payload"), dict) and event["payload"].get("step_id") == step_id):
+            return True
+    return False
 
 
 def reverse_event_lines(path: Path) -> Iterator[bytes]:
