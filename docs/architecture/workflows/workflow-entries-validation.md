@@ -4,6 +4,53 @@
 
 在本机 amvision Conda 环境启动开发服务和工作台。只读核对已有应用的就绪状态。在同一项目创建临时应用，经发布、启动、调用、停止、删除完成联调。设备读写只发给本机回环 Modbus TCP 模拟端。相机使用测试替身。结果不代表真机节拍、物理断电或外部设备可靠性。
 
+## 第五批跨项目交付与模型核对
+
+本轮只读开发库。使用本机 amvision 和临时数据库、存储、队列与进程，保留原应用和部署。以下为开发验证，未装配正式发行包。
+
+### 应用迁移
+
+通过 SDK 示例离线编译第三方 Vue 控件，在独立安装库之间迁移应用草稿、两个发布版本、一个停止实例、四个执行组和九个显示面板。缺包时列出缺失项。分别登记回环 PLC，绑定不同的设备和部署标识。目标端先预检，再将通道地址由 0 改为 7。
+
+原实现只按设备标识和逻辑通道校验，沿用旧选择仍可导入。现在选择值绑定目标项目和完整设备配置，不含实时使用者。通道能力可匹配不同地址，地址变化后需重新选择。删除后同名重建、修订号重复也会核对配置。安装包不携带连接参数明文。
+
+重新选择后导入，重复提交返回同一实例。启动副本、切换版本、回滚后分别发送 229，A 组依次返回 231、232、231，B 组均返回 228。周期读取只命中目标地址 7。真实分类 ONNX 及原测试图三次均返回预期类别。五类外部协议由独立应用包回归覆盖，组合用例只用 SDK、周期和调用入口。Vue 验证覆盖构建、安装、布局回读与事件，未在两台实机上操作界面。
+
+### 模型与框架
+
+以 PyTorch CPU 为参照。YOLO11 各任务取同一训练版本对应数据集的前五张图，按 split 和样本标识排序，先 test 后 val。FP32 分数绝对差上限 0.001，类别和数量一致，按同类近邻配对，坐标允许相差 1 像素，旋转角按 π 周期允许相差 0.01 弧度。非空区域 IoU 至少 0.99。分割用返回的轮廓还原，异常检测用原图尺寸二值掩膜。
+
+| 任务 | 运行框架和观察结果 |
+|---|---|
+| 分类 | ONNX Runtime、OpenVINO CPU、TensorRT 均与参照的前两类及返回概率一致 |
+| 目标检测 | 三个框架各核对 5 个框，类别、框坐标、得分均通过 |
+| 姿态 | 三个框架均核对实例、关键点及置信度，分数最大差约 0.000001 |
+| 旋转框 | 三个框架各核对 15 个框，含宽高、方向，分数最大差约 0.000001 |
+| 实例分割 | 原 128×128 训练版本只训练 1 轮，验证 mAP 为 0。五张图均无有效实例。ONNX 每张有 16 个分数达到 0.01 的候选，掩膜 logits 最大值约 −0.0134，0.5 下无前景。原模型定位未通过验收。另用本机 YOLO11n-seg 预训练权重、320×320、置信度 0.25 在同五张图补测，三框架均核对 3 个非空实例及掩膜。此项只测转换与后处理 |
+| 异常检测 | PatchCore 512×512，完整测试集 42 张。PyTorch 与 ONNX Runtime 判定 42/42 一致，分数最大差约 0.0000031，非空掩膜最低 IoU 0.99998。按原标签两端均误报 2 张、漏检 0 张 |
+
+另用真实分类训练版本经 API、转换 Worker 和推理进程执行 ONNX、优化 ONNX、OpenVINO IR、TensorRT Engine 的 FP32 部署、同步、异步、工作流、重置与停止。各路径首选类别一致。其余任务的框架对照只验证运行时，未逐类跑完全部调用通道。结果不代表现场识别准确率，也不外推至其他权重、精度和硬件。
+
+### 复测
+
+在仓库根目录使用 `conda activate amvision`。跨项目实样由 `AMVAR_BENCHMARK_ONNX` 指向 JSON 文件，包含 `model`、`image`、`labels`、`scale`、`input_size` 和 `expected`。省略时使用小型测试模型。Vue 编译使用工作台已安装的前端依赖。
+
+`AMVAR_PARITY_VERSIONS` 为 JSON 对象，`classification`、`detection`、`pose`、`obb`、`segmentation` 分别提供项目 YOLO11 训练版本标识，`anomaly` 提供 PatchCore ONNX 构建标识。掩膜补测另设 `AMVAR_SEGMENTATION_PROBE` 指向本机 YOLO11n-seg 检查点。分类全链测试使用 `AMVISION_CLASSIFICATION_SMOKE_MODEL_VERSION_ID`。未提供版本和没有定位样本的条目必须查看跳过原因。
+
+```powershell
+python -m pytest -q tests/test_workflow_package_bindings.py tests/test_workflow_app_packages.py tests/integration/test_workflow_project_delivery.py
+python -m pytest -q -s -rs tests/integration/test_project_runtime_parity.py
+python -m pytest -q -s tests/integration/test_classification_conversion_publication_chain.py -k fp32
+```
+
+### 离线发行边界
+
+两种配置分别使用临时的应用源码和已有的开发解释器检查。CPU 环境缺少已声明的 timm，补装 1.0.31 后两份依赖均通过。开发环境中仅运行 `pip check` 无法发现遗漏的项目直接依赖。SDK 和四个共享库均从临时应用目录解析，示例包安装与执行通过。NVIDIA 开发环境分别验证 CUDA 可见及屏蔽时的运算。屏蔽 CUDA 不模拟卸载驱动。
+
+开发环境的 .NET Framework 4.7.2 SDK 使用测试分类模型和真实守护进程。强制结束测试守护进程后，状态查询报告未就绪，重新启动后恢复原运行通道，已停止的部署保持停止，工作流推理与中断前一致。前两轮分别超出服务启动 45 秒和实例启动 HTTP 读取 15 秒限制。未改超时，单独复测全流程 109.03 秒通过。高负载启动稳定性仍待验证。
+
+发行配置回归使用测试夹具。两份正式 Windows 目录均为空，暂未验收同目录解释器、资源、工作台和 SDK 的整体离线运行。装配后按发行说明分别执行 `validate-layout`，再设置 `AMVISION_RELEASE_FULL_ROOT` 并单独运行 `tests/integration/test_release_full_stack_acceptance.py`。只在可独立启停的验收副本中执行。现场无驱动回退和真机联调另验。
+
 ## 系统业务节点复核（2026-12-26）
 
 使用本机 `amvision` 环境。只读取得开发项目数据，涉及写入的操作在临时数据库和对象目录中执行。受管系统包 `amvar.system-nodes` 保持 0.1.10，23 项声明与宿主参数契约一致。
