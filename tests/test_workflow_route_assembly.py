@@ -55,6 +55,41 @@ def test_model_routes_keep_dependencies_local_to_each_application():
         assert right.get("/api/v1/models/probe").json() == "original"
 
 
+def test_nested_routes_are_prepared_without_probe_requests():
+    """预热时展开父路由依赖，首次业务调用不再解析签名或发出额外请求。"""
+    from inspect import Signature
+
+    events = []
+
+    class Identity:
+        @property
+        def __signature__(self):
+            events.append("signature")
+            return Signature()
+
+        def __call__(self):
+            events.append("request")
+            return "ok"
+
+    child = APIRouter()
+
+    @child.get("/probe")
+    def probe(value: str = Depends(Identity())):
+        return value
+
+    parent = APIRouter()
+    parent.include_router(child, prefix="/nested")
+    app = FastAPI()
+    app.include_router(parent, prefix="/api")
+    events.clear()
+    app_module._prepare_route_matches(app)
+    assert events and set(events) == {"signature"}
+    events.clear()
+    with TestClient(app) as client:
+        assert client.get("/api/nested/probe").json() == "ok"
+    assert events == ["request"]
+
+
 def _legacy_application() -> FastAPI:
     """重建修改前的父工作流路由，使用相同叶路由与原有注册顺序。"""
 
@@ -122,8 +157,11 @@ def test_direct_registration_preserves_all_routes_openapi_and_dependencies() -> 
     old_routes = [r for r in iter_route_contexts(previous.routes) if isinstance(r.original_route, APIRoute)]
     new_routes = [r for r in iter_route_contexts(current.routes) if isinstance(r.original_route, APIRoute)]
     assert len(new_routes) == len(old_routes) > 200
-    # 五组部署与四组转换直接注册，不再为这 105 个端点构建额外的挂载上下文。
-    assert sum(isinstance(route, APIRoute) for route in current.routes) >= 105
+    # 包括检测子路由和其它模型业务，直接注册到应用，不重复构造依赖。
+    direct = [route for route in current.routes if isinstance(route, APIRoute)]
+    assert len(direct) >= 297
+    assert any(route.path == "/api/v1/models/catalog/{model_id}/presentation" and "PUT" in route.methods
+               for route in direct)
     attributes = (
         "path", "path_format", "methods", "name", "endpoint", "status_code",
         "response_model", "response_model_include", "response_model_exclude",

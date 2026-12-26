@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import Depends, Query, status
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.queue import get_queue_backend
 from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
@@ -35,7 +36,7 @@ from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
 
 
-detection_deployment_instances_router = APIRouter()
+detection_deployment_instances_router = ModelRoutes()
 
 
 @detection_deployment_instances_router.post(

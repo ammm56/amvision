@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import Depends
+
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from pydantic import BaseModel, StrictInt
 
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
@@ -23,7 +25,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
 
-conversion_preflight_router = APIRouter(prefix="/models", tags=["models"])
+conversion_preflight_router = ModelRoutes()
 ConversionChoice = Literal["onnx", "onnx-optimized", "openvino-ir-fp32", "openvino-ir-fp16", "openvino-ir-int8", "tensorrt-engine-fp32", "tensorrt-engine-fp16", "tensorrt-engine-int8"]
 
 

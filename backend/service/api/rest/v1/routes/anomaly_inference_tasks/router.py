@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import Depends, Query, Request, status
+
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from fastapi.responses import FileResponse
 
 from backend.service.api.deps.anomaly_deployment_process_supervisor import (
@@ -42,7 +44,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
 
-anomaly_inference_tasks_router = APIRouter(prefix="/models", tags=["models"])
+anomaly_inference_tasks_router = ModelRoutes()
 
 
 @anomaly_inference_tasks_router.post(

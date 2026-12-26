@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import Depends, Query, Request, status
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.api.deps.segmentation_deployment_process_supervisor import (
@@ -41,7 +42,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 
 
-segmentation_inference_tasks_router = APIRouter(prefix="/models", tags=["models"])
+segmentation_inference_tasks_router = ModelRoutes()
 
 
 @segmentation_inference_tasks_router.post(

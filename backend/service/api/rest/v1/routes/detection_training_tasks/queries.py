@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import Depends, Query
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.application.tasks.task_service import SqlAlchemyTaskService, TaskQueryFilters
@@ -24,7 +25,7 @@ from .services import (
     _resolve_visible_project_ids,
 )
 
-detection_training_query_router = APIRouter()
+detection_training_query_router = ModelRoutes()
 
 
 @detection_training_query_router.get(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 
 from .controls import detection_training_control_router
 from .create import detection_training_create_router
@@ -10,7 +10,7 @@ from .outputs import detection_training_outputs_router
 from .queries import detection_training_query_router
 
 
-detection_training_tasks_router = APIRouter(prefix="/models", tags=["models"])
+detection_training_tasks_router = ModelRoutes()
 detection_training_tasks_router.include_router(detection_training_create_router)
 detection_training_tasks_router.include_router(detection_training_query_router)
 detection_training_tasks_router.include_router(detection_training_control_router)

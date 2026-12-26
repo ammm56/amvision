@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import Depends, Query, Response, status
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.api.rest.v1.routes.model_submissions import track_model_submission
@@ -46,7 +47,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
 
-obb_training_tasks_router = APIRouter(prefix="/models", tags=["models"])
+obb_training_tasks_router = ModelRoutes()
 
 
 @obb_training_tasks_router.post(

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import Depends, Response, status
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.api.deps.queue import get_queue_backend
@@ -28,7 +29,7 @@ from .services import (
     _resolve_detection_training_model_type_from_task,
 )
 
-detection_training_control_router = APIRouter()
+detection_training_control_router = ModelRoutes()
 
 
 @detection_training_control_router.post(

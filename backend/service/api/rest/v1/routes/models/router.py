@@ -8,8 +8,9 @@ import re
 from stat import S_ISREG
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import Depends, Query
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.auth import AuthenticatedPrincipal, _scope_granted, require_scopes
 from backend.service.api.deps.db import get_session_factory, get_unit_of_work
 from backend.service.api.rest.v1.routes.models.schemas import (
@@ -64,7 +65,7 @@ from backend.service.api.rest.v1.routes.training_parameter_capabilities import (
 )
 
 
-models_router = APIRouter(prefix="/models", tags=["models"])
+models_router = ModelRoutes()
 
 
 @models_router.get(

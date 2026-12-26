@@ -17,6 +17,7 @@ from threading import Lock
 from anyio import CapacityLimiter
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import iter_route_contexts
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
@@ -213,13 +214,10 @@ def _register_frontend_static_files(application: FastAPI) -> None:
 
 def _prepare_route_matches(application: FastAPI) -> None:
     """在接受请求前构建路由匹配所需的依赖元数据，避免首次管理操作阻塞生产请求。"""
-    # 使用 Starlette 的公开匹配接口。只计算路由，不执行中间件、依赖或端点。
     with startup_phase("backend-service.route-matches"):
-        for route in application.routes:
-            route.matches({
-                "type": "http", "method": "GET", "path": "/__amvar_route_warmup__",
-                "root_path": "", "headers": [], "app": application,
-            })
+        # 完整展开嵌套路由的上下文，不构造虚拟请求或调用自定义 matches。
+        for _ in iter_route_contexts(application.routes):
+            pass
 
 
 @contextmanager

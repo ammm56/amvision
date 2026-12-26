@@ -2,7 +2,9 @@
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import Depends
+
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
@@ -34,7 +36,7 @@ from backend.workers.contracts import DEFAULT_WORKER_RUNTIME_ROOT
 from backend.workers.health import read_backend_worker_health_summary
 
 
-training_preflight_router = APIRouter(prefix="/models", tags=["models"])
+training_preflight_router = ModelRoutes()
 _REQUESTS = {
     "detection": DetectionTrainingTaskCreateRequestBody,
     "classification": ClassificationTrainingTaskCreateRequestBody,

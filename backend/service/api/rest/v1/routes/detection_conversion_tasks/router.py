@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
-
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.rest.v1.routes.detection_conversion_tasks.create import (
     detection_conversion_create_router,
 )
@@ -15,7 +14,7 @@ from backend.service.api.rest.v1.routes.detection_conversion_tasks.queries impor
 )
 
 
-detection_conversion_tasks_router = APIRouter(prefix="/models", tags=["models"])
+detection_conversion_tasks_router = ModelRoutes()
 detection_conversion_tasks_router.include_router(detection_conversion_create_router)
 detection_conversion_tasks_router.include_router(detection_conversion_query_router)
 detection_conversion_tasks_router.include_router(detection_conversion_output_router)

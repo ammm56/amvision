@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import Depends, Response, status
+
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from fastapi.responses import JSONResponse
 
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
@@ -50,7 +52,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
 
-conversion_report_downloads_router = APIRouter(prefix="/models", tags=["models"])
+conversion_report_downloads_router = ModelRoutes()
 _SERVICE_ENTRIES = {
     "classification": CLASSIFICATION_CONVERSION_SERVICE_ENTRIES,
     "segmentation": SEGMENTATION_CONVERSION_SERVICE_ENTRIES,

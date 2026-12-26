@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import Depends, Query, Request, status
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.classification_deployment_process_supervisor import (
     get_classification_async_deployment_process_supervisor,
@@ -41,7 +42,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 )
 
 
-classification_inference_tasks_router = APIRouter(prefix="/models", tags=["models"])
+classification_inference_tasks_router = ModelRoutes()
 
 
 @classification_inference_tasks_router.post(

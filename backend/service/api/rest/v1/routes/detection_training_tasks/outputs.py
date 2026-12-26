@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import Depends
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.api.deps.storage import get_dataset_storage
@@ -25,7 +26,7 @@ from backend.service.infrastructure.object_store.local_dataset_storage import Lo
 from .services import _require_visible_detection_training_task
 
 
-detection_training_outputs_router = APIRouter()
+detection_training_outputs_router = ModelRoutes()
 
 
 @detection_training_outputs_router.get(

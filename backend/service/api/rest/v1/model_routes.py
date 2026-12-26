@@ -10,7 +10,7 @@ _Endpoint = TypeVar("_Endpoint", bound=Callable[..., Any])
 
 
 class ModelRoutes:
-    """保存同一模型类别的部署或转换端点，按声明顺序注册到各自应用。"""
+    """保存模型端点声明，按原顺序在目标应用上构建一次依赖图。"""
 
     def __init__(self) -> None:
         """每条声明保存 HTTP 方法、相对路径、端点和 FastAPI 路由选项。"""
@@ -30,7 +30,13 @@ class ModelRoutes:
 
     get = partialmethod(_operation, "GET")
     post = partialmethod(_operation, "POST")
+    put = partialmethod(_operation, "PUT")
+    patch = partialmethod(_operation, "PATCH")
     delete = partialmethod(_operation, "DELETE")
+
+    def include_router(self, group: "ModelRoutes") -> None:
+        """合并同一模型下已声明的子组，不重复添加 /models 和标签。"""
+        self._operations.extend(group._operations)
 
     def register(self, router: APIRouter, *, prefix: str) -> None:
         """使用目标 router 和版本前缀 prefix，保留应用级依赖、覆盖与请求限制。"""

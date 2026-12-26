@@ -3,8 +3,9 @@
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import Depends, Query, Response
 
+from backend.service.api.rest.v1.model_routes import ModelRoutes
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.api.deps.storage import get_dataset_storage
@@ -17,7 +18,7 @@ from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
 
 
-evaluation_reports_router = APIRouter(prefix="/models", tags=["models"])
+evaluation_reports_router = ModelRoutes()
 EvaluationKind = Literal["classification", "segmentation", "pose", "obb", "semantic", "anomaly"]
 Principal = Annotated[AuthenticatedPrincipal, Depends(require_scopes("tasks:read"))]
 SamplePrincipal = Annotated[AuthenticatedPrincipal, Depends(require_scopes("tasks:read", "datasets:read"))]
