@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 
 from backend.contracts.workflows.node_roles import system_action
@@ -36,6 +37,7 @@ class ProjectRuntime:
         self._lock = Lock()
         self._gates = WeakValueDictionary()
         self._hosts = {}
+        self._preparing = set()  # 同一项目和驱动只预热一次，其他组沿用共享连接。
         self._sessions = {}
         self._claims = {}  # 连接代次 -> (执行令牌，尚未完成的操作节点集合)
 
@@ -64,7 +66,7 @@ class ProjectRuntime:
             self._sessions.pop(session.handle.worker_instance_id, None)
 
     @contextmanager
-    def acquire(self, spec, leases, deadline, cancelled):
+    def acquire(self, spec, leases, deadline, cancelled, *, pending=None):
         """单个 Worker 的全部节点共用同一份登记，后续失败由 ExitStack 逆序回收。"""
         key = spec["project_id"], spec["driver"]
         with self._lock:
@@ -72,7 +74,14 @@ class ProjectRuntime:
         acquired = False
         with gate:
             with self._lock:
-                host = self._hosts.setdefault(key, DriverHost(self.manager, spec))
+                host = self._hosts.get(key)
+                if host is None:
+                    host = pending.pop(spec["driver"], None) if pending else None
+                    if host is None:
+                        host = DriverHost(self.manager, spec)
+                    else:
+                        host.spec = spec
+                    self._hosts[key] = host
             if any(host.spec[name] != spec[name] for name in ("pack_id", "version", "digests")):
                 raise DeviceConflict("请先停止使用原驱动的实例，再更换设备提供包")
             try:
@@ -236,7 +245,7 @@ class _Session:
         self.endpoint = endpoint
         self.stop = Event()
         self._thread = Thread(
-            target=serve, args=(endpoint, self._request, self.stop), daemon=True, name="workflow-project-channel",
+            target=self._serve, daemon=True, name="workflow-project-channel",
         )
         self._scope = ExitStack()
         self._routes = {}
@@ -244,8 +253,45 @@ class _Session:
         self._lock = Lock()
 
     def start(self):
-        """等待业务 Worker 完成版本校验后再接入。"""
+        """与 Worker 并行准备空宿主，不延迟 Worker 的进程创建。"""
+        self._pending = {}
+        self._preparing_key = None
         self._thread.start()
+
+    def _serve(self):
+        """每组最多准备一个空进程。只有正式登记核验通过后才能加载驱动及打开设备。"""
+        with self._lock:
+            for node in self.template.nodes:
+                if self.stop.is_set():
+                    return
+                if not node.enabled or not node.node_type_id.startswith(DEVICE_PREFIX):
+                    continue
+                driver = node.node_type_id.removeprefix(DEVICE_PREFIX)
+                key = (self.runtime.project_id, driver)
+                with self.parent._lock:
+                    if key in self.parent._hosts or key in self.parent._preparing:
+                        continue
+                    self.parent._preparing.add(key)
+                    self._preparing_key = key
+                host = DriverHost(self.parent.manager, {"driver": driver})
+                self._pending[driver] = host
+                try:
+                    host.prewarm()
+                except Exception:
+                    # 空进程尚未取得设备授权，失败时由正式登记路径报告实际启动结果。
+                    logging.getLogger(__name__).warning("设备宿主预热失败，登记时按需创建", exc_info=True)
+                    self._discard_pending()
+                break
+        serve(self.endpoint, self._request, self.stop)
+
+    def _discard_pending(self):
+        """启动取消、绑定失败或复用现有连接时退出未使用的空宿主。"""
+        if self._preparing_key is not None:
+            with self.parent._lock:
+                self.parent._preparing.discard(self._preparing_key)
+            self._preparing_key = None
+        while self._pending:
+            self._pending.popitem()[1].close()
 
     def close(self):
         """撤销新请求，已发出的动作由持有者结算。"""
@@ -254,6 +300,7 @@ class _Session:
             self._thread.join(timeout=5)
         with self._lock:
             self._routes = {}
+            self._discard_pending()
             self._scope.close()
         self.endpoint.close()
 
@@ -327,13 +374,14 @@ class _Session:
                     "digests": locked_package_closure(dependencies, pack) if managed else {},
                     "root": str(managed or self.parent.storage.root_dir),
                 }
-                host = stack.enter_context(self.parent.acquire(spec, group, deadline, cancelled))
+                host = stack.enter_context(self.parent.acquire(spec, group, deadline, cancelled, pending=self._pending))
                 for lease in group:
                     for action in lease.operations:
                         routes[action.node_id] = host, lease, action
             if cancelled():
                 raise DeviceConflict("设备使用者已退出")
             self._scope = stack.pop_all()
+        self._discard_pending()
         self._routes = routes
         self._prepared = True
         return True

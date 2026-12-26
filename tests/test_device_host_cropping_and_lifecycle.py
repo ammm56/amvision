@@ -276,6 +276,21 @@ def test_device_host_shared_lifecycle_cropping_timings_and_crash_recovery(
             )
             manager = service.worker_manager
 
+            # 在 Worker 获得授权之前取消恢复，空宿主不得持有设备或遗留子进程。
+            from backend.service.application.workflows.project_runtime.supervisor import DriverHost
+            import psutil
+
+            pending = DriverHost(manager, {"driver": "modbus-tcp"})
+            try:
+                pending.prewarm()
+                child = psutil.Process(pending.process.pid)
+                assert pending.unused and pending.client is None
+                assert not manager.project_runtime._hosts
+            finally:
+                pending.close()
+            assert not child.is_running()
+            assert pending.process is None and pending._pending_pipe is None
+
             tpl_a, app_a = _build_plc_read_app("app-shared-a", "shared-plc")
             tpl_b, app_b = _build_plc_read_app("app-shared-b", "shared-plc")
             for tpl, app in ((tpl_a, app_a), (tpl_b, app_b)):
@@ -306,12 +321,14 @@ def test_device_host_shared_lifecycle_cropping_timings_and_crash_recovery(
             timings = dict(host.startup_timings_ms)
             for key in (
                 "spawn_and_import_ms",
+                "provider_load_ms",
                 "pack_catalog_ms",
                 "driver_register_ms",
                 "broker_pipe_ms",
                 "child_total_ms",
                 "first_status_ipc_ms",
                 "parent_total_owner_start_ms",
+                "first_device_attach_ms",
                 "first_attach_connect_ms",
             ):
                 assert key in timings, f"DriverHost 缺少计时项 {key}: {timings}"
@@ -375,6 +392,7 @@ def test_device_host_shared_lifecycle_cropping_timings_and_crash_recovery(
                     if rb3.status_code == 200 and rb3.json().get("state") == "succeeded":
                         recovered = True
                         assert cur_host.startup_timings_ms.get("loaded_heavy_modules") == []
+                        assert cur_host.startup_timings_ms["first_device_attach_ms"] >= 0
                         assert cur_host.startup_timings_ms.get("loaded_node_packs") == [
                             "plc.nodes"
                         ]
@@ -1023,10 +1041,12 @@ def test_plc_and_camera_driver_host_data_truth_outage_and_lease_recovery(
             old_pids = {k: h.process.pid for k, h in old_hosts.items()}
             cam_worker_id = manager._groups[rid].members["cam_group"].worker_instance_id
             broker = client.app.state.local_buffer_broker_supervisor
+            cam_host = next(h for h in old_hosts.values() if cam_worker_id in h._leases)
+            other_host = next(h for h in old_hosts.values() if h is not cam_host)
             lease = broker.allocate_buffer(
                 content_length=64,
                 owner_kind="workflow-device",
-                owner_id=cam_worker_id,
+                owner_id=cam_host.buffer_owner_id(cam_worker_id),
                 ttl_seconds=30.0,
             )
             broker.write_lease_bytes(lease=lease, content=bytes([99]) * 64)
@@ -1034,6 +1054,9 @@ def test_plc_and_camera_driver_host_data_truth_outage_and_lease_recovery(
                 lease=lease,
                 media_type="application/octet-stream",
             ).buffer_ref
+            assert broker.read_buffer_ref(stranded_ref)[0] == 99
+            # 同一 Worker 的另一驱动退出时，不能误释放相机仍在使用的帧。
+            other_host._release_device_buffers((cam_worker_id,))
             assert broker.read_buffer_ref(stranded_ref)[0] == 99
 
             # 2) 强杀全部 DriverHost，并立刻验证断线窗口不能静默回吐旧读数 111
@@ -1058,8 +1081,8 @@ def test_plc_and_camera_driver_host_data_truth_outage_and_lease_recovery(
                 assert outage_val["value"] == 222 and outage_val["connection_id"] != conn_plc_1, outage_val
             else:
                 assert (
-                    r_plc_outage.status_code in (409, 500, 503)
-                    or r_plc_outage.json().get("state") == "failed"
+                    r_plc_outage.status_code in (409, 503)
+                    or (r_plc_outage.status_code == 200 and r_plc_outage.json().get("state") == "failed")
                 ), r_plc_outage.text
 
             # 3) 等待所有 DriverHost（严格按完整 key 集合）全部以新 PID 自动恢复

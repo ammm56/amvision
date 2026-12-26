@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import suppress
 from threading import Event, RLock, Thread
 from time import monotonic, perf_counter
+from uuid import uuid4
 
 from amvar_node_sdk.devices import DeviceConflict, DeviceError, DeviceFault, DeviceOutcomeUnknown
 
@@ -23,6 +25,7 @@ class DriverHost:
         self.manager = manager
         self.spec = spec
         self.process = self.client = self.broker = None
+        self._pending_pipe = None
         self._lock = RLock()
         self._stop = Event()
         self._monitor = None
@@ -30,12 +33,12 @@ class DriverHost:
         self._retry = {}
         self._snapshot = {}
         self._updated = 0.0
-        self.startup_timings_ms = {}
         # 独立于生命周期锁，状态查询不等待驱动 I/O。按连接代次隔离迟到的回执。
         self._activity_lock = RLock()
         self._active = {}
         self._faults = {}
         self._pid = None
+        self._buffer_generation = uuid4().hex
         self.startup_timings_ms: dict[str, object] = {}
 
     @property
@@ -43,43 +46,73 @@ class DriverHost:
         """一个实例可以有多个资源节点，但只计一次使用者。"""
         return not self._leases
 
-    def _start(self, deadline):
-        """只传固定包身份、设置和独立的本机缓冲通道。"""
+    def _spawn(self, *, deferred: bool):
+        """仅拉起解释器与通用宿主，收到授权配置之前不加载设备包。"""
+        from backend.nodes.core_catalog import get_core_workflow_node_definitions
+
         context = self.manager._context
         parent, child = context.Pipe()
         try:
             self.broker = self.manager._resolve_local_buffer_broker_event_channel()
-            spawn_started = perf_counter()
+            self._buffer_generation = uuid4().hex
+            self._spawn_started = perf_counter()
             self.process = context.Process(
                 target=run_device_owner,
                 kwargs=dict(
                     pipe=child,
-                    spec=self.spec,
+                    spec=None if deferred else self.spec,
+                    reserved_core_ids=tuple(n.node_type_id for n in get_core_workflow_node_definitions()),
+                    buffer_generation=self._buffer_generation,
                     broker=self.broker,
-                    settings_payload=self.manager.settings.model_dump(mode="python"),
-                    spawn_started_perf=spawn_started,
+                    # 只传父进程已解析的目录。设备进程无需重读环境或接收其他服务配置。
+                    pack_dir=self.manager.settings.custom_nodes.root_dir,
+                    installation_root=self.manager.settings.custom_nodes.installation_root,
+                    spawn_started_perf=self._spawn_started,
                 ),
                 name=f"workflow-device-{self.spec['driver']}",
                 daemon=False,
             )
             self.process.start()
+            self._spawn_gate_ms = round((perf_counter() - self._spawn_started) * 1000, 3)
             child.close()
-            self.client = Client(parent)
+            self._pending_pipe = parent
             self._pid = self.process.pid
-            status_started = perf_counter()
-            self._refresh(deadline)
-            self.startup_timings_ms["first_status_ipc_ms"] = round(
-                (perf_counter() - status_started) * 1000.0, 3
-            )
-            self.startup_timings_ms["parent_total_owner_start_ms"] = round(
-                (perf_counter() - spawn_started) * 1000.0, 3
-            )
         except BaseException:
             parent.close()
             self._halt()
             raise
         finally:
             child.close()
+
+    def prewarm(self):
+        """启动或恢复时预热一个空宿主，不保留旧连接。"""
+        self._spawn(deferred=True)
+
+    def _start(self, deadline):
+        """只在完成正式绑定校验后下发项目与驱动信息。"""
+        deferred = self._pending_pipe is not None
+        if not deferred:
+            self._spawn(deferred=False)
+        try:
+            bind_started = perf_counter()
+            if deferred:
+                self._pending_pipe.send_bytes(json.dumps(self.spec, allow_nan=False).encode())
+            self.client = Client(self._pending_pipe)
+            self._pending_pipe = None
+            status_started = perf_counter()
+            self._refresh(deadline)
+            self.startup_timings_ms["prewarmed"] = deferred
+            self.startup_timings_ms["spawn_gate_ms"] = self._spawn_gate_ms
+            self.startup_timings_ms["bind_to_status_ms"] = round((perf_counter() - bind_started) * 1000, 3)
+            self.startup_timings_ms["first_status_ipc_ms"] = round(
+                (perf_counter() - status_started) * 1000.0, 3
+            )
+            self.startup_timings_ms["parent_total_owner_start_ms"] = round(
+                (perf_counter() - self._spawn_started) * 1000.0, 3
+            )
+        except BaseException:
+            self._halt()
+            raise
 
     def _halt(self):
         """先确认旧进程组已退出，再回收路由。旧进程未核实前不可接管。"""
@@ -88,6 +121,9 @@ class DriverHost:
         self._snapshot = {}
         self._updated = 0.0
         self.startup_timings_ms = {}
+        if self._pending_pipe is not None:
+            self._pending_pipe.close()
+            self._pending_pipe = None
         if self.client is not None:
             if not self.client.closed.is_set():
                 with suppress(DeviceError, OSError):
@@ -103,6 +139,10 @@ class DriverHost:
         self.process = self.client = self.broker = self._pid = None
         self._release_device_buffers(tuple(self._leases.keys()))
 
+    def buffer_owner_id(self, worker_id: str) -> str:
+        """帧只归属于当前宿主代次和使用者，避免跨驱动回收。"""
+        return f"{self._buffer_generation}:{worker_id}"
+
     def _release_device_buffers(self, worker_ids: tuple[str, ...]) -> None:
         """回收已失效 Worker 或崩溃设备宿主名下的 LocalBufferBroker 临时帧租约。"""
         owner_cleanup = getattr(self.manager, "_owner_cleanup_client", None)
@@ -114,7 +154,7 @@ class DriverHost:
                     return
                 for worker_id in worker_ids:
                     client.release_owner(
-                        owner_kind="workflow-device", owner_id=worker_id
+                        owner_kind="workflow-device", owner_id=self.buffer_owner_id(worker_id)
                     )
         except Exception:  # noqa: BLE001 - 清理路径不可阻塞主回收
             LOG.debug(
@@ -129,8 +169,8 @@ class DriverHost:
         response = self.client.call({"kind": "status", "reconnect": list(reconnect)}, deadline)
         if response["pid"] != self._pid:
             raise DeviceConflict("持有进程身份不匹配")
-        if isinstance(response.get("startup_timings_ms"), dict) and not self.startup_timings_ms:
-            self.startup_timings_ms = dict(response["startup_timings_ms"])
+        if isinstance(response.get("startup_timings_ms"), dict) and "first_device_attach_ms" not in self.startup_timings_ms:
+            self.startup_timings_ms.update(response["startup_timings_ms"])
         self._snapshot = {tuple(row["slot"]): row for row in response["connections"]}
         with self._activity_lock:
             self._faults = {key: stamp for key, stamp in self._faults.items() if stamp >= started}
@@ -142,7 +182,7 @@ class DriverHost:
         with self._lock:
             if worker in self._leases or self._stop.is_set():
                 raise DeviceConflict("同一设备使用方重复登记")
-            if self.process is None:
+            if self.client is None:
                 self._start(deadline)
             try:
                 attach_started = perf_counter()
@@ -205,7 +245,11 @@ class DriverHost:
 
     def _monitor_loop(self):
         """恢复只重新申请静态绑定，绝不补发业务请求。"""
-        while not self._stop.wait(0.5):
+        while not self._stop.is_set():
+            # 通道断开立即核对。已关闭或退避中的通道仍按原周期检查，避免空转。
+            client = self.client
+            wake = client.closed if client is not None and not client.closed.is_set() else self._stop
+            wake.wait(0.5)
             with self._lock:
                 if not self._leases or self._stop.is_set():
                     continue
@@ -214,12 +258,19 @@ class DriverHost:
                         self._snapshot = {}
                         if not self._due("process"):
                             continue
+                        cleanup_started = perf_counter()
                         self._halt()
+                        if self._stop.is_set():
+                            return
+                        restart_started = perf_counter()
                         self._start(monotonic() + 30)
+                        connect_started = perf_counter()
                         for leases in self._leases.values():
                             for lease in leases:
                                 self.client.call({"kind": "attach", "lease": lease.model_dump()}, monotonic() + 30)
                         self._refresh(monotonic() + 5)
+                        self.startup_timings_ms["owner_cleanup_ms"] = round((restart_started - cleanup_started) * 1000, 3)
+                        self.startup_timings_ms["first_attach_connect_ms"] = round((perf_counter() - connect_started) * 1000, 3)
                         self._retry.clear()
                         LOG.info("项目设备持有进程已恢复，pid=%s", self._pid)
                         continue

@@ -39,7 +39,7 @@ def _publish(reading, buffers, worker_id):
     return result.buffer_ref.model_dump(mode="json")
 
 
-def _load_provider(settings, stack, spec, timings: dict[str, object]):
+def _load_provider(pack_dir, installation_root, stack, spec, timings: dict[str, object], reserved_core_ids=None):
     """按包和版本复核登记的节点，仅加载目标设备包及传递依赖闭包，不加载无关包和核心节点。"""
     import sys
 
@@ -50,19 +50,19 @@ def _load_provider(settings, stack, spec, timings: dict[str, object]):
     from backend.service.application.workflows.runtime_registry_loader import WorkflowNodeRuntimeRegistryLoader
 
     stage_started = perf_counter()
-    root = settings.custom_nodes.installation_root
-    if root:
+    if installation_root:
         sys.dont_write_bytecode = True
         locked = spec["digests"]
         if spec["pack_id"] not in locked:
             raise DeviceConflict("设备节点缺少发布凭据")
-        stack.enter_context(pack_usage(Path(root), locked))
-        require_selected(Path(root), locked)
+        stack.enter_context(pack_usage(Path(installation_root), locked))
+        require_selected(Path(installation_root), locked)
     required_packs = set(spec["digests"]) if spec.get("digests") else {spec["pack_id"]}
     loader = LocalNodePackLoader(
-        settings.custom_nodes.root_dir,
+        pack_dir,
         required_node_pack_ids=required_packs,
         dependency_scan={},
+        reserved_core_ids=reserved_core_ids,
     )
     loader.refresh()
     catalog = NodeCatalogRegistry(node_pack_loader=loader, include_core_nodes=False)
@@ -90,7 +90,10 @@ def _load_provider(settings, stack, spec, timings: dict[str, object]):
     return provider, approved
 
 
-def run_device_owner(*, pipe, spec, settings_payload, broker, spawn_started_perf: float | None = None):
+def run_device_owner(
+    *, pipe, spec, pack_dir: str, installation_root: str | None, broker, buffer_generation: str,
+    spawn_started_perf: float | None = None, reserved_core_ids=None,
+):
     """由 Workflow 监督器建立的有界驱动进程，不监听外部端口。"""
     import sys
 
@@ -105,14 +108,27 @@ def run_device_owner(*, pipe, spec, settings_payload, broker, spawn_started_perf
 
     from backend.service.application.local_buffers import LocalBufferBrokerClient
     from backend.service.application.workflows.process_threads import configure_workflow_process_threads
-    from backend.service.settings import BackendServiceSettings
 
     configure_managed_child_signals()
-    settings = BackendServiceSettings.model_validate(settings_payload)
     configure_workflow_process_threads(1)
     with ExitStack() as stack:
         stack.callback(pipe.close)
-        provider, approved = _load_provider(settings, stack, spec, timings)
+        if spec is None:
+            # 预热只导入通用模块。未取得经校验的配置，禁止注册驱动或连接设备。
+            import json
+            from backend.nodes import node_sdk_validation  # noqa: F401
+            from backend.service.application.workflows import runtime_registry_loader  # noqa: F401
+
+            try:
+                spec = json.loads(pipe.recv_bytes(1024 * 1024))
+            except EOFError:
+                return
+        load_started = perf_counter()
+        provider, approved = _load_provider(pack_dir, installation_root, stack, spec, timings, reserved_core_ids)
+        timings["provider_load_ms"] = round((perf_counter() - load_started) * 1000, 3)
+        timings["core_modules_loaded"] = sum(
+            name.startswith("backend.nodes.core_nodes.") and ".support" not in name for name in sys.modules
+        )
         broker_started = perf_counter()
         buffers = LocalBufferBrokerClient(broker) if broker else None
         if buffers is not None:
@@ -138,7 +154,10 @@ def run_device_owner(*, pipe, spec, settings_payload, broker, spawn_started_perf
                 ):
                     raise DeviceConflict("动作与节点声明不符")
                 try:
-                    return connections.attach(lease, cancelled)
+                    attach_started = perf_counter()
+                    generation = connections.attach(lease, cancelled)
+                    timings.setdefault("first_device_attach_ms", round((perf_counter() - attach_started) * 1000, 3))
+                    return generation
                 except ResourceConflictError as exc:
                     raise DeviceConflict("物理目标已占用") from exc
             if kind == "detach":
@@ -161,7 +180,7 @@ def run_device_owner(*, pipe, spec, settings_payload, broker, spawn_started_perf
             )
             return {
                 "value": observation.reading.value,
-                "image": _publish(observation.reading, buffers, message["worker_id"]),
+                "image": _publish(observation.reading, buffers, f"{buffer_generation}:{message['worker_id']}"),
                 "sequence": observation.sequence,
                 "timestamp": observation.timestamp,
                 "age_ms": max(0, round((monotonic() - observation.acquired) * 1000)),
