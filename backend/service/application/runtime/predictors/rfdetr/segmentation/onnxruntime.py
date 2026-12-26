@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.service.application.runtime.support.onnx_session import create_session
 from backend.service.application.runtime.contracts.segmentation.evaluation import (
     retain_segmentation_metric_mask,
 )
@@ -104,7 +105,8 @@ class OnnxRuntimeRfdetrSegmentationRuntimeSession:
             onnxruntime_module=onnxruntime_module,
             requested_device_name=runtime_target.device_name,
         )
-        session = onnxruntime_module.InferenceSession(
+        session = create_session(
+            onnxruntime_module,
             str(runtime_target.runtime_artifact_path),
             providers=providers,
         )

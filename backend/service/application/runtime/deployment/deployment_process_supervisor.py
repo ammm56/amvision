@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from backend.service.application.runtime.image_media_type import guess_image_media_type
+from backend.bootstrap.core import report_startup_phase
 
 from backend.runtime.processes.managed_spawn import managed_spawn_context
 import logging
@@ -250,6 +251,8 @@ class _PendingResponse:
     event: Event = field(default_factory=Event)
     response: dict[str, object] | None = None
     error_message: str | None = None
+    phase: str = "awaiting-worker"
+    phase_started: float | None = None
 
 
 @dataclass
@@ -272,6 +275,7 @@ class _DeploymentProcessState:
     last_exit_code: int | None = None
     last_error: str | None = None
     started_at_monotonic: float | None = None
+    bootstrap_phase: str = "spawn-and-import"
     lock: Lock = field(default_factory=Lock, repr=False)
     lifecycle_lock: Lock = field(default_factory=Lock, repr=False)
     device_lease: DeviceLease | None = field(default=None, repr=False)
@@ -509,10 +513,13 @@ class DeploymentProcessSupervisor:
             previous_status = self._build_status_from_locked_state(state)
             self._start_process_with_capacity_locked(state)
             state.desired_running = True
+            started = state.process
         try:
-            self._warm_process_until_ready(state=state, force=False)
+            self._warm_process_until_ready(state=state, expected=started, force=False)
         except ServiceError as error:
-            current_status = self._mark_start_failed(state, error.message)
+            current_status = self._mark_start_failed(state, error.message, started)
+            if current_status is None:
+                raise
             self._record_deployment_status_event(
                 current_status,
                 event_type="deployment.start.failed",
@@ -526,7 +533,9 @@ class DeploymentProcessSupervisor:
             raise
         except Exception as error:
             error_message = f"deployment 启动或预热失败: {error}"
-            current_status = self._mark_start_failed(state, error_message)
+            current_status = self._mark_start_failed(state, error_message, started)
+            if current_status is None:
+                raise
             self._record_deployment_status_event(
                 current_status,
                 event_type="deployment.start.failed",
@@ -557,22 +566,13 @@ class DeploymentProcessSupervisor:
         *,
         state: _DeploymentProcessState,
         force: bool,
+        expected: Any,
     ) -> dict[str, object] | None:
         """串行预热全部实例，并原子开放父进程推理入口。"""
 
         with state.lifecycle_lock:
             with state.lock:
-                process = state.process
-                if process is None or not process.is_alive():
-                    raise InvalidRequestError(
-                        "当前 deployment 进程尚未启动",
-                        details={
-                            "deployment_instance_id": (
-                                state.config.deployment_instance_id
-                            ),
-                            "runtime_mode": self.runtime_mode,
-                        },
-                    )
+                self._require_warming_process(state, expected)
                 if (
                     not force
                     and state.accepting_inference
@@ -585,6 +585,7 @@ class DeploymentProcessSupervisor:
             payload = self._send_request(
                 state=state,
                 action="warmup",
+                expected=expected,
                 timeout_seconds=self.settings.startup_timeout_seconds,
             )
             healthy_count = _read_response_optional_int(
@@ -608,6 +609,7 @@ class DeploymentProcessSupervisor:
                     },
                 )
             with state.lock:
+                self._require_warming_process(state, expected)
                 state.warmed_instance_count = warmed_count
                 state.accepting_inference = True
                 state.last_error = None
@@ -615,11 +617,22 @@ class DeploymentProcessSupervisor:
                 state.next_restart_at_monotonic = 0.0
             return payload
 
+    @staticmethod
+    def _require_warming_process(state: _DeploymentProcessState, expected: Any) -> None:
+        """持锁核对本次预热的进程对象，停机或换代后拒收旧回执。"""
+        if (expected is None or state.process is not expected
+                or not state.desired_running or not expected.is_alive()):
+            raise InvalidRequestError(
+                "部署预热期间进程已停止或更换",
+                details={"deployment_instance_id": state.config.deployment_instance_id},
+            )
+
     def _mark_start_failed(
         self,
         state: _DeploymentProcessState,
         error_message: str,
-    ) -> DeploymentProcessStatus:
+        expected: Any,
+    ) -> DeploymentProcessStatus | None:
         """把一次启动确认失败收束为 stopped 状态，并关闭刚拉起的子进程。
 
         start API 的语义是确认 runtime 已经可用后才返回成功。子进程在超时后继续加载会造成
@@ -627,6 +640,8 @@ class DeploymentProcessSupervisor:
         """
 
         with state.lock:
+            if state.process is not expected:
+                return None
             state.desired_running = False
             state.last_error = error_message
             self._stop_process_locked(state)
@@ -684,7 +699,9 @@ class DeploymentProcessSupervisor:
         """显式确认并重新预热指定 deployment 的全部实例。"""
 
         state = self._ensure_state(config)
-        was_running = self._is_process_running(state)
+        with state.lock:
+            started = state.process
+            was_running = started is not None and started.is_alive()
         if not was_running:
             self.start_deployment(config)
             payload = self._send_request(state=state, action="health")
@@ -696,9 +713,11 @@ class DeploymentProcessSupervisor:
             )
             return health
         try:
-            payload = self._warm_process_until_ready(state=state, force=True) or {}
+            payload = self._warm_process_until_ready(state=state, expected=started, force=True) or {}
         except ServiceError as error:
-            status = self._mark_start_failed(state, error.message)
+            status = self._mark_start_failed(state, error.message, started)
+            if status is None:
+                raise
             self._record_deployment_status_event(
                 status,
                 event_type="deployment.warmup.failed",
@@ -712,7 +731,9 @@ class DeploymentProcessSupervisor:
             raise
         except Exception as error:
             error_message = f"deployment 预热失败: {error}"
-            status = self._mark_start_failed(state, error_message)
+            status = self._mark_start_failed(state, error_message, started)
+            if status is None:
+                raise
             self._record_deployment_status_event(
                 status,
                 event_type="deployment.warmup.failed",
@@ -1341,12 +1362,15 @@ class DeploymentProcessSupervisor:
         action: str,
         payload: dict[str, object] | None = None,
         timeout_seconds: float | None = None,
+        expected: Any = None,
     ) -> dict[str, object]:
         """向指定 deployment 子进程发送一条命令并等待响应。"""
 
         request_id = uuid4().hex
         pending = _PendingResponse()
         with state.lock:
+            if expected is not None:
+                self._require_warming_process(state, expected)
             process = state.process
             request_queue = state.request_queue
             if process is None or request_queue is None or not process.is_alive():
@@ -1371,14 +1395,41 @@ class DeploymentProcessSupervisor:
             else timeout_seconds
         )
         wait_started_at = monotonic()
-        completed = pending.event.wait(timeout=max(0.1, effective_timeout_seconds))
+        budget = max(0.1, effective_timeout_seconds)
+        if action == "warmup":
+            # 自动拉起时调用者就是监控线程。不能依赖它下一轮扫描来报告子进程死亡。
+            deadline = wait_started_at + budget
+            while True:
+                remaining = deadline - monotonic()
+                completed = pending.event.wait(timeout=max(0.0, min(0.2, remaining)))
+                if completed or remaining <= 0:
+                    break
+                with state.lock:
+                    if pending.event.is_set():
+                        completed = True
+                        break
+                    if state.process is not process or not process.is_alive():
+                        state.pending_responses.pop(request_id, None)
+                        raise ServiceConfigurationError(
+                            "部署子进程在预热回执前退出或更换",
+                            details={
+                                "deployment_instance_id": state.config.deployment_instance_id,
+                                "runtime_mode": self.runtime_mode, "request_id": request_id,
+                                "process_id": process.pid, "exit_code": process.exitcode,
+                                "last_phase": pending.phase,
+                                "worker_phase": state.bootstrap_phase,
+                            },
+                        )
+        else:
+            completed = pending.event.wait(timeout=budget)
         if not completed:
             with state.lock:
                 state.pending_responses.pop(request_id, None)
-                process = state.process
-                process_id = process.pid if process is not None else None
-                process_alive = bool(process is not None and process.is_alive())
-            elapsed_ms = round((monotonic() - wait_started_at) * 1000.0, 3)
+                process_id = process.pid
+                process_alive = state.process is process and process.is_alive()
+                worker_phase = state.bootstrap_phase if state.process is process else "replaced"
+            now = monotonic()
+            elapsed_ms = round((now - wait_started_at) * 1000.0, 3)
             raise OperationTimeoutError(
                 "等待 deployment 子进程响应超时",
                 details={
@@ -1390,6 +1441,9 @@ class DeploymentProcessSupervisor:
                     "elapsed_ms": elapsed_ms,
                     "process_id": process_id,
                     "process_alive": process_alive,
+                    "last_phase": pending.phase,
+                    "worker_phase": worker_phase,
+                    "phase_elapsed_ms": round((now - (pending.phase_started or wait_started_at)) * 1000, 3),
                 },
             )
         if pending.error_message is not None:
@@ -1507,6 +1561,7 @@ class DeploymentProcessSupervisor:
         state.response_queue = response_queue
         state.local_buffer_broker_event_channel = local_buffer_broker_event_channel
         state.started_at_monotonic = monotonic()
+        state.bootstrap_phase = "spawn-and-import"
         state.last_exit_code = None
         state.last_error = None
         state.accepting_inference = False
@@ -1651,14 +1706,30 @@ class DeploymentProcessSupervisor:
             if not isinstance(message, dict):
                 continue
             request_id = str(message.get("request_id") or "")
+            if not request_id and message.get("bootstrap_phase"):
+                with state.lock:
+                    if state.response_stop_event is not stop_event or stop_event.is_set():
+                        return
+                    phase = state.bootstrap_phase = str(message["bootstrap_phase"])
+                    started = state.started_at_monotonic
+                    pid = state.process.pid if state.process is not None else None
+                # 日志输出不能持有生命周期操作和请求超时处理所需的锁。
+                if phase == "operator-threads" and started is not None and pid is not None:
+                    report_startup_phase(f"deployment.{pid}.spawn-import", started)
+                continue
             with state.lock:
                 if state.response_stop_event is not stop_event or stop_event.is_set():
                     return
-                pending = state.pending_responses.pop(request_id, None)
-            if pending is None:
-                continue
-            pending.response = message
-            pending.event.set()
+                pending = state.pending_responses.get(request_id)
+                if pending is None:
+                    continue
+                if message.get("progress"):
+                    pending.phase = str(message["progress"])
+                    pending.phase_started = monotonic()
+                    continue
+                state.pending_responses.pop(request_id)
+                pending.response = message
+                pending.event.set()
 
     def _run_monitor_loop(self) -> None:
         """逐个巡检，单个通道创建进程或记录事件失败不得终止整个监督线程。"""
@@ -1731,7 +1802,7 @@ class DeploymentProcessSupervisor:
                 started = state.process
         if deferred is None:
             try:
-                self._warm_process_until_ready(state=state, force=False)
+                self._warm_process_until_ready(state=state, expected=started, force=False)
             except Exception as error:  # noqa: BLE001 - 只对本次重启的进程执行退避
                 with state.lock:
                     if state.process is not started:

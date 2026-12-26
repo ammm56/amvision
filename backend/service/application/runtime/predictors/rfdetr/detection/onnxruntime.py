@@ -5,6 +5,7 @@ from __future__ import annotations
 from time import perf_counter
 from typing import Any
 
+from backend.service.application.runtime.support.onnx_session import create_session
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.models.rfdetr_core.runtime import (
     build_rfdetr_runtime_postprocess_model,
@@ -93,7 +94,8 @@ class OnnxRuntimeRfdetrRuntimeSession:
             onnxruntime_module=onnxruntime_module,
             requested_device_name=runtime_target.device_name,
         )
-        session = onnxruntime_module.InferenceSession(
+        session = create_session(
+            onnxruntime_module,
             str(runtime_target.runtime_artifact_path),
             providers=providers,
         )

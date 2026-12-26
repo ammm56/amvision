@@ -702,6 +702,38 @@ def test_resolve_warmup_behavior_merges_supervisor_defaults_and_deployment_overr
     )
 
 
+def test_default_cpu_warmup_covers_each_session_once(tmp_path: Path) -> None:
+    """CPU 默认按实例轮转，保留非 CPU 预热策略和明确指定的次数。"""
+    import json
+
+    target = _build_runtime_target(tmp_path)
+    config_file = Path(__file__).resolve().parents[1] / "config/backend-service.json"
+    defaults = json.loads(config_file.read_text("utf-8"))["deployment_process_supervisor"]
+    assert defaults["warmup_dummy_inference_count"] is None
+    assert BackendServiceDeploymentProcessSupervisorConfig().warmup_dummy_inference_count is None
+    for backend, device, instances, expected in (
+        ("onnxruntime", "cpu", 1, 1),
+        ("openvino", "cpu", 2, 2),
+        ("pytorch", "cpu", 8, 8),
+        ("tensorrt", "cuda:0", 2, 6),
+        ("onnxruntime", "cuda:0", 1, 6),
+        ("openvino", "auto", 1, 6),
+    ):
+        config = DeploymentProcessConfig(
+            deployment_instance_id="test",
+            runtime_target=replace(target, runtime_backend=backend, device_name=device),
+            runtime_configuration=_runtime_configuration(instance_count=instances),
+        )
+        assert _resolve_warmup_behavior(
+            config=config, supervisor_settings=defaults
+        ).warmup_dummy_inference_count == expected
+        for count in (0, 3, 6):
+            custom = dict(defaults, warmup_dummy_inference_count=count)
+            assert _resolve_warmup_behavior(
+                config=config, supervisor_settings=custom
+            ).warmup_dummy_inference_count == count
+
+
 def test_run_dummy_warmup_passes_executes_requested_count(tmp_path: Path) -> None:
     """验证真实 warmup 会按指定次数执行 dummy infer。"""
 
@@ -718,13 +750,16 @@ def test_run_dummy_warmup_passes_executes_requested_count(tmp_path: Path) -> Non
         extra_options={"internal_request_kind": "test"},
     )
 
+    progress = []
     _run_dummy_warmup_passes(
         runtime_pool=runtime_pool,
         runtime_pool_config=runtime_pool_config,
         dummy_request=dummy_request,
         count=3,
+        on_pass=progress.append,
     )
 
+    assert progress == [1, 2, 3]
     assert runtime_pool.call_count == 3
     assert runtime_pool.requests == [dummy_request, dummy_request, dummy_request]
 

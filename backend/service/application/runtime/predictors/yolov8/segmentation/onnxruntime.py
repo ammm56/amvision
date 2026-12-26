@@ -5,6 +5,7 @@ from __future__ import annotations
 from time import perf_counter
 from typing import Any
 
+from backend.service.application.runtime.support.onnx_session import create_session
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.predictors.yolov8.segmentation.backend import (
     import_yolov8_segmentation_onnxruntime_module,
@@ -94,7 +95,8 @@ class OnnxRuntimeYoloV8SegmentationRuntimeSession:
             onnxruntime_module=onnxruntime_module,
             requested_device_name=runtime_target.device_name,
         )
-        session = onnxruntime_module.InferenceSession(
+        session = create_session(
+            onnxruntime_module,
             str(runtime_target.runtime_artifact_path),
             providers=providers,
         )

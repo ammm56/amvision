@@ -555,8 +555,14 @@ class QueueBackedInferenceControlClient(DeploymentProcessSupervisor):
                 response_queue_name=response_queue_name,
                 timeout_seconds=effective_timeout,
             )
-        except OperationTimeoutError:
+        except OperationTimeoutError as error:
             self._cancel_pending_request(queue_message)
+            # 控制队列超时可能早于子进程回执。保留内层报告的具体阶段和请求号。
+            error.details.setdefault("action", action)
+            error.details.setdefault("runtime_mode", self.runtime_mode)
+            error.details.setdefault("last_phase", "awaiting-daemon-response")
+            if config is not None:
+                error.details.setdefault("deployment_instance_id", config.deployment_instance_id)
             raise
         finally:
             self._delete_response_queue(response_queue_name)

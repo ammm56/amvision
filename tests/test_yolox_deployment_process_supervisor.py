@@ -253,6 +253,157 @@ def test_deployment_process_supervisor_supports_lifecycle_and_auto_restart(
         buffer_broker.stop()
 
 
+@pytest.mark.parametrize("replace_process", [False, True])
+def test_late_warmup_cannot_reopen_or_stop_another_generation(tmp_path, replace_process):
+    """旧进程的回执在停机或换代后到达，不能放行或清理后继进程。"""
+    from types import SimpleNamespace
+
+    supervisor = DeploymentProcessSupervisor(
+        dataset_storage_root_dir=str(tmp_path), runtime_mode="sync",
+        settings=BackendServiceDeploymentProcessSupervisorConfig(),
+    )
+    old = SimpleNamespace(is_alive=lambda: True)
+    replacement = SimpleNamespace(is_alive=lambda: True) if replace_process else None
+    state = deployment_supervisor_module._DeploymentProcessState(
+        config=SimpleNamespace(deployment_instance_id="race", instance_count=1),
+        process=old, desired_running=True,
+    )
+
+    def receive(**kwargs):
+        """模拟队列返回成功后，线程在提交就绪前被抢占。"""
+        assert kwargs["expected"] is old
+        with state.lock:
+            state.process = replacement
+            state.desired_running = replace_process
+        return {"healthy_instance_count": 1, "warmed_instance_count": 1}
+
+    supervisor._send_request = receive
+    with pytest.raises(InvalidRequestError, match="已停止或更换"):
+        supervisor._warm_process_until_ready(state=state, expected=old, force=False)
+    assert supervisor._mark_start_failed(state, "late", old) is None
+    assert state.process is replacement and state.desired_running is replace_process
+    assert not state.accepting_inference and state.warmed_instance_count == 0
+    assert state.last_error is None
+
+
+def test_warmup_timeout_retains_progress_and_discards_late_response(tmp_path):
+    """阶段消息不结束等待，超时后队列中迟到的响应不得复活请求。"""
+    from queue import Queue
+    from types import SimpleNamespace
+    from threading import Thread
+
+    supervisor = DeploymentProcessSupervisor(
+        dataset_storage_root_dir=str(tmp_path), runtime_mode="sync",
+        settings=BackendServiceDeploymentProcessSupervisorConfig(),
+    )
+    state = deployment_supervisor_module._DeploymentProcessState(
+        config=SimpleNamespace(deployment_instance_id="progress", instance_count=1),
+        process=SimpleNamespace(pid=13, is_alive=lambda: True), desired_running=True,
+        request_queue=Queue(), response_queue=Queue(),
+    )
+    listener = Thread(target=supervisor._run_response_loop,
+                      args=(state, state.response_queue, state.response_stop_event))
+    listener.start()
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            call = executor.submit(supervisor._send_request, state=state, action="warmup",
+                                   expected=state.process, timeout_seconds=0.6)
+            request_id = state.request_queue.get(timeout=5)["request_id"]
+            state.response_queue.put({"request_id": request_id, "progress": "model-load"})
+            with pytest.raises(deployment_supervisor_module.OperationTimeoutError) as failure:
+                call.result(timeout=5)
+            assert failure.value.details["last_phase"] == "model-load"
+            assert 0 < failure.value.details["phase_elapsed_ms"] <= failure.value.details["elapsed_ms"]
+            state.response_queue.put({"request_id": request_id, "ok": True})
+            followup = executor.submit(supervisor._send_request, state=state, action="health")
+            new_id = state.request_queue.get(timeout=5)["request_id"]
+            state.response_queue.put({"request_id": new_id, "ok": True, "payload": {"pid": 13}})
+            assert followup.result(timeout=5) == {"pid": 13}
+            assert not state.pending_responses and not state.accepting_inference
+    finally:
+        state.response_stop_event.set()
+        listener.join(5)
+
+
+def test_monitor_warmup_detects_worker_exit_without_next_monitor_scan(tmp_path):
+    """监控线程自己预热时，进程丢失不能耗完整个启动预算。"""
+    from queue import Queue
+    from types import SimpleNamespace
+
+    supervisor = DeploymentProcessSupervisor(
+        dataset_storage_root_dir=str(tmp_path), runtime_mode="sync",
+        settings=BackendServiceDeploymentProcessSupervisorConfig(),
+    )
+    requests = Queue()
+    process = SimpleNamespace(pid=17, exitcode=3, is_alive=requests.empty)
+    state = deployment_supervisor_module._DeploymentProcessState(
+        config=SimpleNamespace(deployment_instance_id="crash", instance_count=1),
+        process=process, desired_running=True, request_queue=requests,
+    )
+    with pytest.raises(deployment_supervisor_module.ServiceConfigurationError) as failure:
+        supervisor._send_request(state=state, action="warmup", expected=process, timeout_seconds=5)
+    assert failure.value.details["exit_code"] == 3
+    assert failure.value.details["last_phase"] == "awaiting-worker"
+    assert not state.pending_responses and not state.accepting_inference
+
+
+def _exit_before_warmup_reply(*, request_queue, **kwargs):
+    """受管子进程收到第一条预热命令后直接退出，模拟运行库异常退出。"""
+    import os
+
+    message = request_queue.get(timeout=30)
+    os._exit(17 if message["action"] == "warmup" else 18)
+
+
+def test_real_monitor_reclaims_exited_warmup_before_retry(tmp_path):
+    """真实 spawn、进程组和队列。只有回收失败代次后才能再启动同一通道。"""
+    artifact = tmp_path / "test.onnx"
+    artifact.write_bytes(b"worker-exit-test")
+    config = DeploymentProcessConfig(
+        deployment_instance_id="restart-exit",
+        runtime_target=_build_runtime_target(artifact),
+        runtime_configuration=DeploymentRuntimeConfiguration(
+            execution=DeploymentExecutionPolicy(instance_count=2)
+        ),
+    )
+    supervisor = DeploymentProcessSupervisor(
+        dataset_storage_root_dir=str(tmp_path), runtime_mode="sync",
+        settings=BackendServiceDeploymentProcessSupervisorConfig(auto_restart=True),
+        worker_target=_exit_before_warmup_reply,
+    )
+    state = supervisor._ensure_state(config)
+    state.desired_running = True
+    try:
+        # 仅驱动一次监控，不能依赖并发的第二个监控线程。
+        supervisor._monitor_deployment(state)
+        assert state.last_exit_code == 17
+        assert state.process is None and not state.pending_responses
+        assert not state.accepting_inference and state.consecutive_restart_failure_count == 1
+        assert "预热回执前" in state.last_error
+        supervisor.worker_target = fake_deployment_process_worker
+        assert supervisor.start_deployment(config).process_state == "running"
+        assert state.accepting_inference and state.consecutive_restart_failure_count == 0
+    finally:
+        supervisor.stop_deployment(config)
+
+
+def test_deployment_onnx_session_uses_operator_budget(monkeypatch):
+    """同一子进程内的所有 ONNX 会话使用监督器预算，保留设备顺序。"""
+    from types import SimpleNamespace
+    from backend.service.application.runtime.support import onnx_session
+
+    monkeypatch.setattr(onnx_session, "_operator_threads", None)
+    options = SimpleNamespace(add_session_config_entry=lambda key, value: None)
+    ort = SimpleNamespace(SessionOptions=lambda: options,
+                          InferenceSession=lambda path, **kwargs: kwargs)
+    providers = ["CPUExecutionProvider"]
+    assert onnx_session.create_session(ort, "model", providers=providers) == {"providers": providers}
+    onnx_session.configure_deployment_threads(2)
+    result = onnx_session.create_session(ort, "model", providers=providers)
+    assert result["providers"] == providers and result["sess_options"] is options
+    assert options.intra_op_num_threads == 2 and options.inter_op_num_threads == 1
+
+
 def test_sync_inference_rejects_immediately_while_instances_are_warming(
     tmp_path: Path,
 ) -> None:

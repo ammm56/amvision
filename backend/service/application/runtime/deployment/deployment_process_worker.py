@@ -6,6 +6,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from time import monotonic
 
+from backend.service.application.runtime.support.onnx_session import configure_deployment_threads
 from backend.bootstrap.core import report_startup_phase
 from dataclasses import dataclass, field
 from functools import partial
@@ -190,11 +191,15 @@ def run_deployment_process_worker(
         daemon=True,
     )
     parent_watchdog_thread.start()
+    response_queue.put({"bootstrap_phase": "operator-threads"})
+    threads_started = monotonic()
     _configure_process_threads(
         operator_thread_count,
         runtime_backend=config.runtime_target.runtime_backend,
         model_type=config.runtime_target.model_type,
     )
+    report_startup_phase(f"deployment.{os.getpid()}.operator-threads", threads_started)
+    response_queue.put({"bootstrap_phase": "runtime-init"})
     local_buffer_reader = _build_local_buffer_reader(
         local_buffer_broker_event_channel,
         direct_reader_settings=local_buffer_direct_reader_settings,
@@ -245,6 +250,7 @@ def run_deployment_process_worker(
             behavior=behavior,
         )
 
+    response_queue.put({"bootstrap_phase": "accepting-commands"})
     while True:
         message = request_queue.get()
         if not isinstance(message, dict):
@@ -300,24 +306,31 @@ def run_deployment_process_worker(
         if action == "warmup":
             try:
                 try:
+                    response_queue.put({"request_id": request_id, "progress": "keep-warm-pause"})
                     _acquire_keep_warm_control_pause(
                         keep_warm_state=keep_warm_state,
                         deployment_instance_id=config.deployment_instance_id,
                         action=action,
                         timeout_seconds=behavior.keep_warm_yield_timeout_seconds,
                     )
+                    response_queue.put({"request_id": request_id, "progress": "model-load"})
                     load_started = monotonic()
                     runtime_pool.warmup_deployment(runtime_pool_config)
                     report_startup_phase(f"deployment.{os.getpid()}.model-load", load_started)
-                    if dummy_request is not None:
+                    if dummy_request is not None and behavior.warmup_dummy_inference_count:
                         warmup_started = monotonic()
                         _run_dummy_warmup_passes(
                             runtime_pool=runtime_pool,
                             runtime_pool_config=runtime_pool_config,
                             dummy_request=dummy_request,
                             count=behavior.warmup_dummy_inference_count,
+                            on_pass=lambda index: response_queue.put({
+                                "request_id": request_id,
+                                "progress": f"dummy-inference {index}/{behavior.warmup_dummy_inference_count}",
+                            }),
                         )
                         report_startup_phase(f"deployment.{os.getpid()}.warmup", warmup_started)
+                    response_queue.put({"request_id": request_id, "progress": "health"})
                     _activate_keep_warm(keep_warm_state)
                 finally:
                     _release_keep_warm_control_pause(keep_warm_state)
@@ -860,6 +873,11 @@ def _resolve_warmup_behavior(
     keep_warm_interval_seconds = settings.keep_warm_interval_seconds
     if lifecycle.warmup_dummy_inference_count is not None:
         warmup_dummy_inference_count = int(lifecycle.warmup_dummy_inference_count)
+    if warmup_dummy_inference_count is None:
+        # 预热时业务入口关闭，实例池按顺序轮转。CPU 每个会话都做一次完整推理。
+        # 未确定设备或使用加速器时保留原预热次数，避免影响首次业务调用。
+        cpu = config.runtime_target.device_name.strip().lower() == "cpu"
+        warmup_dummy_inference_count = config.instance_count if cpu else 6
     if lifecycle.warmup_dummy_image_size is not None:
         warmup_dummy_image_size = tuple(lifecycle.warmup_dummy_image_size)
     if lifecycle.keep_warm_enabled is not None:
@@ -917,6 +935,7 @@ def _run_dummy_warmup_passes(
     runtime_pool_config: DeploymentRuntimePoolConfig,
     dummy_request: PredictionRequest,
     count: int,
+    on_pass: Callable[[int], None] | None = None,
 ) -> None:
     """按指定次数执行真实 dummy infer warmup。
 
@@ -925,10 +944,13 @@ def _run_dummy_warmup_passes(
     - runtime_pool_config：当前 deployment 的 runtime pool 配置。
     - dummy_request：复用的最小推理请求。
     - count：需要执行的 dummy infer 次数。
+    - on_pass：传递当前轮次，供监督器超时定位，不延长等待时间。
     """
 
     started = monotonic()
     for index in range(max(0, int(count))):
+        if on_pass is not None:
+            on_pass(index + 1)
         runtime_pool.run_inference(config=runtime_pool_config, request=dummy_request)
         if index == 0:
             report_startup_phase(f"deployment.{os.getpid()}.first-dummy-inference", started)
@@ -1317,6 +1339,7 @@ def _configure_process_threads(
     """
 
     thread_count = max(1, int(operator_thread_count))
+    configure_deployment_threads(thread_count)
     os.environ["OMP_NUM_THREADS"] = str(thread_count)
     os.environ["MKL_NUM_THREADS"] = str(thread_count)
     os.environ["OPENBLAS_NUM_THREADS"] = str(thread_count)

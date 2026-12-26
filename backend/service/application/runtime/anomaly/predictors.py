@@ -12,6 +12,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from backend.service.application.runtime.support.onnx_session import create_session
 from backend.service.application.errors import (
     InvalidRequestError,
     ServiceConfigurationError,
@@ -119,7 +120,7 @@ class OnnxAnomalyPredictor:
             providers.append("CUDAExecutionProvider")
         providers.append("CPUExecutionProvider")
 
-        self.session = ort.InferenceSession(str(onnx_path), providers=providers)
+        self.session = create_session(ort, str(onnx_path), providers=providers)
         self.input_name = self.session.get_inputs()[0].name
         input_shape = self.session.get_inputs()[0].shape
         dim0 = input_shape[0] if input_shape else None

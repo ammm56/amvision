@@ -399,8 +399,9 @@ def test_spawn_failure_defers_only_one_channel_and_records_exit_before_warmup():
         """只记录事件，不向真实部署写入数据。"""
         events.append((status.deployment_instance_id, event_type, payload))
 
-    def warm(*, state, force):
+    def warm(*, state, force, expected):
         """验证旧 PID 已写入事件后才开始新进程的预热。"""
+        assert expected is state.process
         events.append(("recovered", "warmup", {}))
         state.accepting_inference = True
         state.warmed_instance_count = 1

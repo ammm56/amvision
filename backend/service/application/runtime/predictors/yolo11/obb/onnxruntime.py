@@ -5,6 +5,7 @@ from __future__ import annotations
 from time import perf_counter
 from typing import Any
 
+from backend.service.application.runtime.support.onnx_session import create_session
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.runtime.predictors.yolo11.obb.backend import (
     import_yolo11_obb_onnxruntime_module,
@@ -95,7 +96,8 @@ class OnnxRuntimeYolo11ObbRuntimeSession:
             onnxruntime_module=onnxruntime_module,
             requested_device_name=runtime_target.device_name,
         )
-        session = onnxruntime_module.InferenceSession(
+        session = create_session(
+            onnxruntime_module,
             str(runtime_target.runtime_artifact_path),
             providers=providers,
         )

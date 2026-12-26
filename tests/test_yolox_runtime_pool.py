@@ -36,6 +36,44 @@ from tests.runtime_pool_test_support import (
 )
 
 
+def test_default_cpu_warmup_visits_all_sessions_before_first_request(tmp_path: Path) -> None:
+    """八实例超过原来的固定六轮。启动和再次预热都必须覆盖每个会话。"""
+    from backend.service.application.runtime.deployment.deployment_process_worker import (
+        _resolve_warmup_behavior,
+        _run_dummy_warmup_passes,
+    )
+
+    storage = create_test_dataset_storage(tmp_path)
+    target = build_test_runtime_target(
+        dataset_storage=storage, runtime_backend="onnxruntime", device_name="cpu",
+        runtime_precision="fp32", runtime_artifact_file_name="fake-model.optimized.onnx",
+        runtime_artifact_file_type=YOLOX_ONNX_OPTIMIZED_FILE,
+    )
+    config = DeploymentRuntimePoolConfig(
+        deployment_instance_id="cpu-multi", runtime_target=target,
+        runtime_configuration=DeploymentRuntimeConfiguration(
+            execution=DeploymentExecutionPolicy(instance_count=8)
+        ),
+    )
+    count = _resolve_warmup_behavior(config=config, supervisor_settings=None).warmup_dummy_inference_count
+    loads = []
+    pool = DeploymentRuntimePool(
+        dataset_storage=storage,
+        model_runtime=build_recording_model_runtime(
+            load_requests=loads,
+            session=FakePredictionSession(execution_result=build_test_execution_result(runtime_target=target)),
+        ),
+    )
+    request = DetectionPredictionRequest(score_threshold=0.1, save_result_image=False, input_image_bytes=b"test")
+    for previous in (0, 1):
+        pool.warmup_deployment(config)
+        _run_dummy_warmup_passes(
+            runtime_pool=pool, runtime_pool_config=config, dummy_request=request, count=count,
+        )
+        assert len(loads) == 8
+        assert [item.inference_count for item in pool.get_health(config).instances] == [previous + 1] * 8
+
+
 def test_runtime_pool_loads_onnxruntime_session_once_and_reuses_warmed_instance(
     tmp_path: Path,
 ) -> None:

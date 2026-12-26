@@ -127,7 +127,7 @@
     "shutdown_timeout_seconds": 5.0,
     "max_running_process_count": 32,
     "operator_thread_count": 1,
-    "warmup_dummy_inference_count": 6,
+    "warmup_dummy_inference_count": null,
     "warmup_dummy_image_size": [64, 64],
     "keep_warm_enabled": false,
     "keep_warm_interval_seconds": 0.1,

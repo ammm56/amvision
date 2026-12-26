@@ -893,7 +893,7 @@ Worker 在 opt 运行全部校验图片，并以第一张校验图片验证 min 
 
 #### 当前 deployment 运行时覆盖字段
 
-- `runtime_configuration.lifecycle.warmup_dummy_inference_count`：覆盖默认 warmup 的 dummy infer 次数
+- `runtime_configuration.lifecycle.warmup_dummy_inference_count` 指定部署预热推理总次数。留空沿用服务配置，两处均为空时，明确使用 CPU 的部署每个会话执行一次，其他设备合计执行 6 次。详见[启动与预热](../architecture/models/deployment-runtime.md#启动与预热)。
 - `runtime_configuration.lifecycle.warmup_dummy_image_size`：覆盖 dummy infer 使用的最小输入图片尺寸，格式为 `[width, height]`
 - `runtime_configuration.lifecycle.keep_warm_enabled`：DeploymentInstance 独立的 keep-warm 开关，默认 `false`；显式设为 `true` 并执行 warmup 后才启动后台保活线程
 - `runtime_configuration.lifecycle.keep_warm_interval_seconds`：覆盖 keep-warm 连续 dummy infer 的最小间隔秒数

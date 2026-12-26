@@ -20,7 +20,7 @@ class DeploymentProcessSupervisorConfig(BaseModel):
     - shutdown_timeout_seconds：停止 deployment 进程时等待优雅退出的最长秒数。
     - max_running_process_count：当前 backend-service 进程内允许同时运行的独立 deployment 子进程总数。
     - operator_thread_count：deployment 子进程内部推理库允许使用的算子线程数。
-    - warmup_dummy_inference_count：显式 warmup 时追加执行的 dummy infer 次数。
+    - warmup_dummy_inference_count：部署未指定时的预热次数。留空按设备和实例数选择。
     - warmup_dummy_image_size：dummy infer 使用的最小图片尺寸，格式为 width、height 二元组。
     - keep_warm_enabled：是否默认启用 keep-warm 后台线程。
     - keep_warm_interval_seconds：keep-warm 连续 dummy infer 的最小间隔秒数。
@@ -37,7 +37,7 @@ class DeploymentProcessSupervisorConfig(BaseModel):
     shutdown_timeout_seconds: float = 5.0
     max_running_process_count: int = Field(default=32, ge=1)
     operator_thread_count: int = 1
-    warmup_dummy_inference_count: int = Field(default=6, ge=0)
+    warmup_dummy_inference_count: int | None = Field(default=None, ge=0)
     warmup_dummy_image_size: tuple[int, int] = (64, 64)
     keep_warm_enabled: bool = False
     keep_warm_interval_seconds: float = Field(default=0.1, gt=0.0)

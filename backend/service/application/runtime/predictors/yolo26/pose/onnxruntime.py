@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from backend.service.application.runtime.support.onnx_session import create_session
 from backend.service.application.runtime.contracts.pose.evaluation import (
     pose_evaluation_preprocess_options,
     pose_evaluation_postprocess_options,
@@ -101,7 +102,8 @@ class OnnxRuntimeYolo26PoseRuntimeSession:
             onnxruntime_module=onnxruntime_module,
             requested_device_name=runtime_target.device_name,
         )
-        session = onnxruntime_module.InferenceSession(
+        session = create_session(
+            onnxruntime_module,
             str(runtime_target.runtime_artifact_path),
             providers=providers,
         )

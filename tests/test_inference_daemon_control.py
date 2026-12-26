@@ -1215,6 +1215,28 @@ def test_inference_read_path_requires_mmap_without_creating_queue_messages(
     assert not list(queue_root.glob("inference-control-response-*"))
 
 
+def test_unclaimed_warmup_reports_control_timeout(tmp_path: Path) -> None:
+    """没有 daemon 领取时，504 不能误报模型已开始推理。"""
+    storage = create_test_dataset_storage(tmp_path)
+    queue = LocalFileQueueBackend(LocalFileQueueSettings(root_dir=str(tmp_path / "queue")))
+    client = QueueBackedInferenceControlClient(
+        queue_backend=queue, dataset_storage=storage, runtime_mode="sync", service_id="test-daemon",
+        request_timeout_seconds=0.1, startup_timeout_seconds=0.1,
+    )
+    target = build_test_runtime_target(
+        dataset_storage=storage, runtime_backend="pytorch", device_name="cpu",
+        runtime_precision="fp32", runtime_artifact_file_name="model.pt",
+        runtime_artifact_file_type="pytorch-state-dict",
+    )
+    config = DeploymentProcessConfig(deployment_instance_id="control-timeout", runtime_target=target)
+    with pytest.raises(OperationTimeoutError) as failure:
+        client._request("warmup", config, timeout=0.1)
+    assert failure.value.status_code == 504
+    assert failure.value.details["last_phase"] == "awaiting-daemon-response"
+    assert failure.value.details["deployment_instance_id"] == "control-timeout"
+    assert failure.value.details["action"] == "warmup"
+
+
 @pytest.mark.parametrize("deployment_ready", [True, False])
 def test_inference_control_mutations_do_not_use_short_read_timeout(
     tmp_path: Path,

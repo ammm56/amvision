@@ -21,6 +21,18 @@
 - 只有明确登记为执行后清理的临时部署才会在执行结束时申请停止两个通道。任一通道未确认停止时保留部署记录。
 - 异步推理使用服务提供的调度归属。通道已停止且允许自动启动时，还需具备部署写权限。图预览不能控制部署。
 
+## 启动与预热
+
+同步和异步部署启动时先加载全部模型会话，再按实例轮转执行预热推理。所有会话健康且预热成功后才开放调用。预热使用正式的预处理、推理和后处理路径。
+
+- `runtime_configuration.lifecycle.warmup_dummy_inference_count` 优先于 `config/backend-service.json` 中的 `deployment_process_supervisor.warmup_dummy_inference_count`。
+- 两处都为 `null` 时，运行目标明确为 CPU 的部署每个会话执行一次推理。加速设备和设备仍为 `auto` 的部署沿用合计 6 次的默认值。
+- 显式数字表示整个部署的总次数。设为 0 时只加载会话并检查健康。需要多轮预热的工位可按首次业务请求的延迟要求配置次数。原有明确配置不会自动改写。
+
+按同一个进程编号查看启动日志。`spawn-import` 为受管进程启动门放行后至监督器收到首个初始化消息的时间。`operator-threads` 包含推理库导入及线程配置。`model-load` 为加载会话的时间。`warmup` 包含 `first-dummy-inference`，两者不能相加。子进程预热超时详情中的 `worker_phase` 和 `last_phase` 分别指向初始化阶段和请求进度，`phase_elapsed_ms` 从最近一条请求进度算起。进度不会延长等待期限。
+
+配置和逻辑由 Conda 开发环境与同目录 Python 发行包共用。已有发行目录在重新装配后生效，未增加系统依赖或更改模型产物。
+
 ## 无 NVIDIA 设备时启动
 
 NVIDIA 发行包可以在没有 NVIDIA 显卡或驱动的电脑上启动。支持 CPU 的自动设备选择会使用 CPU。OpenVINO 的 GPU 和 NPU 仍按 OpenVINO 实际检测结果选择。
