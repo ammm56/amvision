@@ -44,8 +44,10 @@ def test_async_request_defaults(task, model, preview):
     body = inference._build_inference_task_request(
         request=request_for(inference, model_type=model, mask_threshold=0, gray_zone_margin=0.1),
         task_type=task, project_id="current", deployment_instance_id="d", input_file_id=None,
-        input_uri="sample.jpg", input_source_kind="input_uri", async_inference_owner_id="shared",
+        input_uri="sample.jpg", input_source_kind="input_uri",
     )
+    # 预检前仅构造任务参数，调度归属由通道准备成功后提供。
+    assert body.async_inference_owner_id is None
     assert body.save_result_image is preview
     if task == "segmentation":
         assert body.mask_threshold == 0

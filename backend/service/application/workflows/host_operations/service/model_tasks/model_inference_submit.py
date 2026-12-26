@@ -20,8 +20,8 @@ from backend.nodes.core_nodes.support.platform.schemas import (
     build_platform_task_type_parameter_schema,
 )
 from backend.nodes.core_nodes.support.service import (
-    build_service_node_inference_task_service,
     build_response_body_output,
+    build_service_node_inference_task_service,
     get_optional_bool_parameter,
     get_optional_dict_parameter,
     get_optional_float_parameter,
@@ -34,7 +34,9 @@ from backend.nodes.core_nodes.support.service import (
     resolve_display_name,
 )
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.workflows.graph_executor import WorkflowNodeExecutionRequest
+from backend.service.application.workflows.graph_executor import (
+    WorkflowNodeExecutionRequest,
+)
 from backend.service.domain.models.model_task_types import DETECTION_TASK_TYPE
 
 
@@ -45,24 +47,35 @@ def _model_inference_submit_handler(request: WorkflowNodeExecutionRequest) -> di
     task_type = require_platform_task_type(request)
     project_id = require_str_parameter(request, "project_id")
     deployment_instance_id = require_str_parameter(request, "deployment_instance_id")
-    gateway = runtime_context.build_published_inference_gateway()
-    target = dict(project_id=project_id, task_type=task_type,
-                  deployment_instance_id=deployment_instance_id, runtime_mode="async")
-    channel = gateway.deployment_action(**target, action="prepare_async")
-    if channel["process_state"] != "running":
-        if (channel["process_state"] != "stopped"
-                or get_optional_bool_parameter(request, "auto_start_process") is False):
-            raise InvalidRequestError("异步推理通道未就绪，请检查部署状态")
-        # 自动启动同样要求部署写权限，提交任务的权限不能代替部署控制权限。
-        if runtime_context.service_authorizer is not None:
-            runtime_context.service_authorizer(request, operation="model-deployment.start")
-        status = gateway.deployment_action(**target, action="start")
-        if status["process_state"] != "running":
-            raise InvalidRequestError("异步推理通道未就绪，请检查部署状态")
+    auto_start = get_optional_bool_parameter(request, "auto_start_process") is not False
+
+    def prepare_async() -> str:
+        """通道启停始终交给工作台管理方。"""
+        gateway = runtime_context.build_published_inference_gateway()
+        target = {
+            "project_id": project_id,
+            "task_type": task_type,
+            "deployment_instance_id": deployment_instance_id,
+            "runtime_mode": "async",
+        }
+        channel = gateway.deployment_action(**target, action="prepare_async")
+        if channel["process_state"] != "running":
+            if channel["process_state"] != "stopped" or not auto_start:
+                raise InvalidRequestError("异步推理通道未就绪，请检查部署状态")
+            # 自动启动同样要求部署写权限，提交任务的权限不能代替部署控制权限。
+            if runtime_context.service_authorizer is not None:
+                runtime_context.service_authorizer(request, operation="model-deployment.start")
+            status = gateway.deployment_action(**target, action="start")
+            if status["process_state"] != "running":
+                raise InvalidRequestError("异步推理通道未就绪，请检查部署状态")
+        return channel["owner_id"]
 
     image_object_key = get_optional_image_object_key(request)
-    normalized_input_uri = image_object_key or get_optional_str_parameter(request, "input_uri")
+    input_uri = get_optional_str_parameter(request, "input_uri")
     input_file_id = get_optional_str_parameter(request, "input_file_id")
+    if sum(bool(source) for source in (image_object_key, input_uri, input_file_id)) != 1:
+        raise InvalidRequestError("图像输入、input_uri、input_file_id 必须且只能提供一个")
+    normalized_input_uri = image_object_key or input_uri
     input_source_kind = "input_uri"
     if input_file_id is not None and normalized_input_uri is None:
         input_source_kind = "input_file_id"
@@ -79,8 +92,8 @@ def _model_inference_submit_handler(request: WorkflowNodeExecutionRequest) -> di
             input_file_id=input_file_id,
             input_uri=normalized_input_uri,
             input_source_kind=input_source_kind,
-            async_inference_owner_id=channel["owner_id"],
         ),
+        prepare_async=prepare_async,
         created_by=resolve_created_by(request),
         display_name=resolve_display_name(request),
     )
@@ -106,7 +119,6 @@ def _build_inference_task_request(
     input_file_id: str | None,
     input_uri: str | None,
     input_source_kind: str,
-    async_inference_owner_id: str | None,
 ):
     """按 task_type 构造对应的 inference task request。"""
 
@@ -121,7 +133,6 @@ def _build_inference_task_request(
         "input_file_id": input_file_id,
         "input_uri": input_uri,
         "input_source_kind": input_source_kind,
-        "async_inference_owner_id": async_inference_owner_id,
         "save_result_image": get_optional_bool_parameter(request, "save_result_image"),
         "return_preview_image_base64": bool(
             get_optional_bool_parameter(request, "return_preview_image_base64") is True

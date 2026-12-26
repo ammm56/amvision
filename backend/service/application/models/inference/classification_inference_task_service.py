@@ -69,16 +69,6 @@ class SqlAlchemyClassificationInferenceTaskService(TaskNativeInferenceTaskServic
     task_label = "classification"
     task_spec_cls = ClassificationInferenceTaskSpec
 
-    def _validate_request(self, request: ClassificationInferenceTaskRequest) -> None:
-        """校验 classification 推理任务请求。"""
-
-        super()._validate_request(request)
-        if int(request.top_k) <= 0:
-            raise InvalidRequestError(
-                "top_k 必须大于 0",
-                details={"top_k": request.top_k},
-            )
-
     def _build_deployment_service(self) -> SqlAlchemyClassificationDeploymentService:
         """构建 classification DeploymentInstance 服务。"""
 

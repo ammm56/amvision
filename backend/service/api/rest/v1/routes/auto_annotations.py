@@ -1,5 +1,6 @@
 """标注作业内的全自动标注、5 图无落库预览、整批撤销与编辑器交互式 AI 辅助接口。"""
 
+from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -76,9 +77,12 @@ _TASK_ASYNC_GATEWAY_REGISTRY_ATTRS: dict[str, str] = {
 def _ensure_deployment_gateway_dispatcher(
     request: Request,
     task_type: str,
-    deployment_instance_id: str | None,
+    source: dict,
 ) -> None:
-    """为部署批量自动标注确保队列转发器就绪，使仅开启同步通道的部署也能被 worker 消费。"""
+    """仅为实际新建且使用异步部署的任务准备转发器。"""
+    if source.get("kind") != "deployment" or not source.get("async_ready"):
+        return
+    deployment_instance_id = source.get("deployment_instance_id")
     if not deployment_instance_id:
         return
     attr_name = _TASK_ASYNC_GATEWAY_REGISTRY_ATTRS.get(str(task_type).strip().lower())
@@ -184,7 +188,9 @@ def start(
         mutation_kind="annotation-auto-label",
         resource_id=job_id,
     ):
-        result = AutoAnnotationService(factory, storage).start(
+        return AutoAnnotationService(
+            factory, storage, on_queued=partial(_ensure_deployment_gateway_dispatcher, request)
+        ).start(
             job,
             body,
             principal.principal_id,
@@ -192,13 +198,7 @@ def start(
             grant(principal),
             workflow_owner_id=workflow_owner_id,
         )
-    if body.source_kind == "deployment" and result["source"].get("async_ready"):
-        _ensure_deployment_gateway_dispatcher(
-            request,
-            job["task_type"],
-            getattr(body, "deployment_instance_id", None),
-        )
-    return result
+
 
 
 @router.get("/auto-label-runs")
@@ -260,7 +260,9 @@ def retry(
         mutation_kind="annotation-auto-label",
         resource_id=job_id,
     ):
-        result = AutoAnnotationService(factory, storage).retry(
+        return AutoAnnotationService(
+            factory, storage, on_queued=partial(_ensure_deployment_gateway_dispatcher, request)
+        ).retry(
             job,
             run_id,
             body,
@@ -268,14 +270,7 @@ def retry(
             grant(principal),
             principal_scopes=principal.scopes,
         )
-    source_meta = result.get("source") if isinstance(result, dict) else None
-    if isinstance(source_meta, dict) and source_meta.get("kind") == "deployment" and source_meta.get("async_ready"):
-        _ensure_deployment_gateway_dispatcher(
-            request,
-            job["task_type"],
-            source_meta.get("deployment_instance_id"),
-        )
-    return result
+
 
 
 @router.post("/auto-label-runs/{run_id}/undo")

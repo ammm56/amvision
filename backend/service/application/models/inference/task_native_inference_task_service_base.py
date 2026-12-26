@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import perf_counter
 
@@ -81,25 +82,18 @@ class TaskNativeInferenceTaskServiceBase(SqlAlchemyDetectionInferenceTaskService
         *,
         created_by: str | None = None,
         display_name: str = "",
+        prepare_async: Callable[[], str] | None = None,
     ) -> TaskNativeInferenceTaskSubmission:
         """创建并入队一条 task-native 推理任务。"""
 
-        self._validate_requested_model_type(
-            deployment_instance_id=request.deployment_instance_id,
-            requested_model_type=getattr(request, "model_type", None),
-        )
-        self._validate_request(request)
-        if not self.task_kind or not self.queue_name or not self.task_label:
-            raise InvalidRequestError("task-native inference service 缺少 task 配置")
-        deployment_service = self._build_deployment_service()
-        process_config = deployment_service.resolve_process_config(request.deployment_instance_id)
-        self._ensure_async_inference_gateway_dispatcher(process_config)
-        normalized_input = self._build_normalized_input_from_request(request)
+        request, process_config, normalized_input = self._prepare_submission(request, prepare_async)
         task_spec = self._build_task_spec(
             request=request,
             normalized_input=normalized_input,
             process_config=process_config,
         )
+        if prepare_async is None:
+            self._ensure_async_inference_gateway_dispatcher(process_config)
         created_task = self.task_service.create_task(
             CreateTaskRequest(
                 project_id=request.project_id,

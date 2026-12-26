@@ -84,6 +84,8 @@ def test_classification_candidate_has_mapped_category_and_no_geometry():
 @pytest.mark.parametrize("runtime_mode", ["async", "sync"])
 def test_trial_batch_and_candidate_authorization(tmp_path, runtime_mode):
     """真实标注队列逐图执行，批量引用试跑，并保护未授权项目和草稿。"""
+    from types import SimpleNamespace
+
     factory, storage, queue = create_test_runtime(
         tmp_path, database_name="auto-tests.db"
     )
@@ -95,6 +97,10 @@ def test_trial_batch_and_candidate_authorization(tmp_path, runtime_mode):
     app.state.session_factory = factory
     app.state.dataset_storage = storage
     app.state.detection_async_inference_service_id = "auto-annotations-test"
+    prepared = []
+    app.state.detection_async_inference_gateway_dispatcher_registry = SimpleNamespace(
+        ensure_dispatcher_for_deployment=prepared.append,
+    )
     LocalProjectBootstrapService(
         session_factory=factory, dataset_storage=storage
     ).bootstrap_project(
@@ -263,9 +269,11 @@ def test_trial_batch_and_candidate_authorization(tmp_path, runtime_mode):
         }
         assert client.post(runs, headers=writer, json=config).status_code == 403
         assert client.post(runs, headers=outsider, json=config).status_code == 404
+        assert not prepared
         first_run = client.post(runs, headers=runner, json=config)
         assert first_run.status_code == 202, first_run.text
         assert client.post(runs, headers=runner, json=config).json() == first_run.json()
+        assert prepared == ([source["deployment_instance_id"]] if runtime_mode == "async" else [])
         first_path = runs + "/" + first_run.json()["id"]
         work()
         first_detail = client.get(first_path, headers=runner).json()

@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
@@ -18,7 +20,7 @@ from backend.service.api.rest.v1.pagination import (
     paginate_sequence,
 )
 from backend.service.api.rest.v1.routes.batch_inference_tasks.schemas import (
-    BatchInferenceTaskCreateJsonBody,
+    BatchInferenceTaskCreateBody,
     BatchInferenceTaskItemResponse,
     BatchInferenceTaskItemResultResponse,
     BatchInferenceTaskResponse,
@@ -143,112 +145,43 @@ async def create_batch_inference_task(
 ) -> BatchInferenceTaskResponse:
     """创建批量异步推理任务（支持多图上传、数据集版本/划分、项目文件三种互斥来源）。"""
 
-    content_type = (request.headers.get("content-type") or "").lower()
-    if content_type.startswith("multipart/form-data"):
-        form = await request.form()
-        try:
-            project_id = str(form.get("project_id") or "").strip()
-            task_type = str(form.get("task_type") or "").strip()
-            deployment_instance_id = str(form.get("deployment_instance_id") or "").strip()
-            display_name = str(form.get("display_name") or "").strip()
-            runtime_mode = str(form.get("runtime_mode") or "auto").strip().lower()
-            if runtime_mode not in {"auto", "async", "sync"}:
-                raise InvalidRequestError(
-                    "批量推理 runtime_mode 不合法",
-                    details={"runtime_mode": runtime_mode, "supported": ["auto", "async", "sync"]},
-                )
-            score_threshold = float(form.get("score_threshold") or 0.3)
-            top_k = int(form.get("top_k") or 5)
-            mask_threshold = float(form.get("mask_threshold") or 0.5)
-            keypoint_threshold = float(form.get("keypoint_confidence_threshold") or 0.3)
-            save_result_image = str(form.get("save_result_image") or "true").lower() in {
-                "1",
-                "true",
-                "yes",
-            }
-            extra_options_raw = form.get("extra_options")
-            extra_options: dict[str, object] = {}
-            if isinstance(extra_options_raw, str) and extra_options_raw.strip():
-                extra_options = json.loads(extra_options_raw)
-            uploads: list[UploadedBatchImageInput] = []
-            for field_name in ("input_images", "input_image"):
-                for entry in form.getlist(field_name):
+    uploads: list[UploadedBatchImageInput] = []
+    form = None
+    try:
+        if (request.headers.get("content-type") or "").lower().startswith("multipart/form-data"):
+            form = await request.form()
+            values = {k: v.strip() for k, v in form.items() if isinstance(v, str)}
+            if values.get("source_kind", "upload") != "upload":
+                raise InvalidRequestError("multipart 仅支持上传图片")
+            values["source_kind"] = "upload"
+            values["runtime_mode"] = values.get("runtime_mode", "auto").lower()
+            values["extra_options"] = json.loads(values.get("extra_options") or "{}")
+        else:
+            values = await request.json()
+        body = BatchInferenceTaskCreateBody.model_validate(values)
+        if body.source_kind == "upload" and form is None:
+            raise InvalidRequestError("上传图片必须使用 multipart")
+        if principal.project_ids and body.project_id not in principal.project_ids:
+            raise PermissionDeniedError("当前主体无权访问该 Project")
+        if form is not None:
+            for field in ("input_images", "input_image"):
+                for entry in form.getlist(field):
                     if hasattr(entry, "read"):
-                        content = await entry.read()
-                        uploads.append(
-                            UploadedBatchImageInput(
-                                filename=str(getattr(entry, "filename", None) or "image.jpg"),
-                                content=content,
-                            )
-                        )
-            command = CreateBatchInferenceTaskCommand(
-                project_id=project_id,
-                task_type=task_type,
-                deployment_instance_id=deployment_instance_id,
-                display_name=display_name,
-                source_kind="upload",
-                runtime_mode=runtime_mode,
-                uploaded_images=tuple(uploads),
-                score_threshold=score_threshold,
-                top_k=top_k,
-                mask_threshold=mask_threshold,
-                keypoint_confidence_threshold=keypoint_threshold,
-                save_result_image=save_result_image,
-                extra_options=extra_options,
-                created_by=principal.principal_id,
-                async_inference_owner_id=(
-                    read_async_inference_service_id(
-                        request,
-                        task_type=normalize_inference_task_type(task_type),
-                    )
-                    or "backend-service"
-                ),
-            )
-        finally:
+                        uploads.append(UploadedBatchImageInput(entry.filename or "image.jpg", await entry.read()))
+    except (ValidationError, ValueError) as error:
+        raise InvalidRequestError("创建批量推理任务请求不合法") from error
+    finally:
+        if form is not None:
             await form.close()
-    else:
-        try:
-            raw_json = await request.json()
-            body = BatchInferenceTaskCreateJsonBody.model_validate(raw_json)
-        except Exception as error:
-            raise InvalidRequestError(
-                "创建批量推理任务请求不合法",
-                details={"error": str(error)},
-            ) from error
-        command = CreateBatchInferenceTaskCommand(
-            project_id=body.project_id,
-            task_type=body.task_type,
-            deployment_instance_id=body.deployment_instance_id,
-            display_name=body.display_name,
-            source_kind=body.source_kind,
-            runtime_mode=body.runtime_mode,
-            dataset_id=body.dataset_id,
-            dataset_version_id=body.dataset_version_id,
-            dataset_split=body.dataset_split,
-            sample_ids=tuple(body.sample_ids),
-            input_file_ids=tuple(body.input_file_ids),
-            score_threshold=body.score_threshold,
-            top_k=body.top_k,
-            mask_threshold=body.mask_threshold,
-            keypoint_confidence_threshold=body.keypoint_confidence_threshold,
-            save_result_image=body.save_result_image,
-            extra_options=dict(body.extra_options),
-            created_by=principal.principal_id,
-            async_inference_owner_id=(
-                read_async_inference_service_id(
-                    request,
-                    task_type=normalize_inference_task_type(body.task_type),
-                )
-                or "backend-service"
-            ),
-        )
 
-    if principal.project_ids and command.project_id not in principal.project_ids:
-        raise PermissionDeniedError(
-            "当前主体无权访问该 Project",
-            details={"project_id": command.project_id},
-        )
-
+    command = CreateBatchInferenceTaskCommand(
+        **body.model_dump(),
+        uploaded_images=tuple(uploads),
+        created_by=principal.principal_id,
+        async_inference_owner_id=read_async_inference_service_id(
+            request, task_type=normalize_inference_task_type(body.task_type),
+        ) or "backend-service",
+    )
     sync_supervisor, async_supervisor, async_gateway_registry = _resolve_runtime_components(
         request,
         command.task_type,
@@ -259,8 +192,8 @@ async def create_batch_inference_task(
         queue_backend=queue_backend,
         sync_supervisor=sync_supervisor,
     )
-    task = service.create_batch_task(
-        command,
+    task = await run_in_threadpool(
+        service.create_batch_task, command,
         sync_supervisor=sync_supervisor,
         async_supervisor=async_supervisor,
         async_gateway_registry=async_gateway_registry,

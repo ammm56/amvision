@@ -196,7 +196,8 @@ def insert_result(repo, run_id, sample):
 class AutoAnnotationService:
     """全自动批量直写、整批撤销与 5 图同步无落库预览服务。"""
 
-    def __init__(self, factory, storage):
+    def __init__(self, factory, storage, *, on_queued=None):
+        self.on_queued = on_queued
         self.factory = factory
         self.annotation = AnnotationService(factory, storage)
         self.deployments = AutoAnnotationDeployments(factory, storage)
@@ -614,6 +615,9 @@ class AutoAnnotationService:
             job["id"], body.request_id, actor, request_digest
         )
         if existing:
+            source_kind = existing["source"]["kind"]
+            if principal_scopes is not None and not scope_granted(principal_scopes, required_source_scope(source_kind)):
+                raise PermissionDeniedError("缺少重试该自动标注来源所需的权限")
             return existing
         with annotation_transaction(self.factory) as domain:
             repo = AutoAnnotationRepository(domain.session)
@@ -729,6 +733,9 @@ class AutoAnnotationService:
             project_id=job["project_id"],
             persist_submission=persist,
         )
+        # 只有新任务提交成功后才准备转发器。重复请求直接返回已有结果。
+        if self.on_queued is not None:
+            self.on_queued(job["task_type"], config["source"])
         return self.get(job["id"], run_id)
 
     @staticmethod

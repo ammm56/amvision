@@ -1779,9 +1779,12 @@ def test_core_model_inference_submit_node_auto_starts_async_process(
     class _FakeInferenceTaskService:
         """记录推理任务提交调用的假 service。"""
 
-        def submit_inference_task(self, request, *, created_by=None, display_name=""):
+        def submit_inference_task(self, request, *, prepare_async, created_by=None, display_name=""):
             """记录一次推理任务提交。"""
 
+            from dataclasses import replace
+
+            request = replace(request, async_inference_owner_id=prepare_async())
             fake_supervisor_calls["request"] = request
             fake_supervisor_calls["created_by"] = created_by
             fake_supervisor_calls["display_name"] = display_name

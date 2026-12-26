@@ -227,6 +227,19 @@ class DetectionInferencePayload:
     result_object_key: str | None = None
 
 
+def require_image_file(storage: LocalDatasetStorage, uri: str, project_id: str | None, *, decode: bool = False) -> None:
+    """统一检查存储图片所属项目。运行临时目录仍使用原有对象键。"""
+    path = storage.resolve(uri)
+    parts = path.relative_to(storage.root_dir).parts
+    if (project_id is not None and parts and parts[0].casefold() == "projects"
+            and (len(parts) < 3 or parts[1] != project_id)):
+        raise InvalidRequestError("input_uri 与当前 Project 不匹配")
+    if not path.is_file():
+        raise InvalidRequestError("input_uri 对应的本地文件不存在", details={"input_uri": uri})
+    if decode:
+        _validate_image_bytes(image_bytes=path.read_bytes(), field_name="input_uri")
+
+
 def normalize_detection_inference_input(
     *,
     dataset_storage: LocalDatasetStorage,
@@ -289,6 +302,7 @@ def normalize_detection_inference_input(
             expected_project_id=expected_project_id,
             field_name="input_file_id",
         )
+        require_image_file(dataset_storage, reference.object_key, expected_project_id, decode=True)
         return DetectionNormalizedInferenceInput(
             input_uri=reference.object_key,
             input_source_kind=DETECTION_INFERENCE_INPUT_SOURCE_FILE_ID,
@@ -302,12 +316,7 @@ def normalize_detection_inference_input(
                 "input_transport_mode=memory 仅支持 image_base64 或 multipart input_image",
                 details={"input_source_kind": DETECTION_INFERENCE_INPUT_SOURCE_URI},
             )
-        resolved_path = dataset_storage.resolve(normalized_input_uri)
-        if not resolved_path.is_file():
-            raise InvalidRequestError(
-                "input_uri 对应的本地文件不存在",
-                details={"input_uri": normalized_input_uri},
-            )
+        require_image_file(dataset_storage, normalized_input_uri, expected_project_id, decode=True)
         return DetectionNormalizedInferenceInput(
             input_uri=normalized_input_uri,
             input_source_kind=DETECTION_INFERENCE_INPUT_SOURCE_URI,
@@ -544,7 +553,9 @@ def _build_memory_input_uri(*, request_id: str, suffix: str) -> str:
     )
 
 
-def _validate_image_bytes(*, image_bytes: bytes, field_name: str) -> None:
+def _validate_image_bytes(
+    *, image_bytes: bytes, field_name: str, image_payload: dict[str, object] | None = None,
+) -> None:
     """校验原始图片字节是否可以被 OpenCV 正常读取。
 
     参数：
@@ -567,7 +578,7 @@ def _validate_image_bytes(*, image_bytes: bytes, field_name: str) -> None:
             cv2_module=cv2,
             np_module=np,
             image_bytes=image_bytes,
-            image_payload={"media_type": "image/encoded"},
+            image_payload=image_payload or {"media_type": "image/encoded"},
             imdecode_flags=cv2.IMREAD_UNCHANGED,
             error_message=f"{field_name} 不是可读取的图片内容",
         )

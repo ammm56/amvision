@@ -12,8 +12,8 @@ from backend.service.infrastructure.persistence.batch_inference_task_orm import 
 )
 
 
-class BatchInferenceTaskCreateJsonBody(BaseModel):
-    """创建批量推理任务的 JSON 请求体（支持数据集版本与项目文件来源）。"""
+class BatchInferenceTaskCreateBody(BaseModel):
+    """上传图片、数据集版本与项目文件共用的批量推理参数。"""
 
     project_id: str = Field(description="所属 Project id")
     task_type: str = Field(description="任务类型")
@@ -23,14 +23,14 @@ class BatchInferenceTaskCreateJsonBody(BaseModel):
         description="执行通道；auto 优先 async，否则回退 sync；也可显式指定 async 或 sync",
     )
     display_name: str = Field(default="", description="批量任务名称")
-    source_kind: Literal["dataset_version", "project_files"] = Field(
+    source_kind: Literal["upload", "dataset_version", "project_files"] = Field(
         description="输入来源类型"
     )
     dataset_id: str | None = Field(default=None, description="数据集 id")
     dataset_version_id: str | None = Field(default=None, description="数据集版本 id")
     dataset_split: str = Field(default="", description="数据集划分（可选）")
-    sample_ids: list[str] = Field(default_factory=list, description="可选指定样本 id 列表")
-    input_file_ids: list[str] = Field(default_factory=list, description="Project 公开文件 id 列表")
+    sample_ids: tuple[str, ...] = Field(default=(), description="可选指定样本 id 列表")
+    input_file_ids: tuple[str, ...] = Field(default=(), description="Project 公开文件 id 列表")
     score_threshold: float = Field(default=0.3, ge=0.0, le=1.0, description="置信度阈值")
     top_k: int = Field(default=5, ge=1, le=100, description="分类 Top-K")
     mask_threshold: float = Field(default=0.5, ge=0.0, le=1.0, description="Mask 阈值")

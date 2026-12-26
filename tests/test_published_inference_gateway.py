@@ -657,6 +657,12 @@ class _FakeDeploymentService:
         return SimpleNamespace(deployment_instance_id=deployment_instance_id, project_id="target")
 
 
+    def resolve_visible_process_context(self, deployment_instance_id, *, visible_project_ids, expected_task_type):
+        """项目限定在解析配置前传入，缓存命中仍须核对。"""
+        assert expected_task_type == "detection"
+        return None, self.resolve_process_config(deployment_instance_id)
+
+
 class _FakeDeploymentSupervisor:
     """模拟 backend-service 持有的 deployment supervisor。"""
 

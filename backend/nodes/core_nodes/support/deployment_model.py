@@ -65,6 +65,21 @@ class _TemporaryLocalBufferInput:
     release_after_inference: bool = True
 
 
+def may_start_deployment(request: WorkflowNodeExecutionRequest) -> bool:
+    """只读调用可复用运行中的部署，但不能触发启动或故障重启。"""
+    from backend.service.application.errors import PermissionDeniedError
+
+    if get_optional_bool_parameter(request, "auto_start_process") is False:
+        return False
+    authorize = getattr(request.runtime_context, "service_authorizer", None)
+    if authorize is not None:
+        try:
+            authorize(request, operation="model-deployment.start")
+        except PermissionDeniedError:
+            return False
+    return True
+
+
 def run_direct_model_inference(
     request: WorkflowNodeExecutionRequest,
     *,
@@ -124,10 +139,7 @@ def run_direct_model_inference(
                     if is_anomaly
                     else None
                 ),
-                auto_start_process=bool(
-                    get_optional_bool_parameter(request, "auto_start_process")
-                    is not False
-                ),
+                auto_start_process=may_start_deployment(request),
                 runtime_mode="sync",
                 save_result_image=bool(
                     get_optional_bool_parameter(request, "save_result_image") is True
@@ -170,6 +182,7 @@ def run_direct_model_batch_inference(
 
     request = overlay_parameters_from_object_input(request)
     runtime_context = require_workflow_service_node_runtime(request)
+    allow_start = may_start_deployment(request)
     images_payload = require_image_refs_payload(
         request.input_values.get("images"),
         request.node_id,
@@ -228,6 +241,7 @@ def run_direct_model_batch_inference(
                     image_payload=image_payload,
                     input_image_bytes=input_image_bytes,
                     allow_preview=False,
+                    allow_start=allow_start,
                     artifact_object_prefix=(
                         f"{batch_artifact_prefix}/item-{item_index:04d}"
                         if batch_artifact_prefix is not None
@@ -433,6 +447,7 @@ def _build_published_inference_request(
     image_payload: dict[str, object],
     input_image_bytes: bytes | None,
     allow_preview: bool,
+    allow_start: bool,
     artifact_object_prefix: str | None = None,
 ):
     """使用节点公共参数构造单项 PublishedInferenceRequest。"""
@@ -481,9 +496,7 @@ def _build_published_inference_request(
             if is_anomaly
             else None
         ),
-        auto_start_process=bool(
-            get_optional_bool_parameter(request, "auto_start_process") is not False
-        ),
+        auto_start_process=allow_start,
         runtime_mode="sync",
         save_result_image=(
             allow_preview

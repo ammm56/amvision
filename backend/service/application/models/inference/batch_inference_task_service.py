@@ -62,6 +62,9 @@ from backend.service.application.models.inference.obb_inference_payloads import 
     build_obb_inference_payload,
     serialize_obb_inference_payload,
 )
+from backend.service.application.models.inference.parameters import (
+    validate_inference_parameters,
+)
 from backend.service.application.models.inference.pose_inference_payloads import (
     PoseNormalizedInferenceInput,
     attach_pose_inference_serialize_timing,
@@ -217,7 +220,6 @@ class SqlAlchemyBatchInferenceTaskService:
 
         if supervisor is None:
             return False, "unavailable"
-        supervisor.ensure_deployment(process_config)
         process_state = supervisor.get_status(process_config).process_state
         return process_state == "running", process_state
 
@@ -239,10 +241,10 @@ class SqlAlchemyBatchInferenceTaskService:
                 details={"runtime_mode": requested_mode, "supported": ["auto", "async", "sync"]},
             )
         async_running, async_state = self._inspect_channel_running(
-            async_supervisor, process_config
+            async_supervisor if normalized != "sync" else None, process_config
         )
         sync_running, sync_state = self._inspect_channel_running(
-            sync_supervisor, process_config
+            sync_supervisor if normalized != "async" and not async_running else None, process_config
         )
         if normalized == "async":
             if not async_running:
@@ -290,22 +292,16 @@ class SqlAlchemyBatchInferenceTaskService:
     ) -> BatchInferenceTaskRecord:
         """校验目标部署通道（支持 async 或 sync）并创建批量推理任务，返回任务主记录。"""
 
+        has_dataset = bool(command.dataset_id or command.dataset_version_id or command.dataset_split or command.sample_ids)
+        if ((command.source_kind != "dataset_version" and has_dataset)
+                or (command.source_kind != "project_files" and command.input_file_ids)
+                or (command.source_kind != "upload" and command.uploaded_images)):
+            raise InvalidRequestError("批量推理只能选择一种图片来源")
         task_type = normalize_inference_task_type(command.task_type)
-        deployment_view = self.deployments.get_visible_deployment_instance(
-            command.deployment_instance_id,
-            visible_project_ids=(command.project_id,),
-        )
-        if deployment_view.task_type != task_type:
-            raise InvalidRequestError(
-                "所选部署实例的任务类型与批量推理请求不一致",
-                details={
-                    "deployment_instance_id": command.deployment_instance_id,
-                    "expected_task_type": task_type,
-                    "actual_task_type": deployment_view.task_type,
-                },
-            )
-        process_config = self.deployments.resolve_process_config(
-            command.deployment_instance_id
+        validate_inference_parameters(task_type, command)
+        deployment_view, process_config = self.deployments.resolve_visible_process_context(
+            command.deployment_instance_id, visible_project_ids=(command.project_id,),
+            expected_task_type=task_type,
         )
         effective_sync_supervisor = sync_supervisor or self.sync_supervisor
         requested_mode = (command.runtime_mode or "auto").strip().lower()
@@ -316,15 +312,6 @@ class SqlAlchemyBatchInferenceTaskService:
             sync_supervisor=effective_sync_supervisor,
             async_supervisor=async_supervisor,
         )
-        if execution_runtime_mode == "async" and async_gateway_registry is not None:
-            ensure_dispatcher = getattr(
-                async_gateway_registry,
-                "ensure_dispatcher_for_deployment",
-                None,
-            )
-            if callable(ensure_dispatcher):
-                ensure_dispatcher(command.deployment_instance_id)
-
         batch_task_id = f"batch-infer-{uuid4().hex}"
         output_prefix = (
             f"projects/{command.project_id}/results/batch-inference/{batch_task_id}"
@@ -417,6 +404,8 @@ class SqlAlchemyBatchInferenceTaskService:
                 mutation_kind="batch-inference-create",
                 resource_id=batch_task_id,
             ):
+                if execution_runtime_mode == "async" and async_gateway_registry is not None:
+                    async_gateway_registry.ensure_dispatcher_for_deployment(command.deployment_instance_id)
                 with self._open_unit_of_work() as uow:
                     uow.batch_inference_tasks.add_task(batch_record, item_records)
                     uow.commit()
@@ -464,9 +453,23 @@ class SqlAlchemyBatchInferenceTaskService:
             task.updated_at = now
             items = uow.batch_inference_tasks.list_items(batch_task_id)
             item_ids = [item.item_id for item in items if item.state == "pending"]
-            process_config = self.deployments.resolve_process_config(
-                task.deployment_instance_id
-            )
+            # 排队期间可能撤销部署或更换模型，原批次不可静默改用新版本。
+            try:
+                view, process_config = self.deployments.resolve_visible_process_context(
+                    task.deployment_instance_id, visible_project_ids=(task.project_id,),
+                    expected_task_type=task.task_type,
+                )
+                if (view.model_version_id, view.model_build_id) != (task.model_version_id, task.model_build_id):
+                    raise InvalidRequestError("部署模型版本或构建已变化，请重新提交批量任务")
+            except ServiceError as error:
+                self._cancel_remaining_items(uow, task)
+                task.state = "failed"
+                task.error_message = error.message
+                task.finished_at = task.updated_at
+                uow.commit()
+                uow.session.refresh(task)
+                uow.session.expunge(task)
+                return task
             task_type = task.task_type
             parameters = dict(task.parameters_json or {})
             owner_id = str(parameters.get("async_inference_owner_id") or "backend-service")
@@ -806,11 +809,15 @@ class SqlAlchemyBatchInferenceTaskService:
         if command.source_kind == "upload":
             if not command.uploaded_images:
                 raise InvalidRequestError("upload 来源至少需要上传 1 张图片")
-            resolved: list[_ResolvedBatchItemInput] = []
-            for idx, item in enumerate(command.uploaded_images, start=1):
+            if len(command.uploaded_images) > _MAX_BATCH_ITEMS:
+                raise InvalidRequestError(f"单次批量推理最多支持 {_MAX_BATCH_ITEMS} 张图片")
+            # 校验完整批次后再落盘，后续坏图不能留下前面已写入的文件。
+            for item in command.uploaded_images:
                 if not item.content:
                     raise InvalidRequestError(f"上传图片不能为空：{item.filename}")
                 _validate_image_bytes(image_bytes=item.content, field_name="input_images")
+            resolved: list[_ResolvedBatchItemInput] = []
+            for idx, item in enumerate(command.uploaded_images, start=1):
                 safe_name = Path(item.filename or f"image_{idx}.jpg").name
                 object_key = f"{output_prefix}/inputs/{idx:04d}_{safe_name}"
                 self.dataset_storage.write_bytes(object_key, item.content)
@@ -854,7 +861,7 @@ class SqlAlchemyBatchInferenceTaskService:
                         command.dataset_version_id,
                         split=command.dataset_split or "",
                         offset=0,
-                        limit=_MAX_BATCH_ITEMS,
+                        limit=_MAX_BATCH_ITEMS + 1,
                     )
                     samples = list(page["items"])
             if not samples:

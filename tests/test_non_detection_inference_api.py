@@ -36,7 +36,11 @@ from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
-from tests.api_test_support import build_test_headers, create_api_test_context
+from tests.api_test_support import (
+    build_test_headers,
+    build_valid_test_png_bytes,
+    create_api_test_context,
+)
 from tests.yolox_test_support import (
     FakeDeploymentProcessSupervisor,
     bind_fake_deployment_behavior,
@@ -101,7 +105,7 @@ def test_non_detection_async_inference_task_requires_running_process_and_persist
         dataset_storage=dataset_storage,
         spec=spec,
     )
-    dataset_storage.write_bytes(_PROJECT_INPUT_URI, b"fake-image")
+    dataset_storage.write_bytes(_PROJECT_INPUT_URI, build_valid_test_png_bytes())
 
     try:
         with client:
@@ -258,7 +262,7 @@ def test_non_detection_sync_infer_returns_task_native_payload(
         dataset_storage=dataset_storage,
         spec=spec,
     )
-    dataset_storage.write_bytes(_PROJECT_INPUT_URI, b"fake-image")
+    dataset_storage.write_bytes(_PROJECT_INPUT_URI, build_valid_test_png_bytes())
 
     try:
         with client:
@@ -307,7 +311,7 @@ def test_non_detection_async_inference_task_result_round_trip(
         dataset_storage=dataset_storage,
         spec=spec,
     )
-    dataset_storage.write_bytes(_PROJECT_INPUT_URI, b"fake-image")
+    dataset_storage.write_bytes(_PROJECT_INPUT_URI, build_valid_test_png_bytes())
 
     try:
         with client:

@@ -899,8 +899,12 @@ def test_anomaly_downloads_direct_records_and_batch_inference_api(tmp_path: Path
                 model_config={"anomaly_thresholds": {"image_threshold": 0.5, "pixel_threshold": 0.5}},
             ),
         )
-        batch_svc.deployments.get_visible_deployment_instance = lambda *_a, **_kw: fake_dep_view  # type: ignore[method-assign]
-        batch_svc.deployments.resolve_process_config = lambda *_a, **_kw: fake_process_cfg  # type: ignore[method-assign]
+        def resolve_batch_target(deployment_id, *, visible_project_ids, expected_task_type):
+            assert deployment_id == "dep-anom-batch-1"
+            assert visible_project_ids == ("proj-batch-a",) and expected_task_type == "anomaly"
+            return fake_dep_view, fake_process_cfg
+
+        batch_svc.deployments.resolve_visible_process_context = resolve_batch_target
 
         from io import BytesIO
 
@@ -930,6 +934,20 @@ def test_anomaly_downloads_direct_records_and_batch_inference_api(tmp_path: Path
         assert len(items) == 1
         assert items[0].result_summary_json["verdict"] == "anomaly"
         assert items[0].result_summary_json["anomaly_score"] == pytest.approx(0.81)
+
+        # 已入队的任务不能随部署切版而改用另一构建。
+        stale = batch_svc.create_batch_task(
+            CreateBatchInferenceTaskCommand(
+                project_id="proj-batch-a", task_type="anomaly", deployment_instance_id="dep-anom-batch-1",
+                display_name="切版校验", source_kind="upload", runtime_mode="sync",
+                uploaded_images=(UploadedBatchImageInput(filename="test.png", content=img_io.getvalue()),),
+            ),
+            sync_supervisor=_FakeSyncSupervisor(),
+        )
+        fake_dep_view.model_build_id = "mb-2"
+        rejected = batch_svc.process_batch_task(stale.batch_task_id)
+        assert rejected.state == "failed" and rejected.skipped_items == 1
+        assert "构建已变化" in rejected.error_message
 
         hm_resp = client.get(
             f"/api/v1/inference-batches/{batch_rec.batch_task_id}/items/{items[0].item_id}/image",

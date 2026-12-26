@@ -68,19 +68,6 @@ class SqlAlchemyPoseInferenceTaskService(TaskNativeInferenceTaskServiceBase):
     task_label = "pose"
     task_spec_cls = PoseInferenceTaskSpec
 
-    def _validate_request(self, request: PoseInferenceTaskRequest) -> None:
-        super()._validate_request(request)
-        score_threshold = self._resolve_score_threshold(request.score_threshold)
-        keypoint_threshold = self._resolve_keypoint_confidence_threshold(
-            request.keypoint_confidence_threshold
-        )
-        if score_threshold < 0 or score_threshold > 1:
-            raise InvalidRequestError("score_threshold 必须位于 0 到 1 之间")
-        if keypoint_threshold < 0 or keypoint_threshold > 1:
-            raise InvalidRequestError(
-                "keypoint_confidence_threshold 必须位于 0 到 1 之间"
-            )
-
     def _build_deployment_service(self) -> SqlAlchemyPoseDeploymentService:
         return SqlAlchemyPoseDeploymentService(
             session_factory=self.session_factory,

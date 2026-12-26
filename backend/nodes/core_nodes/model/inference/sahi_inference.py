@@ -25,6 +25,7 @@ from backend.nodes.core_nodes.support.service import (
     require_str_parameter,
     require_workflow_service_node_runtime,
 )
+from backend.nodes.core_nodes.support.deployment_model import may_start_deployment
 from backend.nodes.runtime_support import load_image_matrix
 from backend.service.application.images import build_raw_bgr24_payload_fields, prepare_matrix_for_raw_bgr24
 from backend.service.application.errors import InvalidRequestError
@@ -87,8 +88,10 @@ def _sahi_inference_handler(request: WorkflowNodeExecutionRequest) -> dict[str, 
     request = overlay_parameters_from_object_input(request)
     runtime_context = require_workflow_service_node_runtime(request)
     deployment_instance_id = require_str_parameter(request, "deployment_instance_id")
-    score_threshold = get_optional_float_parameter(request, "score_threshold") or _DEFAULT_INFERENCE_SCORE_THRESHOLD
-    auto_start_process = get_optional_bool_parameter(request, "auto_start_process")
+    score_threshold = get_optional_float_parameter(request, "score_threshold")
+    if score_threshold is None:
+        score_threshold = _DEFAULT_INFERENCE_SCORE_THRESHOLD
+    auto_start_process = may_start_deployment(request)
     save_result_image = get_optional_bool_parameter(request, "save_result_image")
     return_preview_image_base64 = get_optional_bool_parameter(request, "return_preview_image_base64")
     thread_workers = _resolve_thread_workers(request)
@@ -144,9 +147,7 @@ def _sahi_inference_handler(request: WorkflowNodeExecutionRequest) -> dict[str, 
                     deployment_instance_id=deployment_instance_id,
                     image_payload=prepared_input.image_payload,
                     input_image_bytes=prepared_input.input_image_bytes,
-                    auto_start_process=True
-                    if auto_start_process is None
-                    else auto_start_process,
+                    auto_start_process=auto_start_process,
                     runtime_mode="sync",
                     score_threshold=score_threshold,
                     save_result_image=False

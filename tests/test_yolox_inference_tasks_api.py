@@ -95,7 +95,7 @@ def test_create_yolox_inference_task_and_read_result_after_worker(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
     )
-    dataset_storage.write_bytes(_PROJECT_INFERENCE_INPUT_URI, b"fake-image")
+    dataset_storage.write_bytes(_PROJECT_INFERENCE_INPUT_URI, build_valid_test_png_bytes())
     worker = DetectionInferenceQueueWorker(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
@@ -281,7 +281,7 @@ def test_create_yolox_inference_task_accepts_public_project_file_id(
         dataset_storage=dataset_storage,
     )
     input_object_key = "projects/project-1/inputs/inference/input-file-id.jpg"
-    dataset_storage.write_bytes(input_object_key, b"fake-image")
+    dataset_storage.write_bytes(input_object_key, build_valid_test_png_bytes())
     input_file_id = build_public_project_file_id(
         project_id="project-1",
         object_key=input_object_key,
@@ -1089,7 +1089,7 @@ def test_create_yolox_inference_task_requires_running_async_process(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
     )
-    dataset_storage.write_bytes(_PROJECT_INFERENCE_INPUT_URI, b"fake-image")
+    dataset_storage.write_bytes(_PROJECT_INFERENCE_INPUT_URI, build_valid_test_png_bytes())
 
     try:
         with client:

@@ -695,7 +695,10 @@ def test_inference_submit_node_uses_task_native_request(
         return {"process_state": "running", "owner_id": "workflow-service"}
 
     class _FakeInferenceService:
-        def submit_inference_task(self, request, *, created_by=None, display_name=""):
+        def submit_inference_task(self, request, *, prepare_async, created_by=None, display_name=""):
+            from dataclasses import replace
+
+            request = replace(request, async_inference_owner_id=prepare_async())
             captured["request"] = request
             captured["created_by"] = created_by
             captured["display_name"] = display_name

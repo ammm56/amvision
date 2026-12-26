@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from time import perf_counter
 
@@ -29,6 +30,7 @@ from backend.service.application.models.inference.detection_inference_payloads i
     DETECTION_INFERENCE_INPUT_TRANSPORT_MEMORY,
     DETECTION_INFERENCE_INPUT_TRANSPORT_STORAGE,
     DetectionNormalizedInferenceInput,
+    require_image_file,
     attach_detection_inference_serialize_timing,
     build_detection_inference_payload,
     build_detection_prediction_request,
@@ -39,6 +41,7 @@ from backend.service.application.models.inference.detection_inference_payloads i
 from backend.service.application.project_public_files import (
     resolve_public_project_file_reference,
 )
+from backend.service.application.models.inference.parameters import validate_inference_parameters
 from backend.service.application.runtime.deployment.deployment_process_supervisor import (
     DeploymentProcessConfig,
     DeploymentProcessSupervisor,
@@ -166,6 +169,7 @@ class DetectionInferenceTaskResult:
 class SqlAlchemyDetectionInferenceTaskService:
     """基于 SQLAlchemy、本地队列和本地文件存储实现 detection 推理任务。"""
 
+    task_label = "detection"
     task_spec_cls = DetectionInferenceTaskSpec
 
     def __init__(
@@ -200,21 +204,11 @@ class SqlAlchemyDetectionInferenceTaskService:
         *,
         created_by: str | None = None,
         display_name: str = "",
+        prepare_async: Callable[[], str] | None = None,
     ) -> DetectionInferenceTaskSubmission:
         """创建并入队一条 detection 推理任务。"""
 
-        self._validate_requested_model_type(
-            deployment_instance_id=request.deployment_instance_id,
-            requested_model_type=request.model_type,
-        )
-        self._validate_request(request)
-        deployment_service = self._build_deployment_service()
-        process_config = deployment_service.resolve_process_config(
-            request.deployment_instance_id
-        )
-        self._ensure_async_inference_gateway_dispatcher(process_config)
-        normalized_input = self._build_normalized_input_from_request(request)
-
+        request, process_config, normalized_input = self._prepare_submission(request, prepare_async)
         task_spec = self._resolve_task_spec_cls()(
             project_id=request.project_id,
             deployment_instance_id=request.deployment_instance_id,
@@ -239,6 +233,8 @@ class SqlAlchemyDetectionInferenceTaskService:
             ),
             extra_options=dict(request.extra_options),
         )
+        if prepare_async is None:
+            self._ensure_async_inference_gateway_dispatcher(process_config)
         created_task = self.task_service.create_task(
             CreateTaskRequest(
                 project_id=request.project_id,
@@ -511,8 +507,7 @@ class SqlAlchemyDetectionInferenceTaskService:
             raise InvalidRequestError("project_id 不能为空")
         if not request.deployment_instance_id.strip():
             raise InvalidRequestError("deployment_instance_id 不能为空")
-        if _normalize_optional_str(request.async_inference_owner_id) is None:
-            raise InvalidRequestError("async_inference_owner_id 不能为空")
+        validate_inference_parameters(self.task_label, request)
         input_transport_mode = self._normalize_input_transport_mode(
             request.input_transport_mode
         )
@@ -553,21 +548,39 @@ class SqlAlchemyDetectionInferenceTaskService:
             dataset_storage=self._require_dataset_storage(),
         )
 
-    def _validate_requested_model_type(
-        self,
-        *,
-        deployment_instance_id: str,
-        requested_model_type: str | None,
-    ) -> None:
-        """校验显式请求的模型分类与 deployment 绑定是否一致。"""
+    def _prepare_submission(self, request, prepare_async: Callable[[], str] | None):
+        """先校验任务、所属项目和输入。工作流只有在此之后才能准备共享通道。"""
+        self._validate_request(request)
+        deployment = self._build_deployment_service()
 
-        process_config = self._build_deployment_service().resolve_process_config(
-            deployment_instance_id
-        )
+        def resolve():
+            _, config = deployment.resolve_visible_process_context(
+                request.deployment_instance_id, visible_project_ids=(request.project_id,),
+                expected_task_type=self.task_label,
+            )
+            self._validate_requested_model_type(config, request.model_type)
+            return config
+
+        config = resolve()
+        normalized = self._build_normalized_input_from_request(request)
+        if prepare_async is not None:
+            # HTTP 上传已在归一化阶段校验图片，工作流存储引用在首次触碰通道前校验。
+            require_image_file(self._require_dataset_storage(), normalized.input_uri, request.project_id, decode=True)
+            owner = prepare_async()
+            # 通道启动期间可能切换了部署版本，不将请求送入另一模型。
+            if resolve() != config:
+                raise InvalidRequestError("推理部署配置已变化，请重新提交")
+            request = replace(request, async_inference_owner_id=owner)
+        if _normalize_optional_str(request.async_inference_owner_id) is None:
+            raise InvalidRequestError("async_inference_owner_id 不能为空")
+        return request, config, normalized
+
+    def _validate_requested_model_type(self, config: DeploymentProcessConfig, requested_model_type: str | None) -> None:
+        """使用已核对项目的部署快照检查模型分类。"""
         ensure_requested_platform_model_type_matches(
             requested_model_type=requested_model_type,
-            resolved_model_type=process_config.runtime_target.model_type,
-            deployment_instance_id=deployment_instance_id,
+            resolved_model_type=config.runtime_target.model_type,
+            deployment_instance_id=config.deployment_instance_id,
         )
 
     def _require_dataset_storage(self) -> LocalDatasetStorage:
@@ -627,11 +640,7 @@ class SqlAlchemyDetectionInferenceTaskService:
         dataset_storage = self._require_dataset_storage()
         if value is not None and value.strip():
             resolved_input_uri = value.strip()
-            if not dataset_storage.resolve(resolved_input_uri).is_file():
-                raise InvalidRequestError(
-                    "input_uri 对应的本地文件不存在",
-                    details={"input_uri": resolved_input_uri},
-                )
+            require_image_file(dataset_storage, resolved_input_uri, request.project_id)
             return resolved_input_uri
         if isinstance(request.input_file_id, str) and request.input_file_id.strip():
             reference = resolve_public_project_file_reference(

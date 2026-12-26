@@ -66,12 +66,6 @@ class SqlAlchemyObbInferenceTaskService(TaskNativeInferenceTaskServiceBase):
     task_label = "obb"
     task_spec_cls = ObbInferenceTaskSpec
 
-    def _validate_request(self, request: ObbInferenceTaskRequest) -> None:
-        super()._validate_request(request)
-        score_threshold = self._resolve_score_threshold(request.score_threshold)
-        if score_threshold < 0 or score_threshold > 1:
-            raise InvalidRequestError("score_threshold 必须位于 0 到 1 之间")
-
     def _build_deployment_service(self) -> SqlAlchemyObbDeploymentService:
         return SqlAlchemyObbDeploymentService(
             session_factory=self.session_factory,

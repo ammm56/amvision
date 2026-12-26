@@ -23,6 +23,9 @@ from backend.service.application.errors import (
     ServiceConfigurationError,
     ServiceError,
 )
+from backend.service.application.models.inference.parameters import (
+    validate_inference_parameters,
+)
 from backend.service.application.runtime.contracts.anomaly.prediction import (
     AnomalyPredictionRequest,
 )
@@ -288,8 +291,15 @@ class TaskTypeDeploymentPublishedInferenceGateway:
             raw_runtime_mode=request.runtime_mode,
         )
         deployment_service = self._require_deployment_service(normalized_task_type)
-        process_config, prepared_context_reused = self._resolve_process_context(
+        normalized_image_payload = require_image_payload(request.image_payload)
+        prediction_request = _build_prediction_request(
+            task_type=normalized_task_type,
             request=request,
+            normalized_image_payload=normalized_image_payload,
+            deployment_service=deployment_service,
+        )
+        process_config, prepared_context_reused = self._resolve_process_context(
+            requests=(request,),
             normalized_task_type=normalized_task_type,
             normalized_runtime_mode=normalized_runtime_mode,
             deployment_service=deployment_service,
@@ -297,12 +307,6 @@ class TaskTypeDeploymentPublishedInferenceGateway:
             timings=timings,
         )
         timings["published_inference_gateway_context_reused"] = prepared_context_reused
-        normalized_image_payload = require_image_payload(request.image_payload)
-        prediction_request = _build_prediction_request(
-            task_type=normalized_task_type,
-            request=request,
-            normalized_image_payload=normalized_image_payload,
-        )
         infer_started_at = perf_counter()
         try:
             execution = deployment_process_supervisor.run_inference(
@@ -322,7 +326,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
                 normalized_runtime_mode=normalized_runtime_mode,
             )
             process_config, _ = self._resolve_process_context(
-                request=request,
+                requests=(request,),
                 normalized_task_type=normalized_task_type,
                 normalized_runtime_mode=normalized_runtime_mode,
                 deployment_service=deployment_service,
@@ -366,17 +370,6 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         )
         deployment_service = self._require_deployment_service(normalized_task_type)
         timings: dict[str, object] = {}
-        process_config, prepared_context_reused = self._resolve_process_context(
-            request=first_request,
-            normalized_task_type=normalized_task_type,
-            normalized_runtime_mode=normalized_runtime_mode,
-            deployment_service=deployment_service,
-            deployment_process_supervisor=deployment_process_supervisor,
-            timings=timings,
-        )
-        timings["published_inference_gateway_context_reused"] = (
-            prepared_context_reused
-        )
         prediction_request_items = []
         for item_index, item_request in enumerate(requests):
             try:
@@ -384,6 +377,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
                     _build_prediction_request(
                         task_type=normalized_task_type,
                         request=item_request,
+                        deployment_service=deployment_service,
                         normalized_image_payload=require_image_payload(
                             item_request.image_payload
                         ),
@@ -393,6 +387,17 @@ class TaskTypeDeploymentPublishedInferenceGateway:
                 error.details.setdefault("item_index", item_index)
                 raise
         prediction_requests = tuple(prediction_request_items)
+        process_config, prepared_context_reused = self._resolve_process_context(
+            requests=requests,
+            normalized_task_type=normalized_task_type,
+            normalized_runtime_mode=normalized_runtime_mode,
+            deployment_service=deployment_service,
+            deployment_process_supervisor=deployment_process_supervisor,
+            timings=timings,
+        )
+        timings["published_inference_gateway_context_reused"] = (
+            prepared_context_reused
+        )
         infer_started_at = perf_counter()
         execution = deployment_process_supervisor.run_inference_batch(
             config=process_config,
@@ -431,7 +436,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
     def _resolve_process_context(
         self,
         *,
-        request: PublishedInferenceRequest,
+        requests: tuple[PublishedInferenceRequest, ...],
         normalized_task_type: str,
         normalized_runtime_mode: str,
         deployment_service: object,
@@ -440,6 +445,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
     ) -> tuple[object, bool]:
         """在单次执行作用域内复用已校验的 deployment 配置和运行状态。"""
 
+        request = requests[0]
         cache_key = self._build_prepared_context_key(
             request=request,
             normalized_task_type=normalized_task_type,
@@ -478,9 +484,13 @@ class TaskTypeDeploymentPublishedInferenceGateway:
 
         resolve_started_at = perf_counter()
         try:
-            process_config = deployment_service.resolve_process_config(
-                request.deployment_instance_id
-            )
+            if request.expected_project_id is None:
+                process_config = deployment_service.resolve_process_config(request.deployment_instance_id)
+            else:
+                _, process_config = deployment_service.resolve_visible_process_context(
+                    request.deployment_instance_id, visible_project_ids=(request.expected_project_id,),
+                    expected_task_type=normalized_task_type,
+                )
             timings["published_inference_gateway_resolve_config_ms"] = _elapsed_ms(
                 resolve_started_at
             )
@@ -495,7 +505,7 @@ class TaskTypeDeploymentPublishedInferenceGateway:
             self._ensure_running_process(
                 deployment_process_supervisor=deployment_process_supervisor,
                 process_config=process_config,
-                auto_start_process=request.auto_start_process,
+                requests=requests,
                 runtime_mode=normalized_runtime_mode,
             )
             timings["published_inference_gateway_ensure_process_ms"] = _elapsed_ms(
@@ -649,15 +659,22 @@ class TaskTypeDeploymentPublishedInferenceGateway:
         *,
         deployment_process_supervisor: DeploymentProcessSupervisor,
         process_config: object,
-        auto_start_process: bool,
+        requests: tuple[PublishedInferenceRequest, ...],
         runtime_mode: str | None = None,
     ) -> None:
         """确保目标 deployment worker 已运行。"""
 
         effective_mode = runtime_mode or self.runtime_mode
         status = deployment_process_supervisor.get_status(process_config)
-        if (status.process_state != "running" and auto_start_process
+        if (status.process_state == "stopped" and requests[0].auto_start_process
                 and request_fallback_id(process_config) not in self.manual_deployments):
+            # 仅冷启动前解码检查，运行中的通道沿用 Worker 的单次解码。
+            for index, item in enumerate(requests):
+                try:
+                    _validate_cold_image(item, self._require_deployment_service(_normalize_task_type(item.task_type)))
+                except ServiceError as error:
+                    error.details.setdefault("item_index", index)
+                    raise
             if self.runtime_state_service is not None:
                 # daemon 会拒绝与持久化期望状态不一致的启动命令。
                 deployment_id = request_fallback_id(process_config)
@@ -1001,11 +1018,28 @@ class PublishedInferenceGatewayDispatcher:
         )
 
 
+def _validate_cold_image(request: PublishedInferenceRequest, deployment_service: object) -> None:
+    """图片损坏时不改变部署期望状态。共享缓冲区不在控制面重复获取租约。"""
+    from backend.service.application.models.inference.detection_inference_payloads import (
+        _validate_image_bytes,
+        require_image_file,
+    )
+
+    image = require_image_payload(request.image_payload)
+    if image["transport_kind"] == IMAGE_TRANSPORT_STORAGE:
+        require_image_file(deployment_service.dataset_storage, image["object_key"],
+                           request.expected_project_id, decode=True)
+    elif image["transport_kind"] == IMAGE_TRANSPORT_MEMORY:
+        _validate_image_bytes(image_bytes=request.input_image_bytes, field_name="input_image_bytes",
+                              image_payload=image)
+
+
 def _build_prediction_request(
     *,
     task_type: str,
     request: PublishedInferenceRequest,
     normalized_image_payload: dict[str, object],
+    deployment_service: object,
 ) -> (
     DetectionPredictionRequest
     | ClassificationPredictionRequest
@@ -1015,7 +1049,15 @@ def _build_prediction_request(
 ):
     """把 PublishedInferenceRequest 转换为 task-native prediction request。"""
 
+    validate_inference_parameters(task_type, request)
     transport_kind = str(normalized_image_payload.get("transport_kind") or "")
+    if transport_kind == IMAGE_TRANSPORT_STORAGE:
+        from backend.service.application.models.inference.detection_inference_payloads import (
+            require_image_file,
+        )
+
+        require_image_file(deployment_service.dataset_storage, normalized_image_payload["object_key"],
+                           request.expected_project_id)
     common_kwargs = _build_common_prediction_kwargs(
         request=request,
         normalized_image_payload=normalized_image_payload,
@@ -1082,7 +1124,7 @@ def _build_common_prediction_kwargs(
         "extra_options": dict(request.extra_options),
     }
     if transport_kind == IMAGE_TRANSPORT_MEMORY:
-        if request.input_image_bytes is None:
+        if not request.input_image_bytes:
             raise InvalidRequestError(
                 "memory image-ref 调用发布推理时缺少 input_image_bytes"
             )
@@ -1319,27 +1361,12 @@ def _deserialize_request(payload: dict[str, object]) -> PublishedInferenceReques
         expected_project_id=payload.get("expected_project_id"),
         image_payload=dict(image_payload),
         input_image_bytes=input_image_bytes,
-        score_threshold=(
-            float(payload["score_threshold"])
-            if payload.get("score_threshold") is not None
-            else None
-        ),
-        top_k=int(payload["top_k"]) if payload.get("top_k") is not None else None,
-        mask_threshold=(
-            float(payload["mask_threshold"])
-            if payload.get("mask_threshold") is not None
-            else None
-        ),
-        keypoint_confidence_threshold=(
-            float(payload["keypoint_confidence_threshold"])
-            if payload.get("keypoint_confidence_threshold") is not None
-            else None
-        ),
-        gray_zone_margin=(
-            float(payload["gray_zone_margin"])
-            if payload.get("gray_zone_margin") is not None
-            else None
-        ),
+        # 保留原始类型，避免将布尔阈值或小数 top_k 强制转换成合法参数。
+        score_threshold=payload.get("score_threshold"),
+        top_k=payload.get("top_k"),
+        mask_threshold=payload.get("mask_threshold"),
+        keypoint_confidence_threshold=payload.get("keypoint_confidence_threshold"),
+        gray_zone_margin=payload.get("gray_zone_margin"),
         auto_start_process=bool(payload.get("auto_start_process") is True),
         runtime_mode=str(payload.get("runtime_mode") or "sync"),
         save_result_image=bool(payload.get("save_result_image") is True),

@@ -69,16 +69,6 @@ class SqlAlchemyAnomalyInferenceTaskService(TaskNativeInferenceTaskServiceBase):
     task_label = "anomaly"
     task_spec_cls = AnomalyInferenceTaskSpec
 
-    def _validate_request(self, request: AnomalyInferenceTaskRequest) -> None:
-        """校验 anomaly 推理任务请求。"""
-
-        super()._validate_request(request)
-        if float(request.gray_zone_margin) < 0.0 or float(request.gray_zone_margin) > 0.5:
-            raise InvalidRequestError(
-                "gray_zone_margin 必须位于 [0.0, 0.5] 范围内",
-                details={"gray_zone_margin": request.gray_zone_margin},
-            )
-
     def _build_deployment_service(self) -> SqlAlchemyAnomalyDeploymentService:
         """构建 anomaly DeploymentInstance 服务。"""
 

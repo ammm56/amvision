@@ -123,17 +123,16 @@ def _submit_segmentation_inference_task(
         session_factory=session_factory,
         dataset_storage=dataset_storage,
     )
-    deployment_service.get_visible_deployment_instance(
+    _, process_config = deployment_service.resolve_visible_process_context(
         body.deployment_instance_id,
         visible_project_ids=(body.project_id,),
+        expected_task_type="segmentation",
     )
-    process_config = deployment_service.resolve_process_config(body.deployment_instance_id)
     ensure_requested_model_type_matches(
         requested_model_type=body.model_type,
         resolved_model_type=process_config.runtime_target.model_type,
         deployment_instance_id=body.deployment_instance_id,
     )
-    deployment_process_supervisor.ensure_deployment(process_config)
     require_running_deployment_process(
         deployment_process_supervisor=deployment_process_supervisor,
         process_config=process_config,
@@ -245,6 +244,7 @@ def _execute_segmentation_direct_inference(
     deployment, process_config = deployment_service.resolve_visible_process_context(
         deployment_instance_id,
         visible_project_ids=principal.project_ids,
+        expected_task_type="segmentation",
     )
     ensure_requested_model_type_matches(
         requested_model_type=body.model_type,

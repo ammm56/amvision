@@ -43,6 +43,8 @@ def test_sync_inference_requires_model_read_in_current_project():
         request = replace(base, node_definition=definition)
         authorize_service(settings, None, request)
         with pytest.raises(PermissionDeniedError):
+            authorize_service(settings, None, request, operation="model-deployment.start")
+        with pytest.raises(PermissionDeniedError):
             authorize_service(settings, None, replace(request, execution_metadata={
                 **base.execution_metadata, "project_id": "other"
             }))
@@ -124,7 +126,7 @@ def test_dataset_version_selection(monkeypatch):
         context.dataset_version_ref("other", "set", "fixed")
 
 
-def test_async_submission_cannot_start_stopped_deployment_without_write():
+def test_async_submission_cannot_start_stopped_deployment_without_write(monkeypatch):
     """提交权限不能用于启动已停止的部署。"""
     from functools import partial
     from backend.service.application.workflows.host_operations.service.model_tasks.model_inference_submit import (
@@ -146,7 +148,16 @@ def test_async_submission_cannot_start_stopped_deployment_without_write():
         service_authorizer=partial(authorize_service, settings, None),
         published_inference_gateway=SimpleNamespace(deployment_action=control),
     )
-    request = replace(submission({"task_type": "anomaly", "deployment_instance_id": "d"}, {}),
+    def submit(_, request, *, prepare_async, **kwargs):
+        prepare_async()
+        pytest.fail("启动权限校验未执行")
+
+    from backend.service.application.models.inference.anomaly_inference_task_service import (
+        SqlAlchemyAnomalyInferenceTaskService,
+    )
+    monkeypatch.setattr(SqlAlchemyAnomalyInferenceTaskService, "submit_inference_task", submit)
+    request = replace(submission({"task_type": "anomaly", "deployment_instance_id": "d",
+                                  "model_type": "patchcore", "input_uri": "inputs/sample.png"}, {}),
                       node_definition=inference.node_definition, runtime_context=context)
     request.execution_metadata["created_by"] = "operator"
     with pytest.raises(PermissionDeniedError):
@@ -171,7 +182,7 @@ def test_anomaly_async_uses_service_owner_without_local_process(monkeypatch):
     def submit(service, request, **kwargs):
         assert isinstance(request, AnomalyInferenceTaskRequest)
         assert service.deployment_process_supervisor is None
-        assert request.async_inference_owner_id == "shared-service"
+        assert kwargs["prepare_async"]() == "shared-service"
         return SimpleNamespace(task_id="task", queue_task_id="queued", status="queued",
                                queue_name="anomaly-inferences", deployment_instance_id="d",
                                input_uri=request.input_uri)

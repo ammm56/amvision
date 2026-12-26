@@ -72,41 +72,15 @@ class SqlAlchemySegmentationInferenceTaskService(TaskNativeInferenceTaskServiceB
     task_label = "segmentation"
     task_spec_cls = SegmentationInferenceTaskSpec
 
-    def _validate_request(self, request: SegmentationInferenceTaskRequest) -> None:
-        super()._validate_request(request)
-        score_threshold = self._resolve_score_threshold(request.score_threshold)
-        if score_threshold < 0 or score_threshold > 1:
-            raise InvalidRequestError(
-                "score_threshold 必须位于 0 到 1 之间",
-                details={"score_threshold": score_threshold},
-            )
-        if float(request.mask_threshold) < 0 or float(request.mask_threshold) > 1:
-            raise InvalidRequestError(
-                "mask_threshold 必须位于 0 到 1 之间",
-                details={"mask_threshold": request.mask_threshold},
-            )
-
     def _build_deployment_service(self) -> SqlAlchemySegmentationDeploymentService:
         return SqlAlchemySegmentationDeploymentService(
             session_factory=self.session_factory,
             dataset_storage=self._require_dataset_storage(),
         )
 
-    def _validate_requested_model_type(
-        self, *, deployment_instance_id: str, requested_model_type: str | None
-    ) -> None:
-        self._validate_resolved_model_type(
-            deployment_instance_id=deployment_instance_id
-        )
-        super()._validate_requested_model_type(
-            deployment_instance_id=deployment_instance_id,
-            requested_model_type=requested_model_type,
-        )
-
-    def _validate_resolved_model_type(self, *, deployment_instance_id: str) -> None:
-        process_config = self._build_deployment_service().resolve_process_config(
-            deployment_instance_id
-        )
+    def _validate_requested_model_type(self, process_config, requested_model_type: str | None) -> None:
+        """沿用同一份部署快照检查分割后端能力。"""
+        super()._validate_requested_model_type(process_config, requested_model_type)
         registration = get_segmentation_backend_registration(
             process_config.runtime_target.model_type
         )
@@ -114,7 +88,7 @@ class SqlAlchemySegmentationInferenceTaskService(TaskNativeInferenceTaskServiceB
             raise InvalidRequestError(
                 "当前 segmentation 推理尚未接通指定模型分类",
                 details={
-                    "deployment_instance_id": deployment_instance_id,
+                    "deployment_instance_id": process_config.deployment_instance_id,
                     "model_type": process_config.runtime_target.model_type,
                 },
             )

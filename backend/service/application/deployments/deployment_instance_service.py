@@ -415,6 +415,7 @@ class SqlAlchemyDeploymentInstanceService:
         deployment_instance_id: str,
         *,
         visible_project_ids: tuple[str, ...],
+        expected_task_type: str | None = None,
     ) -> tuple[DeploymentInstance, DeploymentProcessConfig]:
         """按项目权限读取一次部署记录，用于进程动作配置与响应。"""
 
@@ -422,7 +423,10 @@ class SqlAlchemyDeploymentInstanceService:
             deployment_instance = self._require_visible_deployment(
                 unit_of_work, deployment_instance_id, visible_project_ids
             )
-        return deployment_instance, self._build_process_config(deployment_instance)
+        config = self._build_process_config(deployment_instance)
+        if expected_task_type is not None and config.runtime_target.task_type != expected_task_type:
+            raise InvalidRequestError("当前 deployment_instance_id 与 task_type 不匹配")
+        return deployment_instance, config
 
     @staticmethod
     def _require_visible_deployment(
