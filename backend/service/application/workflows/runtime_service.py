@@ -2819,7 +2819,7 @@ class WorkflowRuntimeService:
         message: str,
         payload: dict[str, object] | None = None,
     ) -> WorkflowAppRuntimeEvent:
-        """向 WorkflowAppRuntime 的 events.json 追加一条事件。"""
+        """向 WorkflowAppRuntime 的 events.jsonl 追加一条事件。"""
 
         if not workflow_app_runtime.updated_at:
             workflow_app_runtime = replace(

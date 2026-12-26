@@ -142,7 +142,7 @@ def build_workflow_app_runtime_snapshot_object_key(workflow_runtime_id: str, sna
 def build_workflow_app_runtime_events_object_key(workflow_runtime_id: str) -> str:
     """返回单个 app runtime 事件文件的 object key。"""
 
-    return build_workflow_app_runtime_snapshot_object_key(workflow_runtime_id, "events.json")
+    return build_workflow_app_runtime_snapshot_object_key(workflow_runtime_id, "events.jsonl")
 
 
 def build_workflow_trigger_source_storage_dir(trigger_source_id: str) -> str:

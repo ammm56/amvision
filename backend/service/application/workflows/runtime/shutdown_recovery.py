@@ -14,7 +14,7 @@ from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
 from ..runtime_app_events import (
     append_workflow_app_runtime_event,
-    read_workflow_app_runtime_events,
+    runtime_event_tail,
 )
 from .metadata import now_isoformat
 
@@ -51,17 +51,16 @@ def _exit_evidence(manager, runtime, revision, shutdown):
         return None
     if shutdown.get("reason") != "missing_receipt":
         return None
-    events = read_workflow_app_runtime_events(
-        manager.dataset_storage, runtime.workflow_runtime_id
-    )
+    events = runtime_event_tail(manager.dataset_storage, runtime.workflow_runtime_id)
+    last = next(events, None)
     if (
-        not events
-        or events[-1].event_type != "runtime.stopped"
-        or events[-1].created_at != runtime.last_stopped_at
+        last is None
+        or last.event_type != "runtime.stopped"
+        or last.created_at != runtime.last_stopped_at
     ):
         return None
-    expected = events[-1].sequence
-    for event in reversed(events):
+    expected = last.sequence - 1
+    for event in events:
         if event.sequence != expected:
             return None
         expected -= 1

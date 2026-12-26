@@ -52,7 +52,7 @@ def test_reboot_requires_matching_history(monkeypatch, condition):
     if condition == "other_event":
         events[-1].sequence = 3
         events.insert(1, Obj(event_type="runtime.starting", sequence=2))
-    monkeypatch.setattr(recovery, "read_workflow_app_runtime_events", lambda *_: events)
+    monkeypatch.setattr(recovery, "runtime_event_tail", lambda *_: reversed(events))
     monkeypatch.setattr(
         recovery.psutil,
         "boot_time",

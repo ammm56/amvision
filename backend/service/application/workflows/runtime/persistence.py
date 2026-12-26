@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 from threading import Lock
 
 from backend.contracts.buffers import BufferRef
-from backend.contracts.workflows.resource_semantics import build_workflow_run_events_object_key
-from backend.service.application.workflows.execution_cleanup import register_local_buffer_lease_cleanup
+from backend.contracts.workflows.resource_semantics import (
+    build_workflow_run_events_object_key,
+)
+from backend.service.application.workflows.execution_cleanup import (
+    register_local_buffer_lease_cleanup,
+)
+from backend.service.application.workflows.runtime.event_lines import (
+    ensure_jsonl_append_boundary,
+    reverse_event_lines,
+)
 from backend.service.application.workflows.runtime.policies import (
     should_retain_workflow_run_node_records,
     should_retain_workflow_run_trace,
@@ -21,14 +29,17 @@ from backend.service.application.workflows.runtime_payload_sanitizer import (
     sanitize_runtime_mapping,
     serialize_node_execution_record,
 )
-from backend.service.application.workflows.worker.messages import WorkflowRuntimeWorkerRunResult
+from backend.service.application.workflows.worker.messages import (
+    WorkflowRuntimeWorkerRunResult,
+)
 from backend.service.domain.workflows.workflow_runtime_records import (
     WorkflowExecutionPolicy,
     WorkflowRun,
     WorkflowRunEvent,
 )
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
-
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 
 WORKFLOW_RUN_LIFECYCLE_EVENT_TYPES = frozenset(
     {
@@ -54,9 +65,6 @@ WORKFLOW_RUN_TERMINAL_EVENT_TYPES = frozenset(
     }
 )
 """WorkflowRun 终态事件；写入后可以释放进程内 sequence 缓存。"""
-
-_JSONL_TAIL_READ_CHUNK_SIZE = 64 * 1024
-
 
 def apply_workflow_run_result(
     workflow_run: WorkflowRun,
@@ -154,7 +162,7 @@ def append_workflow_run_event(
         with event_sequence_lock:
             last_sequence = event_sequences.get(sequence_key)
         if last_sequence is None:
-            _ensure_jsonl_append_boundary(events_path)
+            ensure_jsonl_append_boundary(events_path)
             last_sequence = _read_last_valid_workflow_run_event_sequence(
                 events_path,
                 workflow_run_id=workflow_run.workflow_run_id,
@@ -258,62 +266,16 @@ def _read_last_valid_workflow_run_event_sequence(
     *,
     workflow_run_id: str,
 ) -> int:
-    """从 JSONL 文件尾向前读取最后一个有效 WorkflowRun 事件序号。"""
-
-    if not events_path.is_file():
-        return 0
-    with events_path.open("rb") as event_stream:
-        event_stream.seek(0, 2)
-        position = event_stream.tell()
-        suffix = b""
-        while position > 0:
-            read_size = min(_JSONL_TAIL_READ_CHUNK_SIZE, position)
-            position -= read_size
-            event_stream.seek(position)
-            chunk = event_stream.read(read_size) + suffix
-            lines = chunk.split(b"\n")
-            suffix = lines[0]
-            for raw_line in reversed(lines[1:]):
-                sequence = _read_workflow_run_event_sequence_from_line(
-                    raw_line,
-                    workflow_run_id=workflow_run_id,
-                )
-                if sequence is not None:
-                    return sequence
-        sequence = _read_workflow_run_event_sequence_from_line(
-            suffix,
-            workflow_run_id=workflow_run_id,
-        )
-        return sequence or 0
-
-
-def _read_workflow_run_event_sequence_from_line(
-    raw_line: bytes,
-    *,
-    workflow_run_id: str,
-) -> int | None:
-    """解析单行并返回有效 WorkflowRun 事件序号。"""
-
-    if not raw_line.strip():
-        return None
-    try:
-        value = json.loads(raw_line)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    event = _deserialize_workflow_run_event(workflow_run_id, value)
-    return event.sequence if event is not None else None
-
-
-def _ensure_jsonl_append_boundary(events_path: Path) -> None:
-    """为异常退出留下的 JSONL 半行补换行，确保后续事件保持独立。"""
-
-    if not events_path.is_file() or events_path.stat().st_size == 0:
-        return
-    with events_path.open("rb+") as event_stream:
-        event_stream.seek(-1, 2)
-        if event_stream.read(1) != b"\n":
-            event_stream.seek(0, 2)
-            event_stream.write(b"\n")
+    """跳过损坏尾行，从最近的有效执行事件继续编号。"""
+    for raw_line in reverse_event_lines(events_path):
+        try:
+            value = json.loads(raw_line)
+        except (ValueError, RecursionError):
+            continue
+        event = _deserialize_workflow_run_event(workflow_run_id, value)
+        if event is not None:
+            return event.sequence
+    return 0
 
 
 def _serialize_workflow_run_event(event: WorkflowRunEvent) -> dict[str, object]:

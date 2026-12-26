@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 
 MAX_PERSISTED_STRING_CHARS = 8192
 MAX_PERSISTED_COLLECTION_ITEMS = 256
@@ -52,6 +53,9 @@ def _sanitize_runtime_value(value: object, *, depth: int) -> object:
                 "char_length": len(value),
             }
         return value
+    if isinstance(value, float) and not isfinite(value):
+        # 无效测量值不能阻断事件记录，也不能以正常的零值展示。
+        return {"value_type": "float", "redacted": True, "reason": "non_finite"}
     if isinstance(value, (int, float, bool)) or value is None:
         return value
     if isinstance(value, (bytes, bytearray, memoryview)):

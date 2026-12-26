@@ -295,7 +295,6 @@ Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVe
 - runtime.started
 - runtime.stopped
 - runtime.restarted
-- runtime.heartbeat
 - runtime.heartbeat_timed_out
 - runtime.heartbeat_recovered
 - runtime.failed
@@ -402,10 +401,10 @@ Runtime 通过不可变 `WorkflowRuntimeRevision` 选择准确的 `WorkflowAppVe
 - query 参数：workflow_runtime_id 必填；after_cursor、limit 可选
 - after_cursor 当前直接使用 WorkflowAppRuntime 事件的 sequence
 - 连接成功后先返回 workflows.app-runtimes.connected，再持续推送 runtime 增量事件
-- 实时推送走 service_event_bus，历史回放与 REST 事件接口共用同一份 `events.json`
+- 实时推送走 service_event_bus，历史回放与 REST 事件接口共用同一份 `events.jsonl`
 - replay 与 live 事件 payload 与 REST 事件规则保持同层字段结构，不再把业务字段包装到 `payload.data`
-- worker 子进程会按 heartbeat_interval_seconds 主动上报 `runtime.heartbeat`；控制面在连续超时后会追加 `runtime.heartbeat_timed_out`，恢复后会追加 `runtime.heartbeat_recovered`
-- 为避免长期运行把 `events.json` 无限写大，heartbeat 历史会裁剪为最近窗口，生命周期与异常事件不受影响
+- Worker 定期上报心跳。正常采样不写入历史。控制面只追加超时 `runtime.heartbeat_timed_out` 和恢复 `runtime.heartbeat_recovered` 等变化事件。
+- 在本地文件根目录下打开 `workflows/runtime/app-runtimes/<实例编号>/events.jsonl` 可直接查看 UTF-8 日志。每行一条，按序号追加。旧开发日志不导入，新文件从 1 开始，升级开发环境后从头获取游标。
 
 ## 当前不公开的扩展项
 
