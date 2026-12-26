@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import PurePosixPath
-from typing import Iterator, Literal
+from typing import TYPE_CHECKING, Iterator, Literal
 import uuid
 
 from backend.contracts.workflows.workflow_graph import (
@@ -49,10 +49,12 @@ from backend.service.application.workflows.resource_deletion_staging import (
 )
 from backend.service.domain.workflows.workflow_runtime_records import WorkflowAppVersion
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
+
+if TYPE_CHECKING:
+    from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
 
 WORKFLOW_APP_VERSION_MANIFEST_FORMAT = "amvision.workflow-app-version-manifest.v1"
@@ -1445,6 +1447,8 @@ class WorkflowAppVersionService:
     @contextmanager
     def _open_unit_of_work(self) -> Iterator[SqlAlchemyUnitOfWork]:
         """打开一次短事务 Unit of Work。"""
+
+        from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
         unit_of_work = SqlAlchemyUnitOfWork(self.session_factory.create_session())
         try:

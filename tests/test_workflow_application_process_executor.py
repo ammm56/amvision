@@ -3791,6 +3791,7 @@ def _run_test_runtime_worker_without_heartbeat(
     request_queue,
     response_queue,
     run_cancellation_event=None,
+    project_pipe=None,
     preview_socket=None,
     preview_observed=None,
     local_buffer_broker_event_channel=None,
@@ -3798,6 +3799,8 @@ def _run_test_runtime_worker_without_heartbeat(
 ) -> None:
     """运行一个不会主动发送 heartbeat 的测试 runtime worker。"""
 
+    if project_pipe is not None:
+        project_pipe.close()
     del local_buffer_broker_event_channel
     del published_inference_gateway_event_channel
     del preview_observed

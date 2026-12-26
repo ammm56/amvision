@@ -663,16 +663,15 @@ class SnapshotExecutionService:
 
     def _prepare_measurement_resources(self, template, project_id: str):
         """首次准备验证并解码；旧图无引用时不创建缓存或读取资源。"""
-        from backend.service.application.workflows.documents.measurement_resources import (
-            PreparedMeasurementResources,
-            collect_measurement_references,
-        )
+        from .documents.measurement_references import collect_measurement_references
 
         references = collect_measurement_references(template)
         if not references:
             return None
         with self._validated_snapshots_lock:
             if self._measurement_resources is None:
+                from .documents.measurement_resources import PreparedMeasurementResources
+
                 self._measurement_resources = PreparedMeasurementResources(
                     self.dataset_storage
                 )

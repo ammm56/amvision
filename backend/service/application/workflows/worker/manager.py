@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-import socket
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
@@ -20,11 +19,13 @@ from backend.contracts.workflows.entries import ROUTE_KEY
 from ..project_runtime.variables import bindings as project_bindings
 from .variables import InstanceVariables
 from .groups import RuntimeGroups
+from .reserve import RecoveryReserve, WorkerSlot
 from .group_management import ExecutionGroups
 from backend.contracts.workflows.device_status import (
     RuntimeDeviceAction,
     RuntimeDeviceStatus,
 )
+from backend.nodes.node_sdk_validation import static_validation_snapshot
 from backend.runtime.processes.managed_spawn import managed_spawn_context
 from backend.service.application.errors import (
     InvalidRequestError,
@@ -285,6 +286,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
         self._cleanup_client_provider = cleanup_client_provider
         self.published_inference_gateway = published_inference_gateway
         self._context = managed_spawn_context()
+        self._reserve = RecoveryReserve(self)
         from ..project_runtime.runtime import ProjectRuntime
 
         self.project_runtime = ProjectRuntime(self)
@@ -482,6 +484,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             self._stopping.set()
         self._monitor_stop_event.set()
         self._monitor_wake_event.set()
+        self._reserve.close()
         # 先封闭准入，使仍在首轮恢复的 start 能退出；不等待不确定的启动无限结束。
         if not self._manager_lifecycle_lock.acquire(timeout=1.0):
             raise OperationTimeoutError("Workflow manager 启停仍在执行，保留依赖与恢复栅栏")
@@ -581,6 +584,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
         self,
         workflow_app_runtime: WorkflowAppRuntime,
         *,
+        use_reserve: bool = False,
         workflow_runtime_revision_id: str | None = None,
         runtime_generation: int | None = None,
         expected_snapshot_fingerprint: str | None = None,
@@ -657,13 +661,15 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
             groups = RuntimeGroups(runtime_id, resolved_revision_id, resolved_generation, resolved_fingerprint, routes)
             return self._start_groups(workflow_app_runtime, groups)
         handle, state = self._spawn_group(workflow_app_runtime, resolved_revision_id, resolved_generation,
-                                          resolved_fingerprint, next(iter(active), "default"), routes=routes)
+                                          resolved_fingerprint, next(iter(active), "default"), routes=routes,
+                                          use_reserve=use_reserve)
         try:
             with self._lock:
                 if self._stopping.is_set() or runtime_id in self._handles:
                     raise ResourceConflictError("Worker 启动期间实例已停止或被接管")
                 self._handles[runtime_id] = handle
             self._start_dispatch(handle)
+            self._reserve.prepare()
             return state
         except Exception:
             self._cleanup_handle(handle)
@@ -681,7 +687,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
 
     def _spawn_worker(self, workflow_app_runtime, resolved_revision_id, resolved_generation,
                      resolved_fingerprint, group_id, *, routes=None, groups=None, recovering=False,
-                     _slot_wait_ms: float = 0.0):
+                     use_reserve=False, _slot_wait_ms: float = 0.0):
         """独立核对每个进程的完整快照和身份。只初始化当前执行组使用的资源。"""
         prepare_started = perf_counter()
         worker_instance_id = f"{workflow_app_runtime.workflow_runtime_id}-{uuid4().hex}"
@@ -693,24 +699,15 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
         with ExitStack() as setup:
             package_scope = setup.enter_context(ExitStack())
             hold_runtime_packages(self.settings, self.dataset_storage, workflow_app_runtime, package_scope)
-            request_queue = self._context.Queue()
-            setup.callback(request_queue.close)
-            response_queue = self._context.Queue()
-            setup.callback(response_queue.close)
-            run_cancellation_event = self._context.Event()
-            preview_observed = self._context.Event()
-            preview_parent_socket, preview_child_socket = socket.socketpair()
-            setup.callback(preview_parent_socket.close)
-            setup.callback(preview_child_socket.close)
-            local_buffer_broker_event_channel = (
-                self._resolve_local_buffer_broker_event_channel()
-            )
-            setup.callback(
-                worker_process.close_local_buffer_broker_channel,
-                local_buffer_broker_event_channel,
-            )
-            gateway_channel = self._build_published_inference_gateway_channel()
-            setup.callback(worker_process.close_published_inference_gateway_channel, gateway_channel)
+            slot = self._reserve.take() if recovering or use_reserve else None
+            if slot is None:
+                slot = WorkerSlot(self)
+            setup.callback(slot.close)
+            request_queue, response_queue = slot.requests, slot.responses
+            run_cancellation_event, preview_observed = slot.cancel, slot.observed
+            preview_parent_socket, preview_child_socket = slot.sockets
+            local_buffer_broker_event_channel = slot.broker
+            gateway_channel = slot.gateway
             gateway_dispatcher = self._build_published_inference_gateway_dispatcher(
                 gateway_channel, project_id=workflow_app_runtime.project_id
             )
@@ -744,7 +741,9 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
                 preview_channel=RuntimePreviewChannel(preview_parent_socket, preview_observed),
                 package_scope=package_scope,
             )
-            project_pipe = self.project_runtime.open(workflow_app_runtime, handle, startup_template)
+            project_pipe = self.project_runtime.open(
+                workflow_app_runtime, handle, startup_template
+            )
             if project_pipe is not None:
                 setup.callback(project_pipe.close)
             runtime_payload: dict[str, object] = {
@@ -771,20 +770,13 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
                 "group_id": group_id,
                 "recovering_group": recovering,
             }
-            process = self._context.Process(
+            activation = dict(settings_payload=self.settings.model_dump(mode="python"),
+                              runtime_payload=runtime_payload, project_pipe=project_pipe)
+            if self.settings.custom_nodes.installation_root:
+                activation["checked_static_inputs"] = static_validation_snapshot()
+            process = slot.process or self._context.Process(
                 target=worker_process.run_workflow_runtime_worker_process,
-                kwargs={
-                    **({"project_pipe": project_pipe} if project_pipe is not None else {}),
-                    "settings_payload": self.settings.model_dump(mode="python"),
-                    "runtime_payload": runtime_payload,
-                    "local_buffer_broker_event_channel": local_buffer_broker_event_channel,
-                    "published_inference_gateway_event_channel": gateway_channel,
-                    "request_queue": request_queue,
-                    "response_queue": response_queue,
-                    "run_cancellation_event": run_cancellation_event,
-                    "preview_socket": preview_child_socket,
-                    "preview_observed": preview_observed,
-                },
+                kwargs={**slot.channels(), **activation},
                 name=f"workflow-runtime-{workflow_app_runtime.workflow_runtime_id}",
                 daemon=False,
             )
@@ -801,7 +793,10 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
                 runtime_payload["parent_prepare_ms"] = round(
                     (spawn_started - prepare_started) * 1000.0, 3
                 )
-                process.start()
+                if slot.process is None:
+                    process.start()
+                else:
+                    slot.activate(activation)
             finally:
                 preview_child_socket.close()
                 if project_pipe is not None:
@@ -2216,6 +2211,8 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
 
         deadline = monotonic() + max(0.1, timeout_seconds)
         while not handle.started_event.wait(timeout=0.1):
+            if self._stopping.is_set():
+                raise ResourceConflictError("管理器已停止，取消等待执行组启动")
             if not handle.process.is_alive():
                 # 子进程退出时 Queue 已刷出；响应线程先消费错误，再报告空队列退出。
                 # 只有响应线程自身退出才使用退出码兜底，避免抢在具体错误之前清理。
@@ -3106,6 +3103,7 @@ class WorkflowRuntimeWorkerManager(ExecutionGroups):
                     workflow_runtime_revision_id=expected_revision_id,
                     runtime_generation=expected_generation,
                     expected_snapshot_fingerprint=expected_fingerprint,
+                    use_reserve=True,
                 )
                 recovery_worker_instance_id = runtime_state.instance_id
                 if self._stopping.is_set():

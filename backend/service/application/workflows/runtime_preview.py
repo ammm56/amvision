@@ -380,6 +380,26 @@ def _render_displays(payload: dict[str, Any]) -> bytes:
     return to_json(payload)
 
 
+class PreviewDemand:
+    """父进程在订阅锁内单写，Worker 仅读取最新一位，不等待也不累计通知。"""
+
+    def __init__(self, context) -> None:
+        """只传一字节共享内存，预览采样不依赖跨进程信号量句柄。"""
+        self._flag = context.RawValue("b", 0)
+
+    def set(self) -> None:
+        """有页面可以接收下一帧。"""
+        self._flag.value = 1
+
+    def clear(self) -> None:
+        """无订阅或全部页面忙碌，跳过采样。"""
+        self._flag.value = 0
+
+    def is_set(self) -> bool:
+        """与订阅切换并发时允许略过一帧，不参与业务执行准入。"""
+        return bool(self._flag.value)
+
+
 class RuntimePreviewSender:
     """Worker 独立发送线程，最多一份正在收集/发送的 Run，不等待空位。"""
 
@@ -397,7 +417,7 @@ class RuntimePreviewSender:
 
     def begin(self) -> RuntimePreviewCapture | None:
         """仅观察者存在且当前没有在途数据时捕获本次显示。"""
-        if not self.observed.is_set() or self.stopped.is_set():
+        if self.stopped.is_set() or not self.observed.is_set():
             return None
         with self.lock:
             if self.busy:
@@ -423,7 +443,7 @@ class RuntimePreviewSender:
         with self.lock:
             # 独占交接，取消订阅或中途编码失败时也不在采集对象中保留原图。
             images, capture.images = capture.images, {}
-            if not self.observed.is_set() or self.stopped.is_set():
+            if self.stopped.is_set() or not self.observed.is_set():
                 self.busy = False
                 return
             self.payload = {

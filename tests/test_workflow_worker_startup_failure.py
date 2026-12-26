@@ -60,9 +60,20 @@ def test_transient_recovery_is_bounded_and_revision_or_manual_start_resets_it():
     assert build_recovery_failure(TimeoutError(), value)["attempt"] == 1
 
 
+def test_stop_interrupts_wait_for_recovery_heartbeat():
+    """管理器收到停止请求后，恢复线程不等待整段启动超时。"""
+    manager = object.__new__(WorkflowRuntimeWorkerManager)
+    manager._stopping = Event()
+    manager._stopping.set()
+    handle = SimpleNamespace(started_event=Event(), process=SimpleNamespace(is_alive=lambda: True))
+    with pytest.raises(ResourceConflictError, match="取消等待执行组启动"):
+        manager._wait_for_startup_state(handle, timeout_seconds=2)
+
+
 def test_exited_process_queued_failure_is_consumed_before_exitcode_fallback():
     """真实响应线程即使看到子进程已退出，也先消费具体错误；旧代消息无效。"""
     manager = object.__new__(WorkflowRuntimeWorkerManager)
+    manager._stopping = Event()
     queue = Queue()
     handle = _WorkflowRuntimeProcessHandle(
         workflow_runtime_id="runtime", process=SimpleNamespace(is_alive=lambda: False, exitcode=1),
@@ -93,6 +104,7 @@ def test_exited_process_queued_failure_is_consumed_before_exitcode_fallback():
 def test_worker_exits_between_empty_poll_and_liveness_check(delivered):
     """模拟响应线程被抢占，Worker 在上一次空读后已刷出依赖错误并退出。"""
     manager = object.__new__(WorkflowRuntimeWorkerManager)
+    manager._stopping = Event()
     identity = {
         "workflow_runtime_revision_id": "revision", "runtime_generation": 3,
         "expected_snapshot_fingerprint": "sha256:expected", "worker_instance_id": "worker",

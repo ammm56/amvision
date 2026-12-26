@@ -28,6 +28,7 @@ from backend.service.application.workflows.runtime_service import WorkflowRuntim
 
 from backend.service.application.workflows.runtime_preview import (
     MAX_PREVIEW_BYTES,
+    PreviewDemand,
     RuntimePreviewCapture,
     RuntimePreviewChannel,
     RuntimePreviewSender,
@@ -36,6 +37,47 @@ from backend.service.application.workflows.runtime_preview import (
     RuntimePreviewUnavailableError,
     PREVIEW_CAPTURE_KEY,
 )
+
+
+def _read_preview_demand(demand, channel, replies):
+    """在真实子进程中按父端节拍模拟业务调用前的显示采样。"""
+    sender = RuntimePreviewSender(channel, demand)
+    with replies:
+        try:
+            for _ in range(3):
+                replies.recv_bytes()
+                capture = sender.begin()
+                replies.send(capture is not None)
+                if capture is not None:
+                    sender.close()  # 预览断开后，下一次执行仍可继续
+        finally:
+            sender.close()
+
+
+def test_preview_demand_survives_managed_spawn_and_disconnect():
+    """订阅切换与预览通道断开均不应使受管 Worker 异常退出。"""
+    from backend.runtime.processes.managed_spawn import managed_spawn_context
+
+    context = managed_spawn_context()
+    demand = PreviewDemand(context)
+    parent, child = context.Pipe()
+    display, channel = socket.socketpair()
+    process = context.Process(target=_read_preview_demand, args=(demand, channel, child))
+    with parent, child, display, channel:
+        process.start()
+        try:
+            for expected in (False, True, False):
+                if expected:
+                    demand.set()
+                parent.send_bytes(b"run")
+                assert parent.poll(30)
+                assert parent.recv() is expected
+            demand.clear()
+            assert not demand.is_set()
+            process.join(10)
+            assert process.exitcode == 0
+        finally:
+            process.close()
 
 
 def _capture(

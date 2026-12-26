@@ -13,7 +13,6 @@ from backend.service.application.runtime.device_capabilities import (
     has_nvidia_cuda_device,
     requires_nvidia,
 )
-from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 
 MAX_RECOVERY_ATTEMPTS = 3
 """同一 revision 连续启动失败的最大自动尝试次数。"""
@@ -59,6 +58,8 @@ def missing_cuda_for_snapshot(runtime: Any, storage: Any, session_factory: Any) 
         return False
     # 不持有数据库连接执行硬件探测，避免拖住其他工作流。
     with session_factory.create_session() as session:
+        from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+
         deployments = SqlAlchemyUnitOfWork(session).deployments
         needs_cuda = any(
             (target := deployments.get_deployment_instance(identity)) is not None

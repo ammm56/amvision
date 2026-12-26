@@ -106,6 +106,7 @@ class ExecutionGroups:
                 self._groups[groups.runtime_id] = groups
             for handle in groups.members.values():
                 self._start_dispatch(handle)
+            self._reserve.prepare()
             return groups.state(self.project_runtime)
         except Exception:
             with self._lock:
@@ -280,6 +281,7 @@ class ExecutionGroups:
                     ),
                 }
                 for timing_key in (
+                    "reserve_import_ms",
                     "spawn_and_import_ms",
                     "catalog_load_ms",
                     "handler_register_ms",
@@ -294,6 +296,7 @@ class ExecutionGroups:
                 state = groups.state(self.project_runtime)
             self._start_dispatch(handle)
             handle = None
+            self._reserve.prepare()
             self._persist_runtime_state_event(
                 workflow_runtime_id=runtime_id, runtime_state=state, event_type="runtime.group_recovered",
                 message=f"执行组 {group} 已恢复", expected_revision_id=groups.revision_id,

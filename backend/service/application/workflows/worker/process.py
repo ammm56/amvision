@@ -21,6 +21,7 @@ from backend.contracts.workflows.workflow_graph import (
 )
 from backend.nodes.local_node_pack_loader import LocalNodePackLoader
 from backend.nodes.node_catalog_registry import NodeCatalogRegistry
+from backend.nodes.node_sdk_validation import inherit_static_validation
 from backend.nodes.runtime_support import ExecutionImageRegistry
 from backend.runtime.processes import configure_managed_child_signals
 from backend.service.application.errors import (
@@ -98,7 +99,9 @@ from backend.service.application.workflows.worker.messages import (
 )
 from backend.service.application.workflows.worker.startup import build_startup_failure
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+from backend.service.infrastructure.persistence.workflow_runtime_repository import (
+    SqlAlchemyWorkflowRuntimeRepository,
+)
 from backend.service.infrastructure.object_store.local_dataset_storage import (
     LocalDatasetStorage,
 )
@@ -165,6 +168,7 @@ def run_workflow_runtime_worker_process(
     request_queue: Queue[Any],
     response_queue: Queue[Any],
     run_cancellation_event: Any,
+    checked_static_inputs: frozenset[bytes] = frozenset(),
     project_pipe: Any = None,
     preview_socket: socket.socket | None = None,
     preview_observed: Any = None,
@@ -172,7 +176,7 @@ def run_workflow_runtime_worker_process(
     published_inference_gateway_event_channel: PublishedInferenceGatewayEventChannel
     | None = None,
 ) -> None:
-    """workflow runtime worker 子进程入口。"""
+    """启动独占执行组。checked_static_inputs 仅来自监督进程的内部启动参数。"""
 
     import sys
 
@@ -187,6 +191,7 @@ def run_workflow_runtime_worker_process(
         "parent_slot_wait_ms": runtime_payload.get("parent_slot_wait_ms", 0.0),
         "parent_prepare_ms": runtime_payload.get("parent_prepare_ms", 0.0),
         "spawn_and_import_ms": spawn_and_import_ms,
+        "reserve_import_ms": runtime_payload.get("reserve_import_ms", 0.0),
     }
     stage_started = child_entry_perf
 
@@ -267,15 +272,11 @@ def run_workflow_runtime_worker_process(
             runtime_payload, "workflow_app_version_id"
         )
         if workflow_app_version_id is not None:
-            unit_of_work = SqlAlchemyUnitOfWork(session_factory.create_session())
-            try:
-                workflow_app_version = (
-                    unit_of_work.workflow_runtime.get_workflow_app_version(
-                        workflow_app_version_id
-                    )
+            # 只读发布记录，不为每个执行组加载训练、数据集等无关仓储。
+            with session_factory.create_session() as session:
+                workflow_app_version = SqlAlchemyWorkflowRuntimeRepository(session).get_workflow_app_version(
+                    workflow_app_version_id
                 )
-            finally:
-                unit_of_work.close()
             if workflow_app_version is None:
                 raise InvalidRequestError(
                     "workflow runtime worker 引用的 WorkflowAppVersion 不存在",
@@ -340,6 +341,7 @@ def run_workflow_runtime_worker_process(
         if managed_root:
             # 先按完整发布闭包取得使用权，覆盖子进程所有资源退出动作。
             sys.dont_write_bytecode = True
+            inherit_static_validation(checked_static_inputs)
             if frozen_dependencies is not None:
                 package_digests = package_scope.enter_context(
                     publication_usage(Path(managed_root), frozen_dependencies)

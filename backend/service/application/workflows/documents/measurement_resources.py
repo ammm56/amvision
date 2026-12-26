@@ -29,15 +29,15 @@ from backend.service.application.errors import (
 from backend.service.application.runtime.io.path_write_coordinator import (
     PathWriteCoordinator,
 )
+from backend.service.application.workflows.documents.measurement_references import (
+    MEASUREMENT_FIELDS as MEASUREMENT_FIELDS,
+    collect_measurement_references as collect_measurement_references,
+)
 from backend.service.application.workflows.documents.storage import normalize_identifier
 
 _coordinator = PathWriteCoordinator()
 _MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
 _MAX_IMAGE_BYTES = 64 * 1024 * 1024
-MEASUREMENT_FIELDS = {
-    "custom.connector.measure": ("calibration_resource", "planar-calibration"),
-    "custom.opencv.rigid-locate": ("template_resource", "localization-template"),
-}
 
 
 def _path_identifier(value: str, field: str) -> str:
@@ -63,53 +63,6 @@ def canonical_bytes(content: MeasurementResourceContent) -> bytes:
         ensure_ascii=False,
         allow_nan=False,
     ).encode("utf-8")
-
-
-def collect_measurement_references(template) -> tuple[ResourceReference, ...]:
-    """只读取显式资源参数；旧图无引用时不访问存储。"""
-    references = {}
-    for node in template.nodes:
-        if node.node_type_id in {
-            "custom.metrology3d.read-cloud",
-            "custom.metrology3d.export-cloud",
-            "custom.metrology3d.save-cloud",
-        }:
-            field = (
-                "target"
-                if node.node_type_id == "custom.metrology3d.save-cloud"
-                else "source"
-            )
-            value = node.parameters.get(field)
-            if isinstance(value, dict) and value.get("kind") in (
-                "asset",
-                "new-version",
-            ):
-                try:
-                    reference = ResourceReference.model_validate(value.get("reference"))
-                    if reference.kind != "point-cloud":
-                        raise ValueError("三维节点必须引用 point-cloud")
-                except ValueError as exc:
-                    raise InvalidRequestError(
-                        str(exc), details={"node_id": node.node_id, "field": field}
-                    ) from exc
-                references[reference.model_dump_json()] = reference
-        if node.node_type_id in MEASUREMENT_FIELDS:
-            field, kind = MEASUREMENT_FIELDS[node.node_type_id]
-            value = node.parameters.get(field)
-            if value is None:
-                continue
-            try:
-                reference = ResourceReference.model_validate(value)
-                if reference.kind != kind:
-                    raise ValueError("计量资源参数类型不匹配")
-            except ValueError as exc:
-                raise InvalidRequestError(
-                    str(exc), details={"node_id": node.node_id, "field": field}
-                ) from exc
-            references[reference.model_dump_json()] = reference
-    if len(references) > 64:
-        raise InvalidRequestError("单个 Workflow 最多引用 64 个计量资源版本")
-    return tuple(references.values())
 
 
 def reference_key(reference: ResourceReference) -> str:
