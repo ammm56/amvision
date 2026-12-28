@@ -7,8 +7,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from backend.contracts.datasets.dataset_formats import (
-    IMPLEMENTED_DATASET_EXPORT_FORMATS,
     IMPLEMENTED_DATASET_EXPORT_FORMAT_TYPES_BY_TASK_TYPE,
+    IMPLEMENTED_DATASET_EXPORT_FORMATS,
 )
 from backend.service.api.app import create_app
 from backend.service.application.auth.default_local_auth_seeder import (
@@ -386,6 +386,10 @@ def test_system_bootstrap_aggregates_current_user_providers_projects_and_capabil
     assert payload["visible_projects"][0]["display_name"] == "Project One"
     assert payload["visible_projects"][0]["project_source"] == "configured"
     assert payload["capabilities"]["project_bootstrap_enabled"] is True
+    precision = payload["capabilities"]["anomaly_runtime_precisions"]
+    assert precision["inp-former"]["small"]["tensorrt"] == ["fp32", "fp16"]
+    assert precision["patchcore"]["default"]["openvino"] == ["fp32", "fp16"]
+    assert precision["anomalyvfm"]["default"] == {"pytorch": ["fp32"]}
     assert payload["capabilities"]["dataset_import"]["implemented_task_types"] == list(
         IMPLEMENTED_DATASET_IMPORT_TASK_TYPES
     )

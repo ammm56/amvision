@@ -8,8 +8,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 
 from backend.contracts.datasets.dataset_formats import (
-    IMPLEMENTED_DATASET_EXPORT_FORMATS,
     IMPLEMENTED_DATASET_EXPORT_FORMAT_TYPES_BY_TASK_TYPE,
+    IMPLEMENTED_DATASET_EXPORT_FORMATS,
 )
 from backend.service.api.deps.auth import AuthenticatedPrincipal, get_optional_principal
 from backend.service.api.rest.v1.routes.projects.responses import (
@@ -21,12 +21,12 @@ from backend.service.api.rest.v1.routes.projects.schemas import (
 from backend.service.api.rest.v1.routes.projects.services import (
     list_visible_project_ids,
 )
+from backend.service.api.rest.v1.routes.system.diagnostics import (
+    build_device_diagnostics,
+)
 from backend.service.api.rest.v1.routes.system.responses import (
     build_auth_provider_contract,
     build_current_principal_contract,
-)
-from backend.service.api.rest.v1.routes.system.diagnostics import (
-    build_device_diagnostics,
 )
 from backend.service.api.rest.v1.routes.system.schemas import (
     DatasetExportCapabilityContract,
@@ -38,8 +38,8 @@ from backend.service.api.rest.v1.routes.system.services import (
     require_backend_service_settings,
     require_session_factory,
 )
-from backend.service.application.auth.provider_registry import AuthProviderRegistry
 from backend.service.application.auth.local_auth_service import LocalAuthService
+from backend.service.application.auth.provider_registry import AuthProviderRegistry
 from backend.service.application.datasets.formats.export_support import (
     build_supported_dataset_export_formats_by_task_and_model_type,
 )
@@ -50,10 +50,12 @@ from backend.service.domain.datasets.dataset_import import (
     IMPLEMENTED_DATASET_IMPORT_FORMAT_TYPES_BY_TASK_TYPE,
     IMPLEMENTED_DATASET_IMPORT_TASK_TYPES,
 )
+from backend.service.domain.models.anomaly_model_spec import (
+    build_anomaly_precision_catalog,
+)
 from backend.service.domain.models.platform_model_support import (
     SUPPORTED_PLATFORM_MODEL_TYPES_BY_TASK_TYPE,
 )
-
 
 system_bootstrap_router = APIRouter()
 
@@ -121,6 +123,7 @@ def get_system_bootstrap(
         providers=providers,
         visible_projects=visible_projects,
         capabilities=SystemBootstrapCapabilitiesContract(
+            anomaly_runtime_precisions=build_anomaly_precision_catalog(),
             project_bootstrap_enabled=True,
             dataset_import=DatasetImportCapabilityContract(
                 implemented_task_types=list(IMPLEMENTED_DATASET_IMPORT_TASK_TYPES),

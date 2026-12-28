@@ -237,6 +237,7 @@ import ModelPickerDialogShell from '@/shared/ui/components/ModelPickerDialogShel
 import { hasCudaDevice } from '../deployment-device-support'
 import type { ModelTaskType } from '../services/deployment.service'
 import type { DeploymentSourceSelection } from './deployment-source.types'
+import { anomalyBuildIssue, type AnomalyPrecisionCatalog } from '../../models/anomaly-precision'
 
 interface TaskTypeOption {
   label: string
@@ -256,6 +257,7 @@ interface ModelScaleGroup {
 }
 
 const props = defineProps<{
+  anomalyPrecisions?: AnomalyPrecisionCatalog
   open: boolean
   loading: boolean
   detailLoading: boolean
@@ -484,6 +486,8 @@ function isBuildSelectable(build: DeploymentSourceModelBuild): boolean {
 }
 
 function buildRuntimeUnavailableReason(build: DeploymentSourceModelBuild): string {
+  const issue = anomalyBuildIssue(props.anomalyPrecisions, props.selectedModelDetail, build, zh.value)
+  if (issue) return issue
   const runtimeBackend = String(build.runtime_backend ?? '').trim().toLowerCase()
   if (runtimeBackend !== 'tensorrt') {
     return ''

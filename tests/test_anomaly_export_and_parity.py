@@ -445,9 +445,41 @@ def test_anomaly_conversion_api_worker_and_strict_readonly_threshold_inference(
             finally:
                 uow.close()
 
+            # 未通过验收的精度即使绕过向导直接请求，也不能入队。
+            for fmt, reason in (("tensorrt-engine", "精度验收"), ("openvino-ir", "不支持精度")):
+                denied = client.post(
+                    "/api/v1/models/anomaly/conversion-tasks", headers=headers,
+                    json={"project_id": project_id, "source_model_version_id": model_version_id,
+                          "target_format": fmt, "precision": "int8"},
+                )
+                assert denied.status_code in (400, 422) and reason in denied.text
+
+            # 工作流动态参数即使指定低精度，也必须经过同一个服务校验。
+            from types import SimpleNamespace
+
+            from backend.nodes.core_nodes.support.service.anomaly import convert
+            from backend.service.application.errors import InvalidRequestError
+
+            with pytest.raises(InvalidRequestError, match="精度验收"):
+                convert(
+                    ctx,
+                    SimpleNamespace(
+                        node_id="conversion",
+                        runtime_context=None,
+                        execution_metadata={"project_id": project_id, "created_by": "operator"},
+                        parameters={
+                            "project_id": project_id,
+                            "model_type": "patchcore",
+                            "source_model_version_id": model_version_id,
+                            "extra_options": {"precision": "int8"},
+                        },
+                    ),
+                    ("tensorrt-engine",),
+                )
+
             # 2. 提交 ONNX 与 OpenVINO 转换任务，通过 AnomalyConversionQueueWorker 执行
             onnx_build_id: str | None = None
-            for fmt, precision in (("onnx-optimized", "fp32"), ("openvino-ir", "fp32")):
+            for fmt, precision in (("onnx-optimized", "fp32"), ("openvino-ir", "fp32"), ("openvino-ir", "fp16")):
                 conv_resp = client.post(
                     "/api/v1/models/anomaly/conversion-tasks",
                     headers=headers,
@@ -542,6 +574,23 @@ def test_anomaly_conversion_api_worker_and_strict_readonly_threshold_inference(
                 },
             )
             assert art_bad.status_code == 400
+
+            # 模拟排队期间权重读取校验失败，不改写源文件，也不能发布新构建。
+            from unittest.mock import patch
+
+            pending = client.post(
+                "/api/v1/models/anomaly/conversion-tasks",
+                headers=headers,
+                json={"project_id": project_id, "source_model_version_id": model_version_id,
+                      "target_format": "onnx", "precision": "fp32"},
+            )
+            assert pending.status_code == 202, pending.text
+            task_id = pending.json()["task_id"]
+            dispatch_queue_outbox(session_factory=factory, queue_backend=ctx.queue_backend)
+            with patch("backend.service.application.models.anomaly.trainer.compute_file_sha256", return_value="0" * 64):
+                assert conv_worker.run_once() is True
+            rejected = client.get(f"/api/v1/models/anomaly/conversion-tasks/{task_id}", headers=headers)
+            assert rejected.json()["state"] == "failed" and "SHA-256" in rejected.text
     finally:
         factory.engine.dispose()
 
@@ -863,7 +912,97 @@ def test_tensorrt_topk_keeps_all_scores_and_ties(tmp_path, k):
     np.testing.assert_allclose(result, np.sort(batch)[:, -k:].mean(1), atol=1e-6)
 
 
-def test_anomaly_tensorrt_preserves_float_reductions():
+@pytest.mark.parametrize("operation", ["multiply", "divide"])
+def test_openvino_uniform_reduction_scale(operation):
+    """等值缩放可改用标量，逐通道缩放或扩维必须保持原样。"""
+    ov = pytest.importorskip("openvino")
+    from openvino import opset13 as ops
+
+    from backend.service.application.models.anomaly.exporter import (
+        _fold_uniform_reduction_scales,
+    )
+
+    data = ops.parameter([4, 1024, 6], np.float32)
+    sums = ops.reduce_sum(data, ops.constant([2]), False)
+    uniform = np.full((1, 1024), 5.0, dtype=np.float32)
+    scale = getattr(ops, operation)
+    output = scale(sums, ops.constant(uniform))
+    other = scale(sums, ops.constant(np.arange(1, 1025, dtype=np.float32)))
+    expanded = scale(sums, ops.constant(uniform[None]))
+    model = ov.Model([output, other, expanded], [data])
+    _fold_uniform_reduction_scales(model)
+    assert list(output.input_value(1).shape) == []
+    assert list(other.input_value(1).shape) == [1024]
+    assert list(expanded.input_value(1).shape) == [1, 1, 1024]
+    compiled = ov.Core().compile_model(model, "CPU")
+    x = np.ones((4, 1024, 6), dtype=np.float32)
+    np.testing.assert_allclose(compiled([x])[0], getattr(np, operation)(x.sum(axis=2), uniform))
+
+
+def test_fp16_comparison_rejects_degenerate_and_shifted_results():
+    """整图一致时仍需验证两类样本、分数排序和掩膜重叠。"""
+    from tests.integration.anomaly_checkpoint_deployment import check_fp16_parity
+
+    rows = [
+        {"label": y, "pred": y, "changed": 0, "raw": y, "fp32_raw": y,
+         "tp": y, "fp": 0, "fn": 0, "fp32_tp": y, "fp32_fp": 0, "fp32_fn": 0}
+        for y in (0, 1)
+    ]
+    check_fp16_parity(rows)
+    for change in ({"pred": 0}, {"changed": 1}, {"tp": 0}, {"fp": 20}, {"raw": -1}):
+        with pytest.raises(AssertionError):
+            check_fp16_parity([rows[0], rows[1] | change])
+
+
+def test_anomaly_precision_catalog_and_admission():
+    """转换和部署直接请求执行与工作台精度表相同的限制。"""
+    from backend.service.application.errors import InvalidRequestError
+    from backend.service.application.models.anomaly.precision import (
+        require_anomaly_precision,
+    )
+    from backend.service.domain.models.anomaly_model_spec import (
+        build_anomaly_precision_catalog,
+    )
+
+    catalog = build_anomaly_precision_catalog()
+    assert catalog["anomalyvfm"]["default"] == {"pytorch": ["fp32"]}
+    assert catalog["inp-former"]["base"]["tensorrt"] == ["fp32", "fp16"]
+    assert catalog["inp-former"]["large"]["openvino"] == ["fp32", "fp16"]
+    assert catalog["inp-former"]["large"]["tensorrt"] == ["fp32", "fp16"]
+    assert catalog["foundad"]["dinov3-base"]["tensorrt"] == ["fp32", "fp16"]
+    assert catalog["foundad"]["dinov3-base"]["openvino"] == ["fp32", "fp16"]
+    assert catalog["fre"]["default"]["openvino"] == ["fp32", "fp16"]
+    for name, scales in catalog.items():
+        for scale, backends in scales.items():
+            for backend in ("pytorch", "onnxruntime", "openvino", "tensorrt"):
+                assert "int8" not in backends.get(backend, [])
+                for precision in ("fp32", "fp16", "int8"):
+                    if precision in backends.get(backend, []):
+                        require_anomaly_precision(name, scale, backend, precision)
+                    else:
+                        with pytest.raises(InvalidRequestError, match="精度验收"):
+                            require_anomaly_precision(name, scale, backend, precision)
+
+
+def test_anomaly_existing_build_checked_before_device_probe():
+    """已有部署快照不得绕过精度策略，拒绝时也不能启动设备。"""
+    from types import SimpleNamespace
+
+    from backend.service.application.errors import InvalidRequestError
+    from backend.service.application.runtime.device_capabilities import (
+        validate_runtime_target_available,
+    )
+
+    target = SimpleNamespace(task_type="anomaly", model_type="fre", model_scale="default",
+                             runtime_backend="openvino", runtime_precision="fp16", device_name="cpu")
+    validate_runtime_target_available(target)
+    target.runtime_precision = "int8"
+    with pytest.raises(InvalidRequestError, match="精度验收"):
+        validate_runtime_target_available(target)
+
+
+@pytest.mark.parametrize("protect_softmax", [False, True])
+def test_anomaly_tensorrt_preserves_float_reductions(protect_softmax):
     """基础 ILayer 不暴露 op，不能依赖派生类才能保护大范围求和。"""
     from types import SimpleNamespace
     from unittest.mock import Mock
@@ -873,7 +1012,8 @@ def test_anomaly_tensorrt_preserves_float_reductions():
     )
 
     trt = SimpleNamespace(
-        LayerType=SimpleNamespace(REDUCE="reduce", MATRIX_MULTIPLY="mm", UNARY="unary", ELEMENTWISE="mul"),
+        LayerType=SimpleNamespace(REDUCE="reduce", MATRIX_MULTIPLY="mm", UNARY="unary", ELEMENTWISE="mul",
+                                  SOFTMAX="softmax"),
         float32="float32",
         BuilderFlag=SimpleNamespace(OBEY_PRECISION_CONSTRAINTS="obey"),
     )
@@ -882,14 +1022,18 @@ def test_anomaly_tensorrt_preserves_float_reductions():
         ("reduce", "float32", "input"), ("reduce", "int32", "shape"), ("conv", "float32", "input"),
         ("mm", "float32", "input"), ("mm", "float32", "3"), ("mul", "float32", "4"),
         ("unary", "float32", "0"),
+        ("softmax", "float32", "input"), ("mul", "float32", "7"),
     ):
         layers.append(SimpleNamespace(type=kind, set_output_type=Mock(), num_inputs=1,
             get_input=Mock(return_value=SimpleNamespace(name=source)),
             get_output=Mock(return_value=SimpleNamespace(name=str(len(layers)), dtype=dtype))))
     config = Mock()
-    _protect_anomaly_reductions(SimpleNamespace(num_layers=len(layers), get_layer=layers.__getitem__), config, trt)
+    _protect_anomaly_reductions(SimpleNamespace(num_layers=len(layers), get_layer=layers.__getitem__), config, trt,
+                                protect_softmax=protect_softmax)
     config.set_flag.assert_called_with("obey")
-    for layer in (layers[0], *layers[4:]):
+    assert hasattr(layers[7], "precision") == protect_softmax
+    assert not hasattr(layers[8], "precision")
+    for layer in (layers[0], *layers[4:7]):
         assert layer.precision == "float32"
         layer.set_output_type.assert_called_once_with(0, "float32")
     for layer in layers[1:4]:

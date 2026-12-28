@@ -9,16 +9,31 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
-from backend.contracts.deployments.model_package import ImportOptions, ModelDeploymentPackage
-from backend.service.application.deployments.deployment_instance_service import _validate_runtime_configuration
+from backend.contracts.deployments.model_package import (
+    ImportOptions,
+    ModelDeploymentPackage,
+)
+from backend.service.application.deployments.deployment_instance_service import (
+    _validate_runtime_configuration,
+)
 from backend.service.application.errors import InvalidRequestError
-from backend.service.application.runtime.targets.runtime_target import normalize_device_name
+from backend.service.application.runtime.targets.runtime_target import (
+    normalize_device_name,
+)
 from backend.service.domain.deployments.deployment_instance import DeploymentInstance
-from backend.service.domain.deployments.deployment_runtime_configuration import deserialize_deployment_runtime_configuration, serialize_deployment_runtime_configuration
-from backend.service.domain.deployments.deployment_runtime_state import DeploymentRuntimeState
+from backend.service.domain.deployments.deployment_runtime_configuration import (
+    deserialize_deployment_runtime_configuration,
+    serialize_deployment_runtime_configuration,
+)
+from backend.service.domain.deployments.deployment_runtime_state import (
+    DeploymentRuntimeState,
+)
 from backend.service.domain.files.model_file import ModelFile
 from backend.service.domain.models.model_records import Model, ModelBuild, ModelVersion
-from backend.service.infrastructure.persistence.model_transfer_repository import ImportedModelArtifactRecord, transfer_now
+from backend.service.infrastructure.persistence.model_transfer_repository import (
+    ImportedModelArtifactRecord,
+    transfer_now,
+)
 
 
 def content_hash(value: object) -> str:
@@ -38,6 +53,15 @@ def owner_fingerprint(package: ModelDeploymentPackage, owner: str) -> str:
 
 def target_configuration(package: ModelDeploymentPackage, options: ImportOptions):
     """复用现有设备/后端配置校验，不静默套用目标默认配置。"""
+    if package.model.task_type == "anomaly":
+        from backend.service.application.models.anomaly.precision import (
+            require_anomaly_precision,
+        )
+
+        require_anomaly_precision(
+            package.model.model_type, package.model.model_scale,
+            package.deployment.runtime_backend, package.inference.runtime_precision,
+        )
     device = normalize_device_name(options.device_name or package.deployment.device_name, runtime_backend=package.deployment.runtime_backend)
     raw_configuration = options.runtime_configuration or package.deployment.runtime_configuration
     configuration = deserialize_deployment_runtime_configuration(raw_configuration)
@@ -97,7 +121,10 @@ def plan_import(unit, package: ModelDeploymentPackage, project_id: str, options:
                 mapping["model"] = same.model_id
                 reused.append("model")
     from importlib.util import find_spec
-    from backend.service.application.runtime.deployment.runtime_capabilities import inspect_deployment_runtime_capabilities
+
+    from backend.service.application.runtime.deployment.runtime_capabilities import (
+        inspect_deployment_runtime_capabilities,
+    )
     backend = package.deployment.runtime_backend
     module = {"pytorch": "torch", "onnxruntime": "onnxruntime", "openvino": "openvino", "tensorrt": "tensorrt", "rknn": "rknnlite"}[backend]
     if find_spec(module) is None:

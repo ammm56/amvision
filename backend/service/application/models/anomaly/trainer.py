@@ -690,7 +690,7 @@ def verify_file_sha256(path: Path, expected_sha256: str | None) -> str:
     actual = compute_file_sha256(path)
     if expected_sha256 and actual.lower() != expected_sha256.strip().lower():
         raise InvalidRequestError(
-            "外部预训练权重文件 SHA-256 校验失败，文件可能已损坏或被篡改",
+            "权重文件 SHA-256 校验失败，文件可能已损坏或被篡改",
             details={
                 "path": str(path),
                 "expected_sha256": expected_sha256,

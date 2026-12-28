@@ -165,6 +165,8 @@ def test_anomaly_predictor_rejects_invalid_scores_and_maps() -> None:
         (scores, np.zeros((2, 2, 3, 4))),
         (np.array([0.0, np.inf]), maps),
         (scores, np.full_like(maps, np.nan)),
+        (np.array([0.0, np.finfo(np.float32).max]), maps),
+        (scores, np.full_like(maps, np.finfo(np.float32).min)),
     ):
         with pytest.raises(ServiceConfigurationError, match="异常检测模型输出"):
             _normalize_raw_outputs(invalid_scores, invalid_maps, 2)
@@ -620,6 +622,24 @@ def test_int8_calibration_loader_reads_real_normal_training_samples(
 
     with pytest.raises(InvalidRequestError, match="重复"):
         int8_training_images(AnomalyDatasetBundle(train=fake_bundle.train, val=fake_bundle.train[:1], test=()))
+
+    # 低精度转换实际登记前应检查整图响应，不修改原始判断阈值。
+    from unittest.mock import Mock
+
+    from backend.service.application.models.anomaly.conversion_task_service import (
+        check_low_precision_engine,
+    )
+    from backend.service.application.runtime.anomaly import predictors
+
+    predictor = Mock()
+    monkeypatch.setattr(predictors, "TensorRtAnomalyPredictor", lambda **kwargs: predictor)
+    predictor.predict_batch.return_value = (np.array([0.8]), None)
+    with pytest.raises(InvalidRequestError, match="全部判为异常"):
+        check_low_precision_engine(tmp_path / "check.engine", meta_path, batches)
+    predictor.predict_batch.return_value = (np.array([0.2]), None)
+    report = check_low_precision_engine(tmp_path / "check.engine", meta_path, batches)
+    assert report == {"warmup": True, "calibration_batches": 1, "normal_predicted_anomalous": 0}
+    assert check_low_precision_engine(tmp_path / "check.engine", meta_path, None) == {"warmup": True}
 
     # 训练图不可用时不能改用测试样本，也不能生成全零校准输入。
     fake_bundle = AnomalyDatasetBundle(train=fake_bundle.train[1:], val=(), test=fake_bundle.train[:1])

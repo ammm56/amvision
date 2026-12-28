@@ -17,6 +17,9 @@ from backend.service.application.errors import (
     InvalidRequestError,
     ResourceNotFoundError,
 )
+from backend.service.application.models.anomaly.precision import (
+    require_anomaly_precision,
+)
 from backend.service.application.models.catalog.anomaly_pretrained_catalog import (
     SqlAlchemyAnomalyModelService,
 )
@@ -103,12 +106,17 @@ class SqlAlchemyAnomalyConversionTaskService:
         self,
         *,
         model_type: str,
+        model_scale: str,
+        precision: str,
         target_format: str,
     ) -> None:
         """校验目标异常模型规格是否支持当前导出格式（例如拦截 AnomalyVFM）。"""
 
         spec = get_anomaly_model_spec(model_type)
         if spec is not None and spec.supports_build_format(target_format):
+            backend = {"onnx": "onnxruntime", "onnx-optimized": "onnxruntime",
+                       "openvino-ir": "openvino", "tensorrt-engine": "tensorrt"}[target_format]
+            require_anomaly_precision(model_type, model_scale, backend, precision)
             return
         if model_type.strip().lower() == ANOMALYVFM_MODEL_TYPE:
             raise InvalidRequestError(
@@ -146,6 +154,8 @@ class SqlAlchemyAnomalyConversionTaskService:
                 raise InvalidRequestError("节点选择的算法与模型版本不一致")
             self._validate_model_supports_target_format(
                 model_type=model.model_type,
+                model_scale=model.model_scale,
+                precision=request.precision,
                 target_format=request.target_format,
             )
 
@@ -212,6 +222,8 @@ class SqlAlchemyAnomalyConversionTaskService:
                 raise InvalidRequestError("节点选择的算法与模型版本不一致")
             self._validate_model_supports_target_format(
                 model_type=model.model_type,
+                model_scale=model.model_scale,
+                precision=request.precision,
                 target_format=request.target_format,
             )
 
@@ -255,6 +267,7 @@ class SqlAlchemyAnomalyConversionTaskService:
                     "model_scale": model.model_scale,
                     "source_model_version_id": version.model_version_id,
                     "checkpoint_object_key": checkpoint_file.storage_uri,
+                    "checkpoint_sha256": version.metadata.get("checkpoint_sha256"),
                     "metadata_file_id": metadata_file.file_id,
                     "metadata_object_key": metadata_file.storage_uri,
                     "target_format": request.target_format,
@@ -330,9 +343,18 @@ class SqlAlchemyAnomalyConversionTaskService:
             )
 
             checkpoint_path = self.dataset_storage.resolve(str(spec["checkpoint_object_key"]))
+            if spec.get("checkpoint_sha256"):
+                from .trainer import verify_file_sha256
+
+                verify_file_sha256(checkpoint_path, spec["checkpoint_sha256"])
             metadata_path = self.dataset_storage.resolve(str(spec["metadata_object_key"]))
+            precision_check = None
             target_format = str(spec["target_format"])
             precision = str(spec["precision"])
+            self._validate_model_supports_target_format(
+                model_type=str(spec["model_type"]), model_scale=str(spec["model_scale"]),
+                target_format=target_format, precision=precision,
+            )
             opset_version = int(spec.get("opset_version", 17))
             dynamic_batch = str(spec.get("input_shape_mode", "static")) == "dynamic-batch"
 
@@ -378,6 +400,10 @@ class SqlAlchemyAnomalyConversionTaskService:
                     workspace_gib=int(spec.get("workspace_gib", 2)),
                     calibration_batches=calibration_batches,
                 )
+                if precision in ("fp16", "int8"):
+                    precision_check = check_low_precision_engine(
+                        self.dataset_storage.resolve(output_key), metadata_path, calibration_batches
+                    )
             else:
                 raise InvalidRequestError(f"不支持的异常转换目标格式: {target_format!r}")
 
@@ -387,6 +413,8 @@ class SqlAlchemyAnomalyConversionTaskService:
             )
             build_file_id = f"file-anomaly-build-{uuid4().hex[:12]}"
             extra_build_metadata: dict[str, Any] = {}
+            if precision_check is not None:
+                extra_build_metadata["precision_check"] = precision_check
             if target_format == "openvino-ir":
                 weights_key = f"{attempt_prefix}/model.bin"
                 if self.dataset_storage.resolve(weights_key).is_file():
@@ -540,6 +568,48 @@ class SqlAlchemyAnomalyConversionTaskService:
         finally:
             uow.close()
         return int8_calibration_batches(paths, metadata_path, max_samples)
+
+
+def check_low_precision_engine(
+    engine_path: Path, metadata_path: Path, calibration_batches: list[np.ndarray] | None,
+) -> dict[str, object]:
+    """登记前用正式推理路径核对预热输出和 INT8 正常样本，保持原模型阈值。"""
+    from backend.service.application.models.anomaly.artifact_metadata import (
+        read_anomaly_artifact_metadata,
+    )
+    from backend.service.application.models.anomaly.postprocessor import (
+        AnomalyPostProcessor,
+        preprocess_image_rgb,
+    )
+    from backend.service.application.runtime.anomaly.predictors import (
+        TensorRtAnomalyPredictor,
+    )
+
+    metadata = read_anomaly_artifact_metadata(metadata_path)
+    processor = AnomalyPostProcessor(metadata)
+    predictor = TensorRtAnomalyPredictor(engine_path=engine_path)
+    # 与部署首轮预热一样使用黑图，预测器会拒绝非有限分数和热图。
+    blank = np.zeros((64, 64, 3), dtype=np.uint8)
+    warmup = preprocess_image_rgb(blank, metadata.to_model_input_spec(), metadata.center_crop)
+    predictor.predict_batch(warmup[None])
+    check: dict[str, object] = {"warmup": True}
+    if calibration_batches:
+        positives = 0
+        for batch in calibration_batches:
+            scores, _ = predictor.predict_batch(batch)
+            score = processor.normalize_score(float(scores[0]))
+            positives += int(score >= processor.effective_image_threshold)
+        check["calibration_batches"] = len(calibration_batches)
+        # 切片的分数不是融合后的整图分数，只校验数值有效性。
+        if metadata.tiling is None:
+            check["normal_predicted_anomalous"] = positives
+            if positives == len(calibration_batches) and processor.effective_image_threshold > 0:
+                raise InvalidRequestError(
+                    f"TensorRT INT8 将 {positives} 张正常校准图全部判为异常，"
+                    "未登记引擎。请核对校准数据或改用 FP16 / FP32。",
+                    details=check,
+                )
+    return check
 
 
 def int8_training_images(bundle: AnomalyDatasetBundle, max_samples: int = 32) -> list[Path]:

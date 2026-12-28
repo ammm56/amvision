@@ -154,6 +154,7 @@ def submit_anomaly_model_evaluation(
                 "model_id": model.model_id,
                 "model_version_id": request.model_version_id,
                 "checkpoint_object_key": checkpoint_file.storage_uri,
+                "checkpoint_sha256": version.metadata.get("checkpoint_sha256"),
                 "metadata_object_key": metadata_file.storage_uri,
                 "dataset_version_id": dataset_version_id,
                 "dataset_export_id": dataset_export_id,
@@ -270,8 +271,13 @@ def process_anomaly_model_evaluation(
         if not samples:
             raise InvalidRequestError(f"评估数据集的 {split_name} 划分没有样本")
 
+        checkpoint_path = storage.resolve(str(spec["checkpoint_object_key"]))
+        if spec.get("checkpoint_sha256"):
+            from .trainer import verify_file_sha256
+
+            verify_file_sha256(checkpoint_path, spec["checkpoint_sha256"])
         report, rows = evaluate_anomaly_checkpoint(
-            checkpoint_path=storage.resolve(str(spec["checkpoint_object_key"])),
+            checkpoint_path=checkpoint_path,
             metadata_path=storage.resolve(str(spec["metadata_object_key"])),
             samples=samples,
             device=str(spec.get("device") or "auto"),

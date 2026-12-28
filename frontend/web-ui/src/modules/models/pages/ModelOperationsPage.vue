@@ -335,6 +335,7 @@ import TabList from '@/shared/ui/navigation/TabList.vue'
 import ProjectModelCatalog from '../components/ProjectModelCatalog.vue'
 import { useModelConversionState } from '../composables/useModelConversionState'
 import { useModelConversionSourceSelection } from '../composables/useModelConversionSourceSelection'
+import { anomalyPrecisionAllowed } from '../anomaly-precision'
 import { useModelTaskLists } from '../composables/useModelTaskLists'
 import { resolveSupportedTrainingExportFormats, useModelTrainingState } from '../composables/useModelTrainingState'
 import { usePlatformBaseModelSelection } from '../composables/usePlatformBaseModelSelection'
@@ -807,11 +808,19 @@ const conversionTargetOptions = computed(() => {
     return []
   }
   const cuda = hasCudaDevice(sessionStore.bootstrap?.devices ?? null)
-  const trtInt8 = (selectedTaskType.value === 'detection' && conversionModelType.value === 'yolo11')
-    || selectedTaskType.value === 'anomaly'
+  const trtInt8 = selectedTaskType.value === 'detection' && conversionModelType.value === 'yolo11'
   const ovInt8 = selectedTaskType.value === 'detection' && conversionModelType.value === 'yolo11'
   return baseConversionTargetOptions.filter(({ value }) => {
     if (value.startsWith('tensorrt-engine') && !cuda) return false
+    if (selectedTaskType.value === 'anomaly') {
+      const model = selectedConversionSource.value?.model
+      if (!model) return false
+      const backend = value.startsWith('tensorrt-engine') ? 'tensorrt'
+        : value.startsWith('openvino-ir') ? 'openvino' : 'onnxruntime'
+      return anomalyPrecisionAllowed(sessionStore.bootstrap?.capabilities?.anomaly_runtime_precisions,
+        model.model_type, model.model_scale, backend, value.endsWith('-fp16') ? 'fp16'
+          : value.endsWith('-int8') ? 'int8' : 'fp32')
+    }
     if (value === 'tensorrt-engine-int8') return trtInt8
     if (value === 'openvino-ir-int8') return ovInt8
     return true

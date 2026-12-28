@@ -401,7 +401,10 @@ class SqlAlchemyAnomalyTrainingService:
             else:
                 outcome = self._fit(task.project_id, spec, attempt_dir, _on_progress, _is_cancelled)
 
+            from .trainer import compute_file_sha256
+
             checkpoint_key = f"{attempt_prefix}/{outcome.checkpoint_path.name}"
+            checkpoint_sha256 = compute_file_sha256(outcome.checkpoint_path)
             metadata_key = f"{attempt_prefix}/{outcome.metadata_path.name}"
             metrics_key = f"{attempt_prefix}/{outcome.metrics_path.name}"
             fit_metrics = outcome.metrics.get("fit_metrics", {})
@@ -438,6 +441,7 @@ class SqlAlchemyAnomalyTrainingService:
                         "input_size": outcome.metadata.to_model_input_spec().spatial_size.to_payload(),
                         "model_input_spec": outcome.metadata.input_spec,
                         "input_spec": outcome.metadata.input_spec,
+                        "checkpoint_sha256": checkpoint_sha256,
                         "anomaly_artifact": {
                             "schema_version": outcome.metadata.schema_version,
                             "model_type": outcome.metadata.model_type,

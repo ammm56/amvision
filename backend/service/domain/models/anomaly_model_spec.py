@@ -372,6 +372,45 @@ ANOMALY_MODEL_SPECS: Final[dict[str, AnomalyModelSpec]] = {
 }
 
 
+# 附加精度按实机验收的模型规格开放。训练 AMP、权重压缩与部署精度互不推导。
+_VERIFIED_FP16_SCALES = {
+    PATCHCORE_MODEL_TYPE: {"default"},
+    MH_PATCHCORE_MODEL_TYPE: {"default"},
+    FRE_MODEL_TYPE: {"default"},
+    INP_FORMER_MODEL_TYPE: {"small", "base", "large"},
+    DINOMALY_MODEL_TYPE: {"small", "base", "large"},
+    SUPERSIMPLENET_MODEL_TYPE: {"default"},
+    EFFICIENT_AD_MODEL_TYPE: {"small", "medium"},
+    FOUNDAD_MODEL_TYPE: {"dinov2-small", "dinov2-base", "dinov2-large", "dinov3-base"},
+    GLASS_MODEL_TYPE: {"default"},
+}
+
+
+def anomaly_runtime_precisions(model_type: str, model_scale: str) -> dict[str, list[str]]:
+    """返回单个模型规格可交付的后端和精度，供转换、部署与工作台共用。"""
+    name, scale = model_type.strip().lower(), model_scale.strip().lower()
+    spec = ANOMALY_MODEL_SPECS.get(name)
+    if spec is None or scale not in spec.supported_scales:
+        return {}
+    backends = {"pytorch": ["fp32"]}
+    if spec.supports_build_format(ONNX_BUILD_FORMAT):
+        backends["onnxruntime"] = ["fp32"]
+    for fmt, backend in ((OPENVINO_IR_BUILD_FORMAT, "openvino"), (TENSORRT_ENGINE_BUILD_FORMAT, "tensorrt")):
+        if spec.supports_build_format(fmt):
+            backends[backend] = ["fp32"]
+            if scale in _VERIFIED_FP16_SCALES.get(name, ()):
+                backends[backend].append("fp16")
+    return backends
+
+
+def build_anomaly_precision_catalog() -> dict[str, dict[str, dict[str, list[str]]]]:
+    """按模型、规格、后端下发精度清单。"""
+    return {
+        name: {scale: anomaly_runtime_precisions(name, scale) for scale in spec.supported_scales}
+        for name, spec in ANOMALY_MODEL_SPECS.items()
+    }
+
+
 def get_anomaly_model_spec(model_type: str) -> AnomalyModelSpec | None:
     """按 ``model_type`` 查询异常检测模型规格。"""
 

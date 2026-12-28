@@ -70,6 +70,7 @@
 
     <DeploymentCreateWizard
       v-if="createWizardOpen"
+      :anomaly-precisions="sessionStore.bootstrap?.capabilities?.anomaly_runtime_precisions"
       :initial-runtime-mode="runtimeMode"
       :runtime-mode-options="runtimeModeOptions"
       :project-name="selectedProjectName"
@@ -222,6 +223,7 @@
     />
 
     <DeploymentSourcePickerDialog
+      :anomaly-precisions="sessionStore.bootstrap?.capabilities?.anomaly_runtime_precisions"
       :open="deploymentSourcePickerOpen"
       :loading="sourceModelsLoading"
       :detail-loading="sourceModelDetailLoading"
@@ -533,6 +535,7 @@ import {
 } from '@/modules/models/services/model.service'
 import { useProjectStore } from '@/app/stores/project.store'
 import { useSessionStore } from '@/app/stores/session.store'
+import { anomalyPrecisionAllowed } from '../../models/anomaly-precision'
 import Button from '@/shared/ui/components/Button.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
 import ResourceCleanupPanel from '@/shared/ui/components/ResourceCleanupPanel.vue'
@@ -1561,6 +1564,10 @@ function formatTensorRtProfileRangeLines(profile: TensorRtOptimizationProfile): 
 
 function deploymentSourceUnavailableReason(selection: DeploymentSourceSelection): string {
   const runtimeBackend = selection.runtimeBackend.trim().toLowerCase()
+  if (selection.taskType === 'anomaly' && !anomalyPrecisionAllowed(
+    sessionStore.bootstrap?.capabilities?.anomaly_runtime_precisions,
+    selection.modelType, selection.modelScale, runtimeBackend, selection.runtimePrecision,
+  )) return zh.value ? '此模型与精度组合未通过验收' : 'This precision has not been validated for this model'
   if (runtimeBackend !== 'tensorrt') return ''
   const devices = sessionStore.bootstrap?.devices ?? null
   if (!hasCudaDevice(devices)) return t('deploymentOps.messages.tensorrtCudaUnavailable')

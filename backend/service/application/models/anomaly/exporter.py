@@ -36,6 +36,7 @@ from backend.service.application.runtime.support.tensorrt_runtime import (
 )
 from backend.service.domain.models.anomaly_model_spec import (
     ANOMALYVFM_MODEL_TYPE,
+    FOUNDAD_MODEL_TYPE,
     get_anomaly_model_spec,
 )
 
@@ -72,7 +73,13 @@ class AnomalyExportWrapper(nn.Module):
         """执行纯前向推理并规整输出形状为 ``([B], [B, 1, H, W])``。"""
 
         output = self.model(image)
-        pred_score = output.pred_score.to(dtype=torch.float32).reshape(-1)
+        # 已符合输出契约时保留原始输出边，避免 TensorRT 在归约与冗余的
+        # Cast / Reshape 之间插入 FP16 重排，使大于 65504 的分数溢出。
+        pred_score = output.pred_score
+        if pred_score.dtype != torch.float32:
+            pred_score = pred_score.float()
+        if pred_score.ndim != 1:
+            pred_score = pred_score.reshape(-1)
         anomaly_map = output.anomaly_map.to(dtype=torch.float32)
         if anomaly_map.ndim == 2:
             anomaly_map = anomaly_map.unsqueeze(0).unsqueeze(0)
@@ -186,6 +193,27 @@ def export_anomaly_to_onnx(
     }
 
 
+def _fold_uniform_reduction_scales(model: Any) -> None:
+    """避免 OpenVINO CPU 将归约后的等值向量缩放错误融合，保持原广播形状。"""
+    from openvino import opset13 as ops
+
+    for node in model.get_ordered_ops():
+        if node.get_type_name() not in {"Multiply", "Divide"}:
+            continue
+        source, scale = (node.input_value(i) for i in range(2))
+        if source.get_node().get_type_name() != "ReduceSum" or scale.get_node().get_type_name() != "Constant":
+            continue
+        # 不改变靠常量扩维的算子，也不折叠逐通道系数。
+        if source.partial_shape.is_dynamic or source.shape != node.output(0).shape:
+            continue
+        values = scale.get_node().data
+        if values.dtype != np.float32 or values.size <= 1:
+            continue
+        value = values.flat[0]
+        if np.isfinite(value) and value != 0 and np.all(values == value):
+            node.input(1).replace_source_output(ops.constant(np.asarray(value)).output(0))
+
+
 def export_anomaly_to_openvino_ir(
     *,
     checkpoint_path: Path,
@@ -222,6 +250,7 @@ def export_anomaly_to_openvino_ir(
             optimize=False,
         )
         ov_model = ov.convert_model(str(temp_onnx))
+        _fold_uniform_reduction_scales(ov_model)
         ov.save_model(
             ov_model,
             str(output_xml_path),
@@ -302,14 +331,17 @@ def _tensorrt_onnx_bytes(path: Path) -> bytes:
     return model.SerializeToString()
 
 
-def _protect_anomaly_reductions(network: Any, config: Any, trt: Any) -> None:
-    """保护大范围归约、连续矩阵乘法及紧随的归一化，避免缩放前溢出。"""
+def _protect_anomaly_reductions(
+    network: Any, config: Any, trt: Any, *, protect_softmax: bool = False
+) -> None:
+    """保护大范围归约、连续矩阵乘法及经验证有精度损失的注意力归一化。"""
     products: set[str] = set()
     large: set[str] = set()
     kinds = trt.LayerType
     for i in range(network.num_layers):
         layer = network.get_layer(i)
-        if layer.type not in (kinds.REDUCE, kinds.MATRIX_MULTIPLY, kinds.UNARY, kinds.ELEMENTWISE):
+        softmax = protect_softmax and layer.type == kinds.SOFTMAX
+        if not softmax and layer.type not in (kinds.REDUCE, kinds.MATRIX_MULTIPLY, kinds.UNARY, kinds.ELEMENTWISE):
             continue
         output = layer.get_output(0)
         if output.dtype != trt.float32:
@@ -320,10 +352,11 @@ def _protect_anomaly_reductions(network: Any, config: Any, trt: Any) -> None:
             products.add(output.name)
             if not chained:
                 continue
-        elif layer.type != kinds.REDUCE and not inputs & large:
+        elif not softmax and layer.type != kinds.REDUCE and not inputs & large:
             continue
         # 单独保留归约输出仍会在进入下一层时转成 FP16，需覆盖紧随的乘法和倒数。
-        large.add(output.name)
+        if not softmax:
+            large.add(output.name)
         layer.precision = trt.float32
         layer.set_output_type(0, trt.float32)
         config.set_flag(trt.BuilderFlag.OBEY_PRECISION_CONSTRAINTS)
@@ -408,7 +441,11 @@ def export_anomaly_to_tensorrt_engine(
             config.clear_flag(trt.BuilderFlag.TF32)
         if normalized_precision != "fp32":
             config.set_flag(trt.BuilderFlag.FP16)
-            _protect_anomaly_reductions(network, config, trt)
+            # DINOv3 的半精度注意力会显著改变特征分布。只约束 Softmax，不改变标定和模型。
+            _protect_anomaly_reductions(
+                network, config, trt,
+                protect_softmax=metadata.model_type == FOUNDAD_MODEL_TYPE and metadata.model_scale == "dinov3-base",
+            )
         if normalized_precision == "int8":
             config.set_flag(trt.BuilderFlag.INT8)
             calibrator = _make_int8_calibrator_class(trt)(batches=calibration_batches)

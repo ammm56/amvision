@@ -95,6 +95,9 @@ class SystemBootstrapCapabilitiesContract(BaseModel):
         default_factory=dict,
         description="按 task_type 汇总的平台模型分类列表",
     )
+    anomaly_runtime_precisions: dict[str, dict[str, dict[str, list[str]]]] = Field(
+        default_factory=dict, description="异常检测模型、规格及运行后端已验证的部署精度"
+    )
     training_export_formats_by_task_and_model_type: dict[
         str,
         dict[str, list[str]],

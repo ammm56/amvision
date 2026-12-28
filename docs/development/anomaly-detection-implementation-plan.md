@@ -249,7 +249,7 @@ Phase 0 同步任务：更新 `data/files/models/pretrained/anomaly/inventory.js
   - `efficient-ad`：teacher / student / autoencoder 及内部归一化参数固化在导出图中；外部输入保持 `[0, 1]`。
   - `supersimplenet`：导出时仅保留推理路径（去除训练期异常特征合成噪声分支）。
   - `dinomaly`：使用 `torch.topk(..., sorted=False)` 替代 `torch.sort`，固定输入宽高为 14 倍数。
-  - ONNX opset 默认 `17`（支持动态 batch 或显式静态 batch）；OpenVINO IR 支持 FP32 / FP16；TensorRT 支持 FP32 / FP16 及基于目标数据集正常图校准集的 INT8 量化。
+  - ONNX opset 默认 `17`，支持动态 batch 或静态 batch。OpenVINO IR 与 TensorRT 按[精度验收清单](../api/anomaly.md#转换与部署)开放 FP32、FP16。INT8 仅用于离线对照。
 
 ### 6.2 `metadata.json` (`amvar.anomaly-artifact.v1`) 完整 Schema
 

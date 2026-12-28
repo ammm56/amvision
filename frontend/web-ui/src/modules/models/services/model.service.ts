@@ -852,9 +852,9 @@ function buildAnomalyConversionTarget(target: ConversionTargetKey): {
   if (target === 'openvino-ir-fp16') return { target_format: 'openvino-ir', precision: 'fp16' }
   if (target === 'tensorrt-engine-fp32') return { target_format: 'tensorrt-engine', precision: 'fp32' }
   if (target === 'tensorrt-engine-fp16') return { target_format: 'tensorrt-engine', precision: 'fp16' }
-  if (target === 'tensorrt-engine-int8') return { target_format: 'tensorrt-engine', precision: 'int8' }
   if (target === 'onnx-optimized') return { target_format: 'onnx-optimized', precision: 'fp32' }
-  return { target_format: 'onnx', precision: 'fp32' }
+  if (target === 'onnx') return { target_format: 'onnx', precision: 'fp32' }
+  throw new Error('异常检测暂不支持此转换格式或精度')
 }
 
 export async function createModelConversionTask(input: ModelConversionTaskCreateInput, submissionId?: string): Promise<ModelConversionTaskSubmissionResponse> {

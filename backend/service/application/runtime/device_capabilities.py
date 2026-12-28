@@ -46,6 +46,14 @@ def validate_runtime_target_available(runtime_target: Any) -> None:
 
     runtime_backend = _normalize(getattr(runtime_target, "runtime_backend", ""))
     device_name = _normalize(getattr(runtime_target, "device_name", ""))
+    if getattr(runtime_target, "task_type", None) == "anomaly":
+        from backend.service.application.models.anomaly.precision import (
+            require_anomaly_precision,
+        )
+
+        require_anomaly_precision(
+            runtime_target.model_type, runtime_target.model_scale, runtime_backend, runtime_target.runtime_precision
+        )
     validate_runtime_device(runtime_target)
     if runtime_backend == "tensorrt":
         _require_importable_module(

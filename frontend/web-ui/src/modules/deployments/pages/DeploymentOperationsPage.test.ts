@@ -544,6 +544,7 @@ describe('DeploymentOperationsPage', () => {
       websocket_query_token_enabled: true,
       default_project_id: 'project-1',
       projects: [],
+      capabilities: { anomaly_runtime_precisions: { patchcore: { default: { openvino: ['fp32'] } } } },
       features: {},
       limits: {},
       devices: {
@@ -1060,11 +1061,15 @@ describe('DeploymentOperationsPage', () => {
   })
 
   it('keeps nested anomaly thresholds and prevents blank or invalid overrides', async () => {
-    const source: DeploymentSourceModelSummary = { ...detectionSourceModel, model_id: 'patchcore-id', model_name: 'PatchCore', task_type: 'anomaly', model_type: 'patchcore' }
+    const source: DeploymentSourceModelSummary = { ...detectionSourceModel, model_id: 'patchcore-id', model_name: 'PatchCore', task_type: 'anomaly', model_type: 'patchcore', model_scale: 'default' }
     vi.mocked(listDeploymentSourceModels).mockResolvedValue([source])
     vi.mocked(getDeploymentSourceModelDetail).mockResolvedValue({
       ...openvinoSourceModelDetail,
       ...source,
+      builds: [
+        { ...openvinoSourceModelDetail.builds[0], runtime_precision: 'fp32' },
+        { ...openvinoSourceModelDetail.builds[0], model_build_id: 'old-build', runtime_precision: 'int8' },
+      ],
       versions: [{
         model_version_id: 'model-version-1',
         version_number: 1, source_kind: 'training', file_ids: [], files: [],
@@ -1078,6 +1083,7 @@ describe('DeploymentOperationsPage', () => {
     await picker.findAll('button').find(b => b.text().includes('异常检测'))!.trigger('click')
     await flushPromises()
     expect(vi.mocked(listDeploymentSourceModels).mock.calls.at(-1)?.[1]).toBe('anomaly')
+    expect(picker.get('button[title*="未通过验收"]').attributes('disabled')).toBeDefined()
     await picker.findAll('button').find(b => b.text().includes('用于部署'))!.trigger('click')
     await flushPromises()
     await clickButtonByText(wrapper, '下一步')

@@ -208,10 +208,6 @@
           :dataset-exports="datasetExports ?? []"
           @update:model-value="$emit('update:tensorRtInt8', $event)"
         />
-        <p v-else-if="int8Enabled && selectedTaskType === 'anomaly'" class="conversion-parameters__hint">
-          <Info :size="16" aria-hidden="true" />
-          {{ zh ? 'TensorRT INT8 使用原训练集中的正常图片校准。缺少这些图片时，请选择 FP16 或 FP32。' : 'TensorRT INT8 requires normal images from the original training split. If unavailable, select FP16 or FP32.' }}
-        </p>
         <Int8SampleFields
           v-else-if="openVinoInt8Enabled && openVinoInt8"
           :model-value="openVinoInt8" :dataset-exports="datasetExports ?? []" :zh="zh"
@@ -469,6 +465,13 @@ const targetOptionLabel = computed(() => {
   return zh.value ? '精度' : 'Precision'
 })
 const conversionParameterHint = computed(() => {
+  if (props.selectedTaskType === 'anomaly' && selectedTargetGroup.value !== 'onnx') {
+    const fp16 = selectedTargetOptions.value.some(option => option.value.endsWith('-fp16'))
+    if (!fp16) return zh.value ? '此模型规格当前仅验证了 FP32。' : 'Only FP32 has been validated for this model variant.'
+    return selectedTargetGroup.value === 'openvino'
+      ? (zh.value ? 'FP16 压缩权重，计算精度由设备决定。INT8 尚未通过验收。' : 'FP16 compresses weights. Compute precision depends on the device. INT8 is not validated.')
+      : (zh.value ? 'INT8 在异常检测验证中出现误报，暂不开放。' : 'INT8 is unavailable due to false positives in validation.')
+  }
   if (selectedTargetGroup.value === 'onnx') return zh.value
     ? '此转换生成单个 ONNX 文件。输入宽高沿用来源模型，目标运行环境须支持所选 Opset。'
     : 'This conversion produces one ONNX file. Input width and height follow the source model. The target runtime must support the selected Opset.'

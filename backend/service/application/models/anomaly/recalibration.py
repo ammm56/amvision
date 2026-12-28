@@ -49,7 +49,7 @@ def _source(service, project_id, model_version_id, dataset_version_id):
     with closing(
         SqlAlchemyUnitOfWork(service.session_factory.create_session())
     ) as unit:
-        _, model, checkpoint, meta = resolve_anomaly_source(
+        version, model, checkpoint, meta = resolve_anomaly_source(
             unit, storage, project_id, model_version_id
         )
         dataset = calibration_dataset(unit, project_id, dataset_version_id)
@@ -61,12 +61,12 @@ def _source(service, project_id, model_version_id, dataset_version_id):
         metadata.model_scale,
     ):
         raise InvalidRequestError("模型标定信息与登记的算法或规格不符")
-    return model, checkpoint.storage_uri, metadata, dataset
+    return model, checkpoint.storage_uri, metadata, dataset, version.metadata.get("checkpoint_sha256")
 
 
 def calibration_spec(service, project_id, model_version_id, dataset_version_id):
     """锁定来源版本和数据修订，输入契约一律取自原模型。"""
-    model, _, meta, dataset = _source(
+    model, _, meta, dataset, _ = _source(
         service, project_id, model_version_id, dataset_version_id
     )
     return {
@@ -102,6 +102,7 @@ def run_recalibration(service, project_id, spec, prefix, progress, cancelled):
         _predict_tiled_samples_raw,
         load_anomaly_torch_checkpoint,
         resolve_torch_device,
+        verify_file_sha256,
     )
 
     start = monotonic()
@@ -110,7 +111,7 @@ def run_recalibration(service, project_id, spec, prefix, progress, cancelled):
     device = resolve_torch_device("cpu")
     scores, maps, labels, masks = [], [], [], []
     with content_access(storage, version_id):
-        model, key, meta, dataset = _source(
+        model, key, meta, dataset, expected_sha256 = _source(
             service, project_id, spec["model_version_id"], version_id
         )
         require_revision(dataset, spec["content_revision"])
@@ -122,6 +123,8 @@ def run_recalibration(service, project_id, spec, prefix, progress, cancelled):
         checkpoint_key = f"{prefix}/model_checkpoint.pt"
         storage.copy_object(key, checkpoint_key)
         checkpoint = storage.resolve_filesystem_path(checkpoint_key)
+        if expected_sha256:
+            verify_file_sha256(checkpoint, expected_sha256)
         network, payload = load_anomaly_torch_checkpoint(
             checkpoint,
             device=device,

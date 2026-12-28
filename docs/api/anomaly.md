@@ -138,7 +138,20 @@ python -m scripts.benchmark_patchcore_mvtec --category .\datasets\mvtec\toothbru
 
 PatchCore 在 CUDA 训练时将各批原始特征暂存于主机内存，按块投影后在显卡上筛选核心集。输入尺寸增加会同时增加主机内存开销和建库耗时。
 
-`POST /anomaly/conversion-tasks` 接收 `project_id`、`source_model_version_id` 和 `target_format`。支持转换的模型可选择 `onnx`、`onnx-optimized`、`openvino-ir` 或 `tensorrt-engine`。使用 `GET /anomaly/conversion-tasks/{task_id}` 查询结果。TensorRT INT8 校准只使用原数据集训练划分中的正常图片。
+`POST /anomaly/conversion-tasks` 接收 `project_id`、`source_model_version_id`、`target_format` 和 `precision`。支持转换的模型可选择 `onnx`、`onnx-optimized`、`openvino-ir` 或 `tensorrt-engine`。使用 `GET /anomaly/conversion-tasks/{task_id}` 查询结果。
+
+工作台读取系统启动响应中的 `capabilities.anomaly_runtime_precisions[model_type][model_scale][runtime_backend]`。列表表示已开放精度，部署仍需满足本机设备和运行库条件。工作流转换节点、API、部署包导入和实例启动使用同一规则，不自动替换显式请求的精度。
+
+| 模型规格 | PyTorch | ONNX Runtime | OpenVINO | TensorRT |
+| --- | --- | --- | --- | --- |
+| PatchCore、MH-PatchCore、FRE、SuperSimpleNet、GLASS 的 default | FP32 | FP32 | FP32、FP16 | FP32、FP16 |
+| EfficientAD small / medium，Dinomaly、INP-Former 的 small / base / large | FP32 | FP32 | FP32、FP16 | FP32、FP16 |
+| FoundAD dinov2-small / dinov2-base / dinov2-large / dinov3-base | FP32 | FP32 | FP32、FP16 | FP32、FP16 |
+| AnomalyVFM | FP32 运行契约 | 不支持 | 不支持 | 不支持 |
+
+OpenVINO FP16 是权重压缩，CPU 计算精度由插件决定。TensorRT FP16 对可能溢出的归约、连续矩阵乘法和紧随的归一化保留浮点计算范围。FP16 的分数和边界可能与 FP32 有差异。INT8 在实测中出现误报和定位退化，未开放生产转换和部署。既有 INT8 记录保留供检查，需重新选择通过验收的产物。
+
+MH-PatchCore 的 OpenVINO IR 和 FoundAD dinov3-base 的 TensorRT FP16 旧构建需要重新转换。前者修复归约后的等值缩放，后者保留 Softmax 的 FP32 精度。新训练版本记录检查点 SHA-256，评估、重新标定和转换时如发现不一致会停止任务。已有版本缺少摘要时不追补。详见[逐规格部署复测](../architecture/workflows/workflow-recovery-plan.md#当前进度)。
 
 TensorRT 10 单次 TopK 最多取 3840 个值。热图按固定数量取最大值并求均值、且下游不使用索引时，构建器会对超限操作分段取值，按索引排除已选像素，保留原始数量与同分像素。仅 TensorRT 构建使用此转换，ONNX 和 OpenVINO 产物不变。已生成引擎不会被改写。
 

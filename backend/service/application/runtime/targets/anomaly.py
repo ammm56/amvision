@@ -8,6 +8,9 @@ from backend.service.application.errors import InvalidRequestError
 from backend.service.application.models.anomaly.artifact_metadata import (
     read_anomaly_artifact_metadata,
 )
+from backend.service.application.models.anomaly.precision import (
+    require_anomaly_precision,
+)
 from backend.service.application.models.catalog.anomaly_pretrained_catalog import (
     SqlAlchemyAnomalyModelService,
 )
@@ -58,6 +61,9 @@ class SqlAlchemyAnomalyRuntimeTargetResolver(SqlAlchemyRuntimeTargetResolver):
         """解析基础快照后，强制核验并固化 ``metadata.json`` 引用与版本默认阈值。"""
 
         snapshot = super().resolve_target(request)
+        require_anomaly_precision(
+            snapshot.model_type, snapshot.model_scale, snapshot.runtime_backend, snapshot.runtime_precision
+        )
         uow = SqlAlchemyUnitOfWork(self.session_factory.create_session())
         try:
             files = uow.model_files.list_model_files(

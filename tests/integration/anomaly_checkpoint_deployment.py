@@ -64,6 +64,9 @@ def export(root: Path, backend: str, precision: str = "fp32") -> None:
         "metadata_path": root / "metadata.json",
     }
     record = {k: digest(v) for k, v in args.items()}
+    trained = json.loads((root / "trained.json").read_text(encoding="utf-8"))
+    if trained["sha256"] != record["checkpoint_path"]:
+        raise ValueError("检查点与训练记录的 SHA-256 不一致，已停止转换")
     record["precision"] = precision
     batches = None
     if precision == "int8":
@@ -72,8 +75,6 @@ def export(root: Path, backend: str, precision: str = "fp32") -> None:
             int8_training_images,
         )
 
-        trained = json.loads((root / "trained.json").read_text(encoding="utf-8"))
-        assert trained["sha256"] == record["checkpoint_path"]
         _, bundle = _version_bundle(trained["dataset"])
         paths = int8_training_images(bundle)
         assert not set(paths).intersection(
@@ -160,12 +161,19 @@ def deploy(
     metrics = json.loads((root / "training_metrics.json").read_text(encoding="utf-8"))[
         "fit_metrics"
     ]
-    metric = metrics["checkpoint_selection"]
-    if metric not in {"image_auroc", "pixel_f1"}:
-        raise ValueError("此验收需要按独立验证集选出的权重")
-    epoch = max(metrics["validation_history"], key=lambda row: row[metric])["epoch"]
-    assert epoch == metrics["checkpoint_epoch"]
+    if metadata.model_type in {"patchcore", "mh-patchcore"}:
+        # 特征库只拟合一次，没有训练轮次可以选择。
+        epoch = 1
+    else:
+        metric = metrics["checkpoint_selection"]
+        if metric not in {"image_auroc", "pixel_f1"}:
+            raise ValueError("此验收需要按独立验证集选出的权重")
+        epoch = max(metrics["validation_history"], key=lambda row: row[metric])["epoch"]
+        assert epoch == metrics["checkpoint_epoch"]
     weight_hash, metadata_hash = digest(ckpt), digest(meta)
+    trained = json.loads((root / "trained.json").read_text(encoding="utf-8"))
+    if (trained["dataset"], trained["sha256"]) != (version_id, weight_hash):
+        raise ValueError("数据集版本或检查点 SHA-256 与训练记录不一致，已停止部署")
     build = None
     if backend != "pytorch":
         record = json.loads((folder / f"{backend}.json").read_text(encoding="utf-8"))
@@ -313,6 +321,32 @@ def deploy(
             manager.stop()
 
 
+def check_fp16_parity(rows: list[dict]) -> None:
+    """检查同后端精度变化，避免两份退化输出因判定相同而通过。"""
+    from sklearn.metrics import roc_auc_score
+
+    labels = [int(r["label"]) for r in rows]
+    if {int(r["label"]) for r in rows if r["pred"] == r["label"]} != {0, 1}:
+        raise AssertionError("正常与异常样本均须有正确判定")
+    if any(r["changed"] for r in rows):
+        raise AssertionError("FP16 改变了整图判定")
+    if any(int(r["fp32_tp"]) and not int(r["tp"]) for r in rows):
+        raise AssertionError("FP16 丢失已命中的标注区域")
+
+    def metrics(prefix: str) -> tuple[float, float]:
+        """按全部原图的像素累计 F1，按原始分数计算整图 AUROC。"""
+        tp, fp, fn = (sum(int(r[prefix + key]) for r in rows) for key in ("tp", "fp", "fn"))
+        if not tp:
+            raise AssertionError("没有命中任何标注区域")
+        auc = roc_auc_score(labels, [float(r[prefix + "raw"]) for r in rows])
+        return 2 * tp / (2 * tp + fp + fn), float(auc)
+
+    ref_f1, ref_auc = metrics("fp32_")
+    f1, auc = metrics("")
+    if abs(f1 - ref_f1) > 0.01 or ref_auc - auc > 0.01:
+        raise AssertionError(f"FP16 超出验收范围，像素 F1 {ref_f1} → {f1}，整图 AUROC {ref_auc} → {auc}")
+
+
 def compare(root: Path, precision: str = "fp32", target: str | None = None) -> None:
     """逐图比较真实输出。掩膜逐像素异或，热图按返回的 8 位灰度值统计。"""
     import numpy as np
@@ -336,6 +370,7 @@ def compare(root: Path, precision: str = "fp32", target: str | None = None) -> N
             rows[backend] = list(csv.DictReader(stream))
     baseline = rows[reference]
     assert baseline and len({r["sample"] for r in baseline}) == len(baseline)
+    assert all(r["precision"] == "fp32" for r in baseline)
     assert all(len(group) == len(baseline) for group in rows.values())
     details = []
     for index, ref in enumerate(baseline, start=1):
@@ -371,6 +406,8 @@ def compare(root: Path, precision: str = "fp32", target: str | None = None) -> N
                     **r,
                     "changed": int(ref["pred"] != r["pred"]),
                     "fp32_pred": ref["pred"],
+                    "fp32_raw": ref["raw"],
+                    "fp32_session_ms": ref["session_ms"],
                     "fp32_score": ref["score"],
                     "fp32_elapsed_ms": ref["elapsed_ms"],
                     "fp32_tp": ref["tp"],
@@ -390,6 +427,8 @@ def compare(root: Path, precision: str = "fp32", target: str | None = None) -> N
     changes = sum(d["changed"] for d in details)
     largest = max(d["score_abs"] for d in details)
     print(root.name, len(details), "判定差异", changes, "最大分差", largest)
+    if precision == "fp16":
+        check_fp16_parity(details)
     if precision == "fp32" and (changes or largest > 1e-3):
         raise AssertionError("判定或整图分差超出验收范围，详见 comparison.csv")
 

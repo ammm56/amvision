@@ -59,8 +59,11 @@ def _normalize_raw_outputs(
             "异常检测模型输出与输入批次或热图维度不匹配",
             details={"batch_size": batch_size, "score_count": scores.size, "map_shape": list(amap.shape)},
         )
-    if not np.isfinite(scores).all() or not np.isfinite(amap).all():
-        raise ServiceConfigurationError("异常检测模型输出包含非有限分数或像素值")
+    # 归约遇到无效中间值时可能返回有限的浮点极值，不能将其归一化为有效判定。
+    limit = np.finfo(np.float32).max
+    for values in (scores, amap):
+        if not (values.size and values.min() > -limit and values.max() < limit):
+            raise ServiceConfigurationError("异常检测模型输出包含非有限值或已达到浮点极限，请核对转换产物")
     return np.ascontiguousarray(scores, dtype=np.float32), np.ascontiguousarray(amap, dtype=np.float32)
 
 

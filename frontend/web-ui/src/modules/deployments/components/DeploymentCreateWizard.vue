@@ -642,9 +642,11 @@ import { formatDeploymentBackend, formatDeploymentDeviceName } from '../deployme
 import DeploymentRuntimeBadge from './DeploymentRuntimeBadge.vue'
 import TensorRtOutputField from './TensorRtOutputField.vue'
 import type { DeploymentSourceSelection } from './deployment-source.types'
+import { anomalyBuildIssue, type AnomalyPrecisionCatalog } from '../../models/anomaly-precision'
 import type { DeploymentRuntimeCapabilities, DeploymentRuntimeMode, TaskDeploymentInstance } from '../services/deployment.service'
 
 const props = defineProps<{
+  anomalyPrecisions?: AnomalyPrecisionCatalog
   projectName?: string
   devices?: Record<string, unknown> | null
   wizardModels: DeploymentSourceModelSummary[]
@@ -908,6 +910,8 @@ const versionBuilds = computed(() => {
 })
 
 function buildReason(build: DeploymentSourceModelBuild): string {
+  const issue = anomalyBuildIssue(props.anomalyPrecisions, props.wizardSelectedModelDetail, build, zh.value)
+  if (issue) return issue
   const runtimeBackend = String(build.runtime_backend ?? '').trim().toLowerCase()
   if (runtimeBackend !== 'tensorrt') return ''
   if (!hasCudaDevice(props.devices)) return t('deploymentOps.sourcePicker.cudaUnavailable')
