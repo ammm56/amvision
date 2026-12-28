@@ -18,6 +18,7 @@ OPERATIONS = {
     "custom.amvar.system.model-deployment.stop": "system.model-deployment.stop",
     "custom.amvar.system.model-deployment.warmup": "system.model-deployment.warmup",
     "custom.amvar.system.model-conversion.submit": "system.model-conversion.submit",
+    "custom.amvar.system.model-recalibration.submit": "system.model-recalibration.submit",
     "custom.amvar.system.model-evaluation.package": "system.model-evaluation.package",
     "custom.amvar.system.model-evaluation.submit": "system.model-evaluation.submit",
     "custom.amvar.system.model-inference.submit": "system.model-inference.submit",

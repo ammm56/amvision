@@ -636,6 +636,14 @@ export async function createModelTrainingTask(input: ModelTrainingTaskCreateInpu
   })
 }
 
+export function recalibrateAnomalyVersion(projectId: string, modelVersionId: string, datasetVersionId: string, submissionId: string) {
+  return apiRequest<ModelTrainingTaskSubmissionResponse>('/models/anomaly/recalibration-tasks', {
+    method: 'POST',
+    body: { project_id: projectId, model_version_id: modelVersionId, dataset_version_id: datasetVersionId },
+    headers: { 'X-Model-Submission-Id': submissionId },
+  })
+}
+
 export type ModelSubmissionResult = { status: 'accepted' | 'not_created'; task_id: string | null }
 
 export function resolveModelSubmission(projectId: string, submissionId: string): Promise<ModelSubmissionResult> {

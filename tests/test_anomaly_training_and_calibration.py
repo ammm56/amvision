@@ -9,8 +9,10 @@ import numpy as np
 import pytest
 import torch
 from PIL import Image
+from torch.optim.optimizer import register_optimizer_step_pre_hook
 
 from backend.service.application.errors import InvalidRequestError
+from backend.service.application.models.anomaly import trainer
 from backend.service.application.models.anomaly.artifact_metadata import (
     AnomalyActiveThresholds,
     AnomalyArtifactMetadata,
@@ -959,3 +961,254 @@ def test_batch2_auto_batch_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
         del model
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "fit", "peak", "epsilon"),
+    [
+        ("dinomaly", trainer._fit_dinomaly, 2e-3, 1e-8),
+        ("inp-former", trainer._fit_inp_former, 1e-3, 1e-10),
+    ],
+)
+@pytest.mark.parametrize(("epochs", "batches"), [(1, 1), (2, 8)])
+def test_transformer_optimization_steps(algorithm, fit, peak, epsilon, epochs, batches):
+    """核对模型各自的优化器配置，短训练也必须走完预热和衰减。"""
+
+    class Probe(torch.nn.Module):
+        """故意以不同于训练顺序的顺序注册参数，验证优化器和裁剪使用的参数序列。"""
+
+        def __init__(self):
+            super().__init__()
+            self.encoder = torch.nn.Identity()
+            self.prototype_token = torch.nn.Linear(1, 1, bias=False)
+            self.aggregation = torch.nn.Linear(1, 1, bias=False)
+            self.decoder = torch.nn.Linear(1, 1, bias=False)
+            self.bottleneck = torch.nn.Linear(1, 1, bias=False)
+
+        def forward(self, images, **kwargs):
+            assert not self.encoder.training
+            return sum(p.sum() for p in self.parameters()) * images.mean()
+
+    steps = []
+
+    def observe(optimizer, _args, _kwargs):
+        """记录实际参数更新使用的学习率和数值稳定项。"""
+        params = optimizer.param_groups[0]["params"]
+        if algorithm == "inp-former":
+            assert [id(p) for p in params] == [
+                id(layer.weight) for layer in (
+                    model.bottleneck, model.decoder, model.aggregation, model.prototype_token,
+                )
+            ]
+        steps.append((optimizer.param_groups[0]["lr"], optimizer.defaults["eps"]))
+
+    model = Probe()
+    initial = model.bottleneck.weight.detach().clone()
+    config = trainer.AnomalyTrainingConfig(model_type=algorithm, max_epochs=epochs)
+    with register_optimizer_step_pre_hook(observe):
+        fit(
+            model, [{"image": torch.ones(1)}] * batches, device=torch.device("cpu"),
+            amp=trainer._transformer_amp(torch.device("cpu"), config.training_precision),
+            config=config, progress_cb=None, cancel_check=None,
+        )
+    assert len(steps) == epochs * batches
+    assert {eps for _, eps in steps} == {epsilon}
+    assert not torch.equal(initial, model.bottleneck.weight)
+    if len(steps) == 1:
+        assert steps[0][0] == pytest.approx(peak)
+    else:
+        assert steps[0][0] == 0
+        assert steps[3][0] == pytest.approx(peak)
+        assert 0 < steps[-1][0] < peak / 4
+
+
+@pytest.mark.parametrize("algorithm", ["dinomaly", "inp-former"])
+def test_transformer_execution_precision(algorithm):
+    """从公共请求到实际训练配置，拒绝不支持的精度，避免静默降级。"""
+    from backend.service.api.rest.v1.routes.training_execution_schemas import (
+        TrainingExecutionPolicyRequest,
+    )
+    from backend.service.application.models.anomaly.training_task_service import (
+        SqlAlchemyAnomalyTrainingService,
+    )
+
+    def requested(mode, dtype, device):
+        policy = TrainingExecutionPolicyRequest.model_validate({"amp": {"mode": mode, "dtype": dtype}})
+        config = SqlAlchemyAnomalyTrainingService._build_training_config(
+            model_type=algorithm, model_scale="small", max_epochs=10, batch_size=1,
+            input_size=(518, 518), extra_options={**policy.to_execution_options(), "device": device},
+        )
+        return config.training_precision
+
+    assert requested("auto", "auto", "cpu") == "auto"
+    assert requested("disabled", "auto", "cuda:0") == "fp32"
+    assert requested("enabled", "bf16", "cuda:0") == "bf16"
+    with pytest.raises(trainer.InvalidRequestError, match="BF16"):
+        requested("enabled", "bf16", "cpu")
+    with pytest.raises(trainer.InvalidRequestError, match="FP32"):
+        requested("enabled", "fp16", "cuda:0")
+    with pytest.raises(trainer.InvalidRequestError, match="BF16"):
+        trainer._transformer_amp(torch.device("cpu"), "bf16")
+    assert trainer._transformer_amp(torch.device("cpu"), "auto").precision == "fp32"
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_anomaly_probe_preserves_training_random_state(monkeypatch, fail):
+    """模拟含随机算子的探测，正常和失败退出都应保留训练随机序列。"""
+    from backend.service.application.models.anomaly import batch_probe
+
+    def probe(**kwargs):
+        assert kwargs["runtime_precision"] == "bf16"
+        torch.rand(12)
+        if fail:
+            raise RuntimeError("probe failed")
+        return 2
+
+    monkeypatch.setattr(batch_probe, "resolve_training_batch_size", probe)
+    before = torch.get_rng_state()
+    try:
+        batch_probe.resolve_anomaly_training_batch_size(
+            model_type="dinomaly", training_mode="unsupervised", model=torch.nn.Identity(),
+            device=torch.device("cpu"), input_size_hw=(518, 518), dataset_size=8,
+            batch_mode="auto", requested_batch_size=None, runtime_precision="bf16",
+        )
+    except RuntimeError as error:
+        assert fail and str(error) == "probe failed"
+    else:
+        assert not fail
+    assert torch.equal(torch.get_rng_state(), before)
+
+
+def test_inp_validation_tracks_epochs_without_changing_checkpoint(tmp_path: Path):
+    """插入中途验证后保留训练随机序列、最后一轮权重和独立验证记录。"""
+    bundle = _build_synthetic_mvtec_bundle(tmp_path / "series", train_normal=2, val_normal=1, val_anomaly=1)
+    checkpoints = []
+    for interval in (1, 5):
+        events = []
+        outcome = run_anomaly_training(
+            dataset_bundle=bundle,
+            config=AnomalyTrainingConfig(
+                model_type="inp-former", model_scale="small", input_width=224, input_height=224,
+                max_epochs=2, batch_size=1, device="cpu", evaluation_interval=interval,
+            ),
+            output_dir=tmp_path / str(interval), pretrained_root=PRETRAINED_ROOT,
+            progress_cb=lambda stage, pct, detail, target=events: target.append(detail),
+        )
+        metrics = outcome.metrics["fit_metrics"]
+        assert [e["train_metrics"]["loss"] for e in events if "train_metrics" in e] == metrics["epoch_losses"]
+        expected = [1, 2] if interval == 1 else [2]
+        assert [e["epoch"] for e in events if "validation_metrics" in e] == expected
+        assert [r["epoch"] for r in metrics["validation_history"]] == expected
+        assert metrics["checkpoint_epoch"] == 2
+        assert metrics["best_validation"] == max(metrics["validation_history"], key=lambda r: r["image_auroc"])
+        net, _ = load_anomaly_torch_checkpoint(outcome.checkpoint_path)
+        checkpoints.append(net.state_dict())
+    for name, tensor in checkpoints[0].items():
+        assert torch.equal(tensor, checkpoints[1][name]), name
+
+
+@pytest.mark.parametrize(("policy", "saved"), [("image_auroc", 1), ("pixel_f1", 2), ("last", 3)])
+def test_anomaly_checkpoint_selection_and_calibration(tmp_path, monkeypatch, policy, saved):
+    """三轮分别模拟整图最佳、像素最佳、末轮，核对权重、缓冲区、标定和提交参数。"""
+    from backend.service.api.rest.v1.routes.training_parameter_schemas import (
+        build_anomaly_training_parameters,
+    )
+    from backend.service.application.models.anomaly.training_task_service import (
+        SqlAlchemyAnomalyTrainingService,
+    )
+
+    bundle = _build_synthetic_mvtec_bundle(tmp_path / "split", train_normal=2, val_normal=1, val_anomaly=1)
+    model = torch.nn.Linear(1, 1)
+    model.register_buffer("iterations", torch.zeros(1))
+
+    def fit(net, loader, *, progress_cb, **kwargs):
+        for epoch in (1, 2, 3):
+            with torch.no_grad():
+                net.weight.fill_(epoch)
+                net.iterations.fill_(epoch)
+            progress_cb("training", 20 * epoch, {"epoch": epoch, "max_epochs": 3, "train_loss": 1 / epoch})
+        return {"epochs_completed": 3}
+
+    def predict(net, dataset, **kwargs):
+        epoch = int(net.iterations.item())
+        assert net.weight.item() == epoch
+        labels = [int(item.is_anomaly) for item in dataset.samples]
+        scores = [epoch * 10 + (1 - y if epoch == 3 else y) for y in labels]
+        masks = [np.asarray(item["mask"]).astype(bool) if item["label"] else None for item in dataset]
+        maps = [np.zeros((224, 224), dtype=np.float32) if mask is None else
+                np.roll(mask.reshape(224, 224).astype(np.float32), 0 if epoch == 2 else 100, axis=0)
+                for mask in masks]
+        return scores, maps, labels, masks
+
+    monkeypatch.setattr(trainer, "build_anomaly_torch_model", lambda **kw: (model, {}))
+    monkeypatch.setattr(trainer, "_fit_inp_former", fit)
+    monkeypatch.setattr(trainer, "_predict_dataset_raw", predict)
+    params = build_anomaly_training_parameters(
+        model_type="inp-former", value={"model": {"checkpoint_selection": policy}},
+    )
+    config = SqlAlchemyAnomalyTrainingService._build_training_config(
+        model_type="inp-former", model_scale="small", input_size=(224, 224), max_epochs=3, batch_size=1,
+        extra_options={**params.to_execution_options(), "device": "cpu", "evaluation_interval": 1},
+    )
+    result = run_anomaly_training(
+        dataset_bundle=bundle, config=config, output_dir=tmp_path / "out", pretrained_root=PRETRAINED_ROOT,
+    )
+    fit_metrics = result.metrics["fit_metrics"]
+    assert fit_metrics["checkpoint_epoch"] == saved
+    assert fit_metrics["best_validation"]["epoch"] == (2 if policy == "pixel_f1" else 1)
+    assert result.metadata.raw_calibration.image_min == saved * 10
+    state = torch.load(result.checkpoint_path, map_location="cpu", weights_only=True)["state_dict"]
+    assert state["weight"].item() == state["iterations"].item() == saved
+
+
+def test_checkpoint_selection_rejects_missing_validation_before_queue(monkeypatch):
+    """实际样本缺类或导出不含验证集时，不应创建训练任务。"""
+    from unittest.mock import Mock
+
+    from backend.service.application.models.anomaly import (
+        training_task_service as service,
+    )
+
+    uow = Mock()
+    monkeypatch.setattr(service, "SqlAlchemyUnitOfWork", lambda session: uow)
+    version = uow.datasets.get_dataset_version.return_value
+    version.project_id, version.task_type = "p", "anomaly"
+    version.metadata = {"split_counts": {"val": 2}}
+    version.samples = [
+        Mock(split="val", sample_id="n", metadata={"sample_media": {"label": "normal"}}),
+        Mock(split="test", sample_id="a", metadata={"sample_media": {"label": "anomaly"}}),
+    ]
+    export = uow.dataset_exports.get_dataset_export.return_value
+    export.project_id, export.task_type, export.status = "p", "anomaly", "completed"
+    export.split_names = ("train", "test")
+    api = service.SqlAlchemyAnomalyTrainingService(session_factory=Mock(), dataset_storage=Mock())
+    for source in ({"dataset_export_id": "e"}, {"dataset_version_id": "v"}):
+        request = service.AnomalyTrainingTaskRequest(
+            project_id="p", model_type="inp-former", model_scale="small", output_model_name="trial",
+            extra_options={"checkpoint_selection": "image_auroc"}, **source,
+        )
+        with pytest.raises(trainer.InvalidRequestError, match="val 验证集"):
+            api.submit_training_task(request, created_by="user")
+
+
+def test_checkpoint_selection_requires_independent_validation(tmp_path):
+    """缺少有效掩膜或验证集与测试集重叠时不允许误用末轮权重。"""
+    from dataclasses import replace
+
+    bundle = _build_synthetic_mvtec_bundle(tmp_path / "split", include_masks=False)
+    config = AnomalyTrainingConfig(
+        model_type="inp-former", model_scale="small", max_epochs=2, device="cpu",
+        evaluation_interval=1, checkpoint_selection="pixel_f1",
+    )
+    with pytest.raises(trainer.InvalidRequestError, match="非空区域标注"):
+        run_anomaly_training(dataset_bundle=bundle, config=config, output_dir=tmp_path, pretrained_root=PRETRAINED_ROOT)
+    with pytest.raises(trainer.InvalidRequestError, match="重复样本"):
+        run_anomaly_training(
+            dataset_bundle=replace(bundle, test=bundle.val), config=replace(config, checkpoint_selection="image_auroc"),
+            output_dir=tmp_path, pretrained_root=PRETRAINED_ROOT,
+        )
+    with pytest.raises(trainer.InvalidRequestError, match="验证间隔"):
+        run_anomaly_training(
+            dataset_bundle=bundle, config=replace(config, evaluation_interval=2),
+            output_dir=tmp_path, pretrained_root=PRETRAINED_ROOT,
+        )

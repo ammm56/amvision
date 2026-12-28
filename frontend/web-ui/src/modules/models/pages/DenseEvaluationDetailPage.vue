@@ -59,7 +59,10 @@
           <h2>{{ zh ? '像素级 AUROC' : 'Pixel AUROC' }}</h2>
           <strong>{{ metric(report.pixel_auroc) }}</strong>
           <p>Pixel F1 {{ metric(report.pixel_f1) }} · AUPRO@0.30 {{ metric(report.aupro_030 ?? report.aupro?.['0.30']) }} · AUPIMO {{ metric(report.aupimo) }}</p>
-          <p>{{ zh ? '含掩膜样本' : 'Masked samples' }} {{ report.pixel_sample_count ?? '—' }}</p>
+          <p v-if="report.mask_overlap" :title="maskOverlapHint">
+            {{ zh ? '掩膜命中' : 'Mask hits' }} {{ report.mask_overlap.hits }} / {{ report.mask_overlap.total }}
+          </p>
+          <p v-else>{{ zh ? '含掩膜样本' : 'Masked samples' }} {{ report.pixel_sample_count ?? '—' }}</p>
         </article>
         <article class="resource-section">
           <h2>{{ zh ? '本次评估阈值与混淆矩阵' : 'Evaluation thresholds and confusion matrix' }}</h2>
@@ -138,6 +141,7 @@
             <span v-if="!semantic && sample.response_iou != null">{{ zh ? '过阈区域与标注 IoU' : 'Response IoU' }} · {{ (sample.response_iou * 100).toFixed(2) }}%</span>
             <span v-if="!semantic && sample.peak_in_truth != null">{{ zh ? '响应峰值' : 'Peak' }} · {{ sample.peak_in_truth ? (zh ? '标注内' : 'Inside mask') : (zh ? '标注外' : 'Outside mask') }}</span>
             <span v-if="!semantic && sample.response_suppressed">{{ zh ? '整图判为正常，未输出缺陷区域' : 'Normal image verdict suppressed the regions' }}</span>
+            <span v-if="!semantic && sample.pixel_counts">{{ zh ? '输出掩膜误报 / 漏检像素' : 'Output mask FP / FN pixels' }} · {{ sample.pixel_counts.fp.toLocaleString() }} / {{ sample.pixel_counts.fn.toLocaleString() }}</span>
           </div>
           <div :class="['dense-images', { 'dense-images--two': !semantic }]">
             <figure v-for="layer in previewLayers" :key="layer.id">
@@ -214,6 +218,12 @@
         <dl class="pixel-metrics">
           <dt>Pixel AUROC</dt><dd>{{ metric(report.pixel_auroc) }}</dd>
           <dt>Pixel F1</dt><dd>{{ metric(report.pixel_f1) }}</dd>
+          <template v-if="report.pixel_counts">
+            <dt>{{ zh ? '像素精确率 / 召回率' : 'Pixel precision / recall' }}</dt>
+            <dd>{{ formatPercent(report.pixel_precision) }} / {{ formatPercent(report.pixel_recall) }}</dd>
+            <dt>{{ zh ? '命中 / 误报 / 漏检像素' : 'TP / FP / FN pixels' }}</dt>
+            <dd>{{ report.pixel_counts.tp.toLocaleString() }} / {{ report.pixel_counts.fp.toLocaleString() }} / {{ report.pixel_counts.fn.toLocaleString() }}</dd>
+          </template>
           <dt>AUPRO @0.05</dt><dd>{{ metric(report.aupro?.['0.05']) }}</dd>
           <dt>AUPRO @0.10</dt><dd>{{ metric(report.aupro?.['0.10']) }}</dd>
           <dt>AUPRO @0.30</dt><dd>{{ metric(report.aupro_030 ?? report.aupro?.['0.30']) }}</dd>
@@ -221,8 +231,8 @@
           <dt>{{ zh ? '含真值掩膜的图像' : 'Images with ground-truth masks' }}</dt><dd>{{ report.pixel_sample_count ?? 0 }} / {{ report.sample_count }}</dd>
         </dl>
         <p v-if="boundModelVersionId">{{ zh
-          ? '无真值掩膜的正常图按全背景计入像素指标。无掩膜的异常图只参与整图评估。'
-          : 'Normal images without masks count as background. Anomalous images without masks only contribute to image metrics.' }}</p>
+          ? '正常图按背景计入。异常图缺少有效标注时只参与整图评估。像素 F1 按最终输出的掩膜计算。'
+          : 'Normal images count as background. Anomalous images without valid masks only contribute to image metrics. Pixel F1 uses the final output mask.' }}</p>
         <p v-else>{{ zh ? '离线包只统计同时提供真值掩膜和异常响应图的像素。' : 'Offline pixel metrics require both a ground-truth mask and an anomaly map.' }}</p>
       </article>
       <article v-else-if="activeTab === 'breakdown'" class="resource-section breakdown-section">
@@ -267,6 +277,8 @@
                 <th>{{ zh ? '召回率' : 'Recall' }}</th>
                 <th>{{ zh ? '平均异常分' : 'Mean score' }}</th>
                 <th>AUROC</th>
+                <th v-if="report.mask_overlap" :title="maskOverlapHint">{{ zh ? '掩膜命中' : 'Mask hits' }}</th>
+                <th v-if="report.pixel_counts">Pixel F1</th>
               </tr>
             </thead>
             <tbody>
@@ -278,6 +290,8 @@
                 <td>{{ formatPercent(row.recall) }}</td>
                 <td>{{ metric(row.mean_score) }}</td>
                 <td>{{ metric(row.image_auroc) }}</td>
+                <td v-if="report.mask_overlap">{{ row.mask_overlap ? `${row.mask_overlap.hits} / ${row.mask_overlap.total}` : '—' }}</td>
+                <td v-if="report.pixel_counts">{{ metric(row.pixel_f1) }}</td>
               </tr>
             </tbody>
           </table>
@@ -358,6 +372,9 @@ const route = useRoute()
 const session = useSessionStore()
 const { locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
+const maskOverlapHint = computed(() => zh.value
+  ? '仅统计有缺陷区域标注的图片。输出掩膜与标注重叠至少一个像素即计为命中，边界精度请结合像素 F1 判断。'
+  : 'Only images with annotated defects are counted. Any overlap with the output mask counts as a hit. Check pixel F1 for localization quality.')
 const kind = computed<DenseEvaluationKind>(() => route.params.taskType === 'anomaly' ? 'anomaly' : 'semantic')
 const taskId = computed(() => String(route.params.taskId))
 const semantic = computed(() => kind.value === 'semantic')

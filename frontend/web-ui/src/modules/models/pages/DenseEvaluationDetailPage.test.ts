@@ -75,6 +75,10 @@ const report: DenseEvaluationReport = {
   image_fpr: 0.1,
   pixel_auroc: 0.971,
   pixel_f1: 0.812,
+  pixel_precision: 0.8,
+  pixel_recall: 0.75,
+  pixel_counts: { tp: 120, fp: 30, fn: 40 },
+  mask_overlap: { hits: 7, total: 10 },
   aupro_030: 0.934,
   aupimo: 0.912,
   pixel_sample_count: 10,
@@ -106,6 +110,8 @@ const report: DenseEvaluationReport = {
     {
       category: 'metal_plate',
       defect: 'scratch',
+      pixel_f1: 0.645,
+      mask_overlap: { hits: 7, total: 10 },
       sample_count: 10,
       detected_count: 10,
       fn: 0,
@@ -175,6 +181,7 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
         index: 0, name: 'part.png', has_truth: true, has_prediction: true, label: 'anomaly',
         predicted_label: 'anomaly', score: 0.8, raw_score: 3.25,
         response_pixels: 125, response_iou: 0.25, peak_in_truth: false,
+        pixel_counts: { tp: 30, fp: 95, fn: 12 },
         defect_regions: [{ region_id: 1, polygon: [[10, 20], [40, 20], [10, 50]] }],
       }],
     })
@@ -185,6 +192,7 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
     expect(wrapper.get('[data-raw-score]').text()).toContain('3.25')
     expect(wrapper.text()).toContain('25.00%')
     expect(wrapper.text()).toContain('标注外')
+    expect(wrapper.text()).toContain('输出掩膜误报 / 漏检像素 · 95 / 12')
     const load = async () => {
       const image = wrapper.get('.dense-images figure:first-child img')
       Object.defineProperties(image.element, { naturalWidth: { value: 640 }, naturalHeight: { value: 320 } })
@@ -223,6 +231,7 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
     expect(wrapper.text()).toContain('0.612500041')
 
     expect(wrapper.get('[data-evaluated-threshold]').text()).toBe('0.514259')
+    expect(wrapper.text()).toContain('掩膜命中 7 / 10')
     const applyButtons = wrapper.findAll('[data-apply-operating-point]')
     expect(applyButtons).toHaveLength(3)
     await applyButtons[0].trigger('click')
@@ -238,10 +247,16 @@ describe('DenseEvaluationDetailPage (anomaly)', () => {
     expect(wrapper.text()).toContain('已将版本默认阈值更新为 0.612500041')
 
     expect(wrapper.get('[data-evaluated-threshold]').text()).toBe('0.514259')
+    await wrapper.findAll('[role="tab"], button').find((b) => b.text().includes('像素级效果'))?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('120 / 30 / 40')
     // Switch to 多维度拆解 tab
     const breakdownTab = wrapper.findAll('[role="tab"], button').find((b) => b.text().includes('多维度拆解'))
     expect(breakdownTab).toBeDefined()
     await breakdownTab?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('0.645')
+    expect(wrapper.findAll('td').some(cell => cell.text() === '7 / 10')).toBe(true)
     await flushPromises()
     expect(wrapper.text()).toContain('metal_plate')
     expect(wrapper.text()).toContain('scratch')

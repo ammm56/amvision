@@ -14,6 +14,7 @@ import {
   type TrainingParameterSchemaItem,
 } from '../services/model.service'
 import {
+  anomalyAmpMode,
   buildTrainingParameters,
   validateAnomalySpatialSize,
   validateFoundAdEmbedDim,
@@ -193,6 +194,9 @@ export function useModelTrainingState(options: {
           : options.maxEpochs.value)
       : options.maxEpochs.value
     const isEfficientAd = isAnomaly && normalizedModelType === 'efficient-ad'
+    const ampMode = isAnomaly
+      ? anomalyAmpMode(normalizedModelType, options.trainingDevice.value, options.ampMode.value, options.ampDtype.value) ?? 'auto'
+      : options.ampMode.value
     const effectiveBatchMode = isEfficientAd ? 'fixed' : options.batchMode.value
     const effectiveBatchSize = isEfficientAd ? 1 : options.batchSize.value
     return {
@@ -215,8 +219,9 @@ export function useModelTrainingState(options: {
       batchMaximumSize: options.batchMaximumSize.value,
       batchRecoverOnOom: options.batchRecoverOnOom.value,
       batchMaxOomRetries: options.batchMaxOomRetries.value,
-      ampMode: options.ampMode.value,
-      ampDtype: options.ampDtype.value,
+      ampMode,
+      ampDtype: isAnomaly ? (ampMode === 'enabled' ? 'bf16' : 'auto')
+        : ampMode === 'disabled' ? 'auto' : options.ampDtype.value,
       checkpointInterval: options.checkpointInterval.value,
       checkpointKeepPeriodic: options.checkpointKeepPeriodic.value,
       evaluationInterval: options.evaluationInterval.value,

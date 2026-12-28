@@ -775,6 +775,7 @@ describe('TrainingTaskDetailPage', () => {
       progress: { percent: 100, train_sample_count: 12, val_sample_count: 14, val_normal_count: 6, val_anomaly_count: 8,
         coreset_selected: 320, coreset_total: 320 },
       result: { model_id: 'model-1', model_version_id: 'ver-1', validation_split_used: 'val',
+        best_validation: { epoch: 5, image_auroc: 0.98 }, checkpoint_epoch: 10,
         calibration_summary: { false_negatives: 0, false_positives: 0, recall_candidate_threshold: 0.4054,
           score_fraction: 0, image_metric: 'euclidean', localization: 'conditional', contrast_fallback: true },
         active_thresholds: { image_threshold: 0.51243, pixel_threshold: 0 }, warnings: ['请独立验收'] },
@@ -803,6 +804,8 @@ describe('TrainingTaskDetailPage', () => {
     expect(wrapper.text()).toContain('Metal Nut · v3')
     expect(wrapper.text()).toContain('train 12 / test 14')
     const facts = wrapper.get('[data-anomaly-training-summary]').text()
+    expect(facts).toContain('0.9800 · 第 5 轮')
+    expect(facts).toContain('保存权重轮次10')
     expect(facts).toContain('320 / 320')
     expect(facts).toContain('多层欧氏距离')
     expect(facts).toContain('val · 14')
@@ -813,6 +816,18 @@ describe('TrainingTaskDetailPage', () => {
     expect(facts).toContain('空掩膜时按对比度定位')
     expect(facts).toContain('优先召回候选阈值（未应用）0.4054')
     expect(wrapper.text()).toContain('请独立验收')
+    vi.mocked(getModelTrainingTaskDetail).mockResolvedValue({
+      ...anomalyTask, model_type: 'inp-former',
+      result: { ...anomalyTask.result, checkpoint_selection: 'pixel_f1', checkpoint_epoch: 15,
+        best_validation: { epoch: 15, image_auroc: 0.98, pixel_f1: 0.375 } },
+    })
+    const selected = mount(TrainingTaskDetailPage, { global: { plugins: [i18n] } })
+    await flushPromises()
+    const selection = selected.get('[data-anomaly-training-summary]').text()
+    expect(selection).toContain('验证集最高像素 F10.3750 · 第 15 轮')
+    expect(selection).toContain('保存权重轮次15')
+    expect(selection).not.toContain('验证集最高 AUROC')
+    selected.unmount()
     const holdout = {
       ...anomalyTask,
       result: { ...anomalyTask.result, validation_split_used: 'train_split',

@@ -311,6 +311,41 @@ describe('training wizard', () => {
     expect(wrapper.text()).not.toContain('modelOps.fields.batchTargetMemoryFraction')
   })
 
+  it.each(['dinomaly', 'inp-former'])('exposes only supported precision choices for %s', async modelType => {
+    const wrapper = mountWizard()
+    await wrapper.setProps({
+      selectedTaskType: 'anomaly', outputModelName: 'test', trainingTaskSupportsWarmStart: false,
+      trainingSelectedModelSummary: {
+        model_id: 'base', model_name: modelType, model_type: modelType, model_scale: 'small',
+      } as never,
+      selectedTrainingDatasetExport: {
+        dataset_export_id: 'export', task_type: 'anomaly', format_id: 'mvtec-anomaly-v1',
+        category_names: ['normal', 'anomaly'], split_names: ['train', 'test'],
+        metadata: { split_counts: { train: 50, test: 20 } },
+      } as never,
+      trainingDevice: 'cuda:0', ampMode: 'enabled', ampDtype: 'fp16',
+      trainingModelParameterFields: [{
+        key: 'checkpoint_selection', label: '保存权重', inputKind: 'select',
+        options: [{ value: 'last', label: '最后一轮' }, { value: 'pixel_f1', label: '最佳像素 F1' }],
+      }] as never,
+      trainingModelParameterValues: { checkpoint_selection: 'pixel_f1' },
+    })
+    for (let i = 0; i < 3; i++) await wrapper.find('form').trigger('submit')
+    const picker = () => wrapper.get('[data-anomaly-precision]').getComponent({ name: 'SelectField' })
+    expect(picker().props('modelValue')).toBe('auto')
+    expect(picker().props('options')).toHaveLength(3)
+    picker().vm.$emit('update:modelValue', 'enabled')
+    expect(wrapper.emitted('update:ampDtype')?.at(-1)).toEqual(['bf16'])
+    picker().vm.$emit('update:modelValue', 'disabled')
+    expect(wrapper.emitted('update:ampMode')?.at(-1)).toEqual(['disabled'])
+    expect(wrapper.emitted('update:ampDtype')?.at(-1)).toEqual(['auto'])
+    await wrapper.setProps({ trainingDevice: 'cpu' })
+    expect(picker().props('options')).toHaveLength(2)
+    expect(wrapper.get('[data-checkpoint-selection]').getComponent({ name: 'SelectField' }).props('modelValue')).toBe('pixel_f1')
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.text()).toContain('独立的 val 验证集')
+  })
+
   it('locks AnomalyVFM epochs to 1, hoists calibration_mode, keeps AutoBatch, and warns on CPU without blocking', async () => {
     const wrapper = mountWizard()
     await wrapper.setProps({

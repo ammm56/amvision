@@ -55,3 +55,15 @@ export function evaluationDatasetExportOptions(
     return ids.length > 1 ? { ...option, label: `${option.label} · #${ids.indexOf(option.value) + 1}` } : option
   })
 }
+
+export async function listAnomalyVersions(projectId: string, signal: AbortSignal) {
+  const versions: DatasetVersion[] = []
+  while (!signal.aborted) {
+    const page = await listDatasetVersionPage({
+      project_id: projectId, task_type: 'anomaly', offset: versions.length, limit: 100,
+    }, signal)
+    versions.push(...page.items)
+    if (!page.items.length || versions.length >= page.total) break
+  }
+  return versions
+}

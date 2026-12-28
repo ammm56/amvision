@@ -131,6 +131,44 @@ YOLO 主线支持：
 
 ## 优化器规则
 
+异常检测训练按实际参数更新步数调度学习率。固定批量训练时，总步数为总轮数乘以每轮批次数，调整批量也会改变调度进度。
+
+| 模型 | 优化器 | 默认学习率 | 默认权重衰减 | 调度 |
+| --- | --- | ---: | ---: | --- |
+| EfficientAD | Adam | 0.0001 | 0.00001 | 完成约 95% 的更新后，学习率降为原来的 10% |
+| Dinomaly | StableAdamW，`eps=1e-8` | 0.002 | 0.0001 | 预热后余弦衰减 |
+| INP-Former | StableAdamW，`eps=1e-10` | 0.001 | 0.0001 | 预热后余弦衰减 |
+
+Dinomaly 和 INP-Former 的预热步数取 `min(100, 总步数 // 4)`。总步数不足 4 时直接使用配置的学习率开始更新，避免仅有的一步停留在零学习率。INP-Former 的初始化、梯度裁剪与优化使用相同的模块顺序。上述规则只影响新训练，已有模型的推理和标定格式保持不变。
+
+### Dinomaly 和 INP-Former 训练精度
+
+工作台的「训练精度」复用训练请求中的 `execution.amp`。自动批量探测和正式训练使用同一计算精度。权重、验证标定和导出精度不随训练精度切换。
+
+| 工作台选项 | mode | dtype | 执行条件 |
+| --- | --- | --- | --- |
+| 自动（默认） | auto | auto | 目标 CUDA 设备原生支持 BF16 时使用混合精度，其他情况使用 FP32 |
+| FP32 | disabled | auto | 不启用自动混合精度 |
+| BF16 混合精度 | enabled | bf16 | 仅限支持原生 BF16 的 CUDA 设备 |
+
+选择 CPU 时工作台只提供自动和 FP32。显式请求 BF16 且指定 CPU 会在提交时被拒绝。自动选卡后发现设备不支持显式请求的 BF16 时，训练器在加载模型前报错。两类模型均拒绝 FP16。训练产物 `training_metrics.json` 的 `fit_metrics.requested_precision` 和 `fit_metrics.training_precision` 分别记录请求值和实际计算模式。固定种子只能控制随机序列，不能保证 GPU 每次反向计算逐位相同。
+
+### 异常检测的权重选择和验证记录
+
+EfficientAD、SuperSimpleNet、Dinomaly、INP-Former、FRE、FoundAD 和 GLASS 可在训练向导的「保存权重」中选择规则。API 字段为 `parameters.model.checkpoint_selection`。PatchCore、MH-PatchCore 和 AnomalyVFM 不提供选轮。
+
+| 值 | 交付权重 | 验证要求 |
+| --- | --- | --- |
+| `last`（默认） | 末轮 | 沿用原标定流程。Dinomaly 和 INP-Former 有正常、异常两类验证图时另记整图 AUROC |
+| `image_auroc` | 原始整图分数的验证 AUROC 最高轮 | 独立的 `val` 同时含正常图和异常图 |
+| `pixel_f1` | 验证像素 F1 最高轮 | 同上，且每张验证异常图有非空掩膜 |
+
+按指标选轮时，`execution.validation.interval_epochs` 必须为小于训练轮数的正整数。按间隔验证，并始终包含末轮。同分取最早一轮。验证样本的标识和图像路径不得与训练、测试集重复。测试集回退和纯正常标定不能用于选轮。像素 F1 使用各轮独立标定后的原图掩膜累计计算，正常图上的误报也计入分母。选择整图 AUROC 时不保证固定工作点的误报、漏检最少。
+
+选轮额外占用验证时间和至多一份持续保留的 CPU 权重快照。训练完成后恢复选中轮的参数和缓冲区，并用对应权重标定后交付。工作台展示最佳指标及保存轮次。训练指标文件的 `fit_metrics` 下记录 `validation_history`、`best_validation`、`checkpoint_selection` 和 `checkpoint_epoch`，只在实际执行轮间验证时写入。建议用独立测试集核对交付效果。
+
+异常评估的「掩膜命中」按图片计数。分母为具有非空缺陷区域标注的图片数量，分子为最终输出掩膜与标注重叠至少一个像素的图片数量。缺失或空白标注不计入分母。报告总览和 `per_defect_metrics` 增加 `mask_overlap.hits`、`mask_overlap.total`，无有效标注时为 `null`。整图检出、掩膜命中和像素 F1 分别反映判定、是否覆盖缺陷及覆盖质量。
+
 YOLOv8、YOLO11、YOLO26 支持：
 
 - `optimizer=auto | musgd | sgd | adamw | adam | nadam | radam | rmsprop`

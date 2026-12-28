@@ -4,6 +4,30 @@
 
 ## 训练与标定
 
+### 独立重标定
+
+在「模型 → 模型版本」中选择有权重的异常检测版本，或打开已成功的训练任务，点击「重新标定」。选择同一项目中具有验证划分的异常检测数据集版本。只使用 `val`，至少需要一张正常图。只有正常图时使用正常分位数标定，无法估计漏检率。测试集应留给后续独立评估。
+
+`POST /api/v1/models/anomaly/recalibration-tasks` 需要项目访问权限及 `datasets:read`、`models:read`、`tasks:write`。请求示例如下。
+
+```json
+{
+  "project_id": "project-1",
+  "model_version_id": "model-version-source",
+  "dataset_version_id": "dataset-version-validation"
+}
+```
+
+返回 HTTP 202 和训练队列回执。通过 `GET /api/v1/models/anomaly/training-tasks/{task_id}` 查询，沿用训练任务取消与提交回执核对。排队期间数据内容修订发生变化时任务失败，重新选择版本后再提交。
+
+Worker 使用 CPU 逐张运行原权重，沿用原输入规格、裁剪、切片与空间支持配置。只更新标定参数，不拟合网络。成功后在同一模型下登记新版本，保留父版本和原权重字节。新版本的归一化图像和像素阈值均从 0.5 开始，原版本手动设置的阈值不直接套用到新的归一化范围。既有构建与部署不切换。新版本经独立评估后再按需转换和部署。
+
+任务结果中的 `operation` 为 `recalibrate`，`source_model_version_id` 指向原版本，`model_version_id` 指向新版本。指标文件的 `calibration_sample_ids` 记录实际参与标定的样本。详情页上的标定误报、漏检只针对本次标定集。
+
+工作流使用官方系统业务包的「异常检测重标定」节点（`custom.amvar.system.model-recalibration.submit`）。模型版本和数据集版本可在节点中固定，也可通过 `request` 输入。固定的标定集优先于上游训练结果携带的数据集。输入与固定模型版本冲突时拒绝执行。将提交回执交给任务完成入口，再连接「读取任务结果」并启用标定检查，后续节点使用输出的新版本。预览不能提交此任务。
+
+### 训练期间自动标定
+
 PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分别表示已选代表特征数和目标数。建库阶段按批更新进度并响应取消。
 
 工作台新建异常检测任务时，缺少 `val` 默认从训练集留出正常图标定（`train_split`），完整保留 `test`。旧任务和直接调用 API 省略 `parameters.runtime.val_fallback_strategy` 时仍按 `auto` 处理。使用过测试集标定的模型在评估页会提示核对数据独立性。纯正常标定无法测量漏检，训练页用“—”表示，实际漏检需在含异常样本的独立评估中查看。
@@ -41,7 +65,12 @@ PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分
 
 非切片 PatchCore 使用纯正常样本标定时，按整图判定输出缺陷区域。有独立掩膜标定时还会单独比较绝对响应和图内对比度的定位效果。结果写入制品的 `raw_calibration.localization`。条件定位下正常图保留热图，掩膜和区域列表为空。使用默认像素阈值时，若异常图无超阈像素且标定记录了 `contrast_threshold`，则按图内对比度定位。改变部署像素阈值会关闭这一步。旧制品沿用原定位配置。
 
-评估样本接口新增四个可选诊断字段。原图坐标下，`response_pixels` 表示整图判定清空掩膜前达到像素阈值的像素数，`response_iou` 表示该区域与非空标注的交并比，`peak_in_truth` 表示原始热图最大值位置是否落在标注内，`response_suppressed` 表示整图判正常后清除了过阈区域。缺少非空标注时 IoU 和峰值命中均为 null，平坦热图的峰值命中也为 null。诊断结果不参与业务判定，像素 F1 仍按实际输出掩膜计算。
+评估样本接口在原图坐标下记录两组可选诊断值。
+
+- `response_pixels` 表示整图判定清空掩膜前达到像素阈值的像素数，`response_iou` 表示该区域与非空标注的交并比，`peak_in_truth` 表示原始热图最大值位置是否落在标注内，`response_suppressed` 表示整图判正常后清除了过阈区域。缺少非空标注时 IoU 和峰值命中均为 null，平坦热图的峰值命中也为 null。
+- `pixel_counts` 按最终二值掩膜统计命中、误报和漏检像素（`tp`、`fp`、`fn`）。异常图缺失有效前景时返回 null，只参与整图评估。训练标定和独立重标定同样跳过变换后已无前景的异常掩膜，避免将消失的细小缺陷当作背景。正常图无掩膜时按全背景计算。
+
+在线模型评估报告及 `per_defect_metrics` 增加 `pixel_counts`、`pixel_precision` 和 `pixel_recall`。各组先汇总像素，再计算精确率、召回率和 `pixel_f1`。整体统计含正常图上的误报，缺陷子类只累计该子类有有效标注的异常图。分母为零的比值返回 null，无标注前景时不报告像素 F1。旧报告无需重写，重新评估后可查看新增指标。
 
 整图 AUROC、AUPR 和分类别 AUROC 使用未截断的原始分数，避免多个极端值归一化后并列。阈值、混淆矩阵和工作点使用部署归一化分数。公开基准对比需要单独使用完整官方测试集和未用其标签选取的评分策略。现场验收应另报独立测试集漏检、误报和掩膜重叠度。
 

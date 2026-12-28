@@ -15,6 +15,15 @@ from backend.service.api.rest.v1.routes.training_parameter_schemas import (
 )
 
 
+class RecalibrationRequest(BaseModel):
+    """源权重及专用于验证划分的数据集版本。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    project_id: str = Field(min_length=1, max_length=128)
+    model_version_id: str = Field(min_length=1, max_length=256)
+    dataset_version_id: str = Field(min_length=1, max_length=256)
+
+
 class AnomalyTrainingTaskCreateRequestBody(BaseModel):
     """异常检测训练任务创建请求。"""
 

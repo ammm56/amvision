@@ -1580,6 +1580,77 @@
     },
     {
       "format_id": "amvision.node-definition.v1",
+      "node_type_id": "custom.amvar.system.model-recalibration.submit",
+      "display_name": "异常检测重标定",
+      "category": "core.model.lifecycle",
+      "description": "使用验证集重新标定已有异常检测权重，完成后返回新的模型版本。",
+      "implementation_kind": "custom-node",
+      "runtime_kind": "python-callable",
+      "version": "0.1.10",
+      "concurrency_policy": "serialized",
+      "input_ports": [
+        {
+          "name": "request",
+          "display_name": "Request",
+          "payload_type_id": "value.v1",
+          "description": "",
+          "required": false,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "output_ports": [
+        {
+          "name": "body",
+          "display_name": "Body",
+          "payload_type_id": "response-body.v1",
+          "description": "",
+          "required": true,
+          "multiple": false,
+          "metadata": {}
+        }
+      ],
+      "parameter_schema": {
+        "type": "object",
+        "properties": {
+          "task_type": {
+            "type": "string",
+            "enum": [
+              "anomaly"
+            ],
+            "default": "anomaly"
+          },
+          "model_type": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "model_version_id": {
+            "type": "string",
+            "title": "源模型版本 ID"
+          },
+          "dataset_version_id": {
+            "type": "string",
+            "title": "标定数据集版本 ID"
+          }
+        }
+      },
+      "parameter_ui_schema": null,
+      "capability_tags": [
+        "service.model.recalibration",
+        "task.submit"
+      ],
+      "runtime_requirements": {},
+      "node_pack_id": "amvar.system-nodes",
+      "node_pack_version": "0.1.10",
+      "metadata": {
+        "operation_v1": "system.model-recalibration.submit",
+        "requires_preview_review": true
+      }
+    },
+    {
+      "format_id": "amvision.node-definition.v1",
       "node_type_id": "custom.amvar.system.model-evaluation.submit",
       "display_name": "Submit Evaluation",
       "category": "core.model.lifecycle",

@@ -14,6 +14,7 @@ from backend.service.api.deps.storage import get_dataset_storage
 from backend.service.api.rest.v1.routes.anomaly_training_tasks.schemas import (
     AnomalyTrainingTaskCreateRequestBody,
     AnomalyTrainingTaskSubmissionResponse,
+    RecalibrationRequest,
 )
 from backend.service.api.rest.v1.routes.classification_training_tasks.controls import (
     delete_training_task,
@@ -52,6 +53,29 @@ from backend.service.infrastructure.object_store.local_dataset_storage import (
 from backend.service.infrastructure.queue.local_file import LocalFileQueueBackend
 
 anomaly_training_tasks_router = ModelRoutes()
+
+
+@anomaly_training_tasks_router.post(
+    "/anomaly/recalibration-tasks",
+    response_model=AnomalyTrainingTaskSubmissionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(track_model_submission)],
+)
+def create_recalibration_task(
+    body: RecalibrationRequest,
+    principal: Annotated[AuthenticatedPrincipal, Depends(require_scopes("models:read", "datasets:read", "tasks:write"))],
+    session_factory: Annotated[SessionFactory, Depends(get_session_factory)],
+    dataset_storage: Annotated[LocalDatasetStorage, Depends(get_dataset_storage)],
+) -> AnomalyTrainingTaskSubmissionResponse:
+    """使用已有异常检测权重和验证集生成独立模型版本。"""
+    require_project_access(principal_project_ids=principal.project_ids, project_id=body.project_id)
+    service = SqlAlchemyAnomalyTrainingService(
+        session_factory=session_factory, dataset_storage=dataset_storage
+    )
+    task, queue_id = service.submit_recalibration(**body.model_dump(), created_by=principal.principal_id)
+    return AnomalyTrainingTaskSubmissionResponse(
+        task_id=task.task_id, status=task.state, queue_name=ANOMALY_TRAINING_QUEUE_NAME, queue_task_id=queue_id,
+    )
 
 
 @anomaly_training_tasks_router.post(

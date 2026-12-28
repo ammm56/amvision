@@ -289,6 +289,24 @@ def build_torch_raw_predictor(
     return _predict
 
 
+def _pixel_metrics(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """按最终掩膜累计像素，不平均各图 F1，也不把无标注的异常图计入背景。"""
+    counts = [row["pixel_counts"] for row in rows if row["pixel_counts"] is not None]
+    tp, fp, fn = (sum(item[key] for item in counts) for key in ("tp", "fp", "fn"))
+    # 每张有前景标注的图只计一次，按最终输出掩膜计算，不用阈值前的响应替代。
+    annotated = [item for item in counts if item["tp"] + item["fn"] > 0]
+    return {
+        "mask_overlap": {
+            "hits": sum(item["tp"] > 0 for item in annotated),
+            "total": len(annotated),
+        } if annotated else None,
+        "pixel_counts": {"tp": tp, "fp": fp, "fn": fn} if counts else None,
+        "pixel_precision": tp / (tp + fp) if tp + fp else None,
+        "pixel_recall": tp / (tp + fn) if tp + fn else None,
+        "pixel_f1": 2 * tp / (2 * tp + fp + fn) if tp + fn else None,
+    }
+
+
 def evaluate_anomaly_samples(
     *,
     samples: Sequence[AnomalySampleItem],
@@ -330,10 +348,6 @@ def evaluate_anomaly_samples(
     normal_maps_for_pimo: list[np.ndarray] = []
     anomaly_maps_for_pimo: list[np.ndarray] = []
     anomaly_masks_for_pimo: list[np.ndarray] = []
-    pixel_tp = 0
-    pixel_fp = 0
-    pixel_fn = 0
-
     distribution = np.zeros((2, _HISTOGRAM_BINS), dtype=np.int64)
     total = len(samples)
 
@@ -365,11 +379,15 @@ def evaluate_anomaly_samples(
         if has_truth_mask:
             assert sample.mask_path is not None
             gt_mask_orig = load_binary_mask(sample.mask_path, target_hw=(orig_h, orig_w))
+            if is_gt_anomaly and not gt_mask_orig.any():
+                gt_mask_orig = None
+                has_truth_mask = False
         # 仅供评估复核，不能把被整图判定抑制的响应当成业务缺陷。
         response = post.pixel_norm_orig >= post.pixel_threshold
         response_pixels = int(np.count_nonzero(response))
         response_iou = None
         peak_in_truth = None
+        pixel_counts = None
         if gt_mask_orig is not None or is_gt_anomaly == 0:
             eval_mask = gt_mask_orig if gt_mask_orig is not None else np.zeros((orig_h, orig_w), dtype=np.uint8)
             # 排名不能依赖部署阈值、条件定位和用于显示的截断热图。F1 仍核对实际输出掩膜。
@@ -390,9 +408,12 @@ def evaluate_anomaly_samples(
                     anomaly_maps_for_pimo.append(small)
                     anomaly_masks_for_pimo.append(cv2.resize(eval_mask, pimo_size, interpolation=cv2.INTER_NEAREST))
             pred_fg = post.binary_mask_orig > 0
-            pixel_tp += int(np.sum(pred_fg & fg))
-            pixel_fp += int(np.sum(pred_fg & (~fg)))
-            pixel_fn += int(np.sum((~pred_fg) & fg))
+            tp = int(np.count_nonzero(pred_fg & fg))
+            pixel_counts = {
+                "tp": tp,
+                "fp": int(np.count_nonzero(pred_fg)) - tp,
+                "fn": int(np.count_nonzero(fg)) - tp,
+            }
 
         error_type: str | None = None
         if is_gt_anomaly == 0 and is_pred_anomaly == 1:
@@ -416,6 +437,7 @@ def evaluate_anomaly_samples(
             "category": sample.category,
             "defect": sample.defect,
             "pixel_annotated": bool(has_truth_mask),
+            "pixel_counts": pixel_counts,
             "region_count": len(post.defect_regions),
             "response_pixels": response_pixels,
             "response_iou": response_iou,
@@ -458,11 +480,8 @@ def evaluate_anomaly_samples(
 
     # 像素级指标（仅当存在真实缺陷掩膜前景时报告）
     pixel_auroc, aupro_by_limit = ranking.metrics()
-    pixel_f1 = None
     aupimo_val = None
     if pixel_auroc is not None:
-        denom = 2 * pixel_tp + pixel_fp + pixel_fn
-        pixel_f1 = float((2.0 * pixel_tp) / denom) if denom > 0 else 0.0
         aupimo_val = _compute_aupimo(
             normal_maps_for_pimo,
             anomaly_maps_for_pimo,
@@ -521,6 +540,7 @@ def evaluate_anomaly_samples(
                 "recall": float(detected / len(d_idxs)),
                 "mean_score": float(np.mean(y_score[d_idxs])),
                 "image_auroc": d_auroc,
+                **_pixel_metrics([rows[i] for i in d_idxs]),
             }
         )
 
@@ -569,7 +589,7 @@ def evaluate_anomaly_samples(
         "operating_points": operating_points,
         "pixel_ranking": "raw-float-histogram-v1",
         "pixel_auroc": pixel_auroc,
-        "pixel_f1": pixel_f1,
+        **_pixel_metrics(rows),
         "aupro": aupro_by_limit,
         "aupro_030": aupro_by_limit.get("0.30"),
         "aupimo": aupimo_val,

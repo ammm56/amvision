@@ -240,6 +240,7 @@ def resolve_anomaly_training_batch_size(
     dataset_size: int,
     batch_mode: str,
     requested_batch_size: int | None,
+    runtime_precision: str = "fp32",
     target_memory_fraction: float = 0.6,
     minimum_size: int = 1,
     maximum_size: int | None = None,
@@ -255,6 +256,7 @@ def resolve_anomaly_training_batch_size(
     - dataset_size：训练集样本总数（用于限制探测上界）。
     - batch_mode：批大小模式（``auto`` 或 ``fixed``）。
     - requested_batch_size：``fixed`` 模式下的显式批大小。
+    - runtime_precision：训练器按目标设备解析后的实际前向精度。
     - target_memory_fraction：``auto`` 模式下目标空闲显存占比（0.10–0.95）。
     - minimum_size：自动探测允许的最小批大小。
     - maximum_size：自动探测允许的最大批大小；为空时按模型默认上限收敛。
@@ -314,18 +316,21 @@ def resolve_anomaly_training_batch_size(
             training_mode=training_mode,
             model=model,
         )
-        return resolve_training_batch_size(
-            torch_module=torch,
-            model=model,
-            device_name=device_name,
-            input_size=(int(input_size_hw[0]), int(input_size_hw[1])),
-            dataset_size=max(1, int(dataset_size)),
-            requested_batch_size=requested_batch_size,
-            default_batch_size=default_fallback,
-            runtime_precision="fp32",
-            extra_options=extra_options,
-            training_loss_probe=loss_probe,
-        )
+        # 探针中的 Dropout 会消耗随机数，探测次数不应改变正式训练序列。
+        devices = [device] if device.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices, enabled=normalized_mode == "auto"):
+            return resolve_training_batch_size(
+                torch_module=torch,
+                model=model,
+                device_name=device_name,
+                input_size=(int(input_size_hw[0]), int(input_size_hw[1])),
+                dataset_size=max(1, int(dataset_size)),
+                requested_batch_size=requested_batch_size,
+                default_batch_size=default_fallback,
+                runtime_precision=runtime_precision,
+                extra_options=extra_options,
+                training_loss_probe=loss_probe,
+            )
 
     # 2. 记忆库类模型（PatchCore / MH-PatchCore）：无反向与优化器，执行无梯度 CUDA 显存探测
     if normalized_mode not in {"auto", "fixed"}:

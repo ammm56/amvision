@@ -177,6 +177,17 @@ def test_pixel_calibration_preserves_single_defect(monkeypatch: pytest.MonkeyPat
     np.testing.assert_array_equal(processor.normalize_map(mask) >= 0.5, mask > 0)
 
 
+def test_empty_anomaly_mask_does_not_supervise_background() -> None:
+    """缩放后消失的细小缺陷与缺少掩膜等价，整图仍参与标定。"""
+    normal = np.zeros((2, 2), np.float32)
+    defect = np.array([[1, 3], [0, 0]], np.float32)
+    # 最后一张异常图的高响应不应被当作四个负例。
+    kwargs = dict(raw_scores=[0, 1, 2], labels=[0, 1, 1],
+                  raw_maps=[normal, defect, normal + 2])
+    absent = calibrate_anomaly_outputs(**kwargs, pixel_masks=[None, defect, None])
+    assert calibrate_anomaly_outputs(**kwargs, pixel_masks=[None, defect, normal]) == absent
+
+
 def test_f1_calibration_preserves_decision_across_backend_roundoff() -> None:
     """标定样本在不同推理后端漂移几个 float32 单位后仍保持原判定。"""
 

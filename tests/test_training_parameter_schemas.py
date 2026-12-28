@@ -14,11 +14,11 @@ from backend.service.api.rest.v1.routes.classification_training_tasks.schemas im
 from backend.service.api.rest.v1.routes.detection_training_tasks.schemas import (
     DetectionTrainingTaskCreateRequestBody,
 )
-from backend.service.api.rest.v1.routes.obb_training_tasks.schemas import (
-    ObbTrainingTaskCreateRequestBody,
-)
 from backend.service.api.rest.v1.routes.models.router import (
     list_training_parameter_schemas,
+)
+from backend.service.api.rest.v1.routes.obb_training_tasks.schemas import (
+    ObbTrainingTaskCreateRequestBody,
 )
 from backend.service.api.rest.v1.routes.pose_training_tasks.schemas import (
     PoseTrainingTaskCreateRequestBody,
@@ -26,26 +26,26 @@ from backend.service.api.rest.v1.routes.pose_training_tasks.schemas import (
 from backend.service.api.rest.v1.routes.segmentation_training_tasks.schemas import (
     SegmentationTrainingTaskCreateRequestBody,
 )
+from backend.service.api.rest.v1.routes.training_execution_schemas import (
+    TrainingExecutionPolicyRequest,
+)
+from backend.service.api.rest.v1.routes.training_parameter_capabilities import (
+    TRAINING_PARAMETER_CAPABILITIES_BY_TASK_AND_MODEL,
+)
 from backend.service.api.rest.v1.routes.training_parameter_schemas import (
     TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL,
     RfdetrDetectionTrainingParameters,
     RfdetrSegmentationTrainingParameters,
-    YoloClassificationTrainingParameters,
     Yolo26DetectionTrainingParameters,
     Yolo26ObbTrainingParameters,
     Yolo26PoseTrainingParameters,
     Yolo26SegmentationTrainingParameters,
+    YoloClassificationTrainingParameters,
     YoloDetectionTrainingParameters,
     YoloObbTrainingParameters,
     YoloPoseTrainingParameters,
     YoloSegmentationTrainingParameters,
     YoloXDetectionTrainingParameters,
-)
-from backend.service.api.rest.v1.routes.training_parameter_capabilities import (
-    TRAINING_PARAMETER_CAPABILITIES_BY_TASK_AND_MODEL,
-)
-from backend.service.api.rest.v1.routes.training_execution_schemas import (
-    TrainingExecutionPolicyRequest,
 )
 
 
@@ -379,7 +379,7 @@ def test_rfdetr_scale_jitter_is_explicit_and_defaults_to_reference_behavior() ->
 
 
 def test_training_parameter_catalog_exposes_all_supported_task_model_pairs() -> None:
-    """参数目录必须覆盖支持矩阵中的全部 18 个训练组合。"""
+    """参数目录覆盖普通训练与异常检测，选轮策略仅对有训练轮次的模型开放。"""
 
     catalog = list_training_parameter_schemas(
         principal=object(),
@@ -387,8 +387,23 @@ def test_training_parameter_catalog_exposes_all_supported_task_model_pairs() -> 
         model_type=None,
     )
     assert catalog.protocol_version == 1
-    assert len(catalog.items) == 18
-    assert len({(item.task_type, item.model_type) for item in catalog.items}) == 18
+    pairs = {(item.task_type, item.model_type) for item in catalog.items}
+    assert len(catalog.items) == len(pairs) == 28
+    assert pairs == set(TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL)
+    selectable = {"efficient-ad", "supersimplenet", "dinomaly", "inp-former", "fre", "foundad", "glass"}
+    for (task, model), schema in TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL.items():
+        if task != "anomaly":
+            continue
+        if model in selectable:
+            assert schema().to_execution_options()["checkpoint_selection"] == "last"
+            for metric in ("image_auroc", "pixel_f1"):
+                params = schema.model_validate({"model": {"checkpoint_selection": metric}})
+                assert params.to_execution_options()["checkpoint_selection"] == metric
+        else:
+            with pytest.raises(ValidationError):
+                schema.model_validate({"model": {"checkpoint_selection": "image_auroc"}})
+        with pytest.raises(ValidationError):
+            schema.model_validate({"model": {"checkpoint_selection": "test_f1"}})
     assert set(TRAINING_PARAMETER_CAPABILITIES_BY_TASK_AND_MODEL) == set(
         TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL
     )
@@ -527,15 +542,15 @@ def test_every_public_float_parameter_declares_multiple_of() -> None:
         root_schema = schema_type.model_json_schema()
         definitions = root_schema.get("$defs", {})
 
-        def visit(value: object, path: str) -> None:
+        def visit(value: object, path: str, refs=definitions, prefix=f"{task_type}/{model_type}") -> None:
             if not isinstance(value, Mapping):
                 return
             reference = value.get("$ref")
             if isinstance(reference, str) and reference.startswith("#/$defs/"):
-                visit(definitions.get(reference.removeprefix("#/$defs/")), path)
+                visit(refs.get(reference.removeprefix("#/$defs/")), path)
                 return
             if value.get("type") == "number" and "multipleOf" not in value:
-                missing_paths.append(f"{task_type}/{model_type}/{path}")
+                missing_paths.append(f"{prefix}/{path}")
             properties = value.get("properties")
             if isinstance(properties, Mapping):
                 for property_name, property_schema in properties.items():

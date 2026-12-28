@@ -25,6 +25,7 @@
       :principal-key="submissionPrincipal"
       :can-edit="canWriteModels"
       :can-train="canWriteTasks"
+      :can-recalibrate="sessionStore.hasScopes(['models:read', 'datasets:read', 'tasks:read', 'tasks:write'])"
       :can-convert="canWriteTasks"
       :can-deploy="canDeployModelVersion"
       :launching-conversion="versionConversionLoading"

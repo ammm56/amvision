@@ -228,6 +228,134 @@ def test_real_yolo11_fp32(tmp_path, task, backend):
         factory.engine.dispose()
 
 
+def _project_store():
+    """读取本机开发库和文件根目录，调用方只读现有版本。"""
+    config = json.loads(
+        (Path(__file__).resolve().parents[2] / "config/backend-service.json").read_text(
+            "utf8"
+        )
+    )
+    return (
+        matrix.SessionFactory(matrix.DatabaseSettings(**config["database"])),
+        matrix.LocalDatasetStorage(
+            matrix.DatasetStorageSettings(**config["dataset_storage"])
+        ),
+    )
+
+
+def test_replay_patchcore_normal_calibration():
+    """从已登记权重和原任务复算纯正常标定，测试集与拟合样本均不得参与。"""
+    vid = os.getenv("AMVAR_PATCHCORE_CALIBRATION_VERSION")
+    if not vid:
+        pytest.skip("未指定真实 PatchCore 训练版本")
+    from contextlib import closing
+
+    import torch
+
+    from backend.service.application.datasets.content import content_access
+    from backend.service.application.models.anomaly.artifact_metadata import (
+        read_anomaly_artifact_metadata,
+    )
+    from backend.service.application.models.anomaly.dataset_loader import (
+        AnomalyTorchDataset,
+        inspect_anomaly_training_dataset,
+        load_anomaly_samples_from_dataset_version,
+    )
+    from backend.service.application.models.anomaly.postprocessor import (
+        calibrate_anomaly_outputs,
+    )
+    from backend.service.application.models.anomaly.trainer import (
+        _predict_dataset_raw,
+        load_anomaly_torch_checkpoint,
+    )
+    from backend.service.domain.files.anomaly_model_file_types import (
+        ANOMALY_MODEL_FILE_TYPES as types,
+    )
+    from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+
+    factory, storage = _project_store()
+    try:
+        with closing(SqlAlchemyUnitOfWork(factory.create_session())) as unit:
+            version = unit.models.get_model_version(vid)
+            task = unit.tasks.get_task(version.training_task_id)
+            files = {
+                f.file_type: storage.resolve_filesystem_path(f.storage_uri)
+                for f in unit.model_files.list_model_files(model_version_id=vid)
+            }
+        spec = task.task_spec
+        assert (
+            spec["model_type"] == "patchcore"
+            and spec["dataset_version_id"] == version.dataset_version_id
+        )
+        opts = spec["extra_options"]
+        metadata = read_anomaly_artifact_metadata(files[types.metadata_file_type])
+        assert (
+            metadata.tiling is None
+            and metadata.raw_calibration.validation_split_used == "train_split"
+        )
+        metrics = json.loads(files[types.training_metrics_file_type].read_text("utf8"))
+        model, payload = load_anomaly_torch_checkpoint(
+            files[types.checkpoint_file_type], device="cpu"
+        )
+        with content_access(storage, version.dataset_version_id):
+            with closing(SqlAlchemyUnitOfWork(factory.create_session())) as unit:
+                dataset = unit.datasets.get_dataset_version(version.dataset_version_id)
+            assert task.project_id == dataset.project_id
+            bundle = load_anomaly_samples_from_dataset_version(dataset, storage)
+            split = inspect_anomaly_training_dataset(
+                bundle,
+                model_type=spec["model_type"],
+                seed=opts["seed"],
+                val_split_ratio=opts["val_split_ratio"],
+                val_fallback_strategy=opts["val_fallback_strategy"],
+            )
+            assert split.validation_split_used == "train_split"
+            assert len(split.val_samples) == metrics["preflight"]["val_sample_count"]
+            excluded = {s.sample_id for s in (*split.train_samples, *bundle.test)}
+            assert all(
+                not s.is_anomaly and s.sample_id not in excluded
+                for s in split.val_samples
+            )
+            validation = AnomalyTorchDataset(
+                split.val_samples,
+                input_spec=metadata.to_model_input_spec(),
+                center_crop=metadata.center_crop,
+            )
+            scores, maps, labels, masks = _predict_dataset_raw(
+                model,
+                validation,
+                device=torch.device("cpu"),
+                batch_size=min(16, metrics["batch_resolution"]["batch_size"]),
+            )
+        highest = split.val_samples[int(np.argmax(scores))]
+        assert (
+            highest.sample_id
+            == metrics["fit_metrics"]["calibration_summary"]["normal_max_sample_id"]
+        )
+        replay = calibrate_anomaly_outputs(
+            raw_scores=scores,
+            raw_maps=maps,
+            labels=labels,
+            pixel_masks=masks,
+            validation_split_used=split.validation_split_used,
+            normal_quantile=opts["normal_quantile"],
+            spatial_support=payload["model_init_kwargs"]["spatial_support"],
+            conditional_localization=True,
+        )
+        print(
+            "calibration",
+            len(scores),
+            replay.raw_image_threshold,
+            replay.raw_pixel_threshold,
+        )
+        for name, expected in metadata.raw_calibration.model_dump().items():
+            if isinstance(expected, float):
+                expected = pytest.approx(expected, abs=1e-5, rel=1e-5)
+            assert getattr(replay, name) == expected, name
+    finally:
+        factory.engine.dispose()
+
+
 def test_real_patchcore_fp32():
     """对同一来源版本的全部测试图核对异常判定、得分以及像素区域。"""
     build_id = json.loads(os.getenv("AMVAR_PARITY_VERSIONS", "{}")).get("anomaly")
@@ -250,15 +378,7 @@ def test_real_patchcore_fp32():
         SqlAlchemyDatasetVersionRepository,
     )
 
-    config = json.loads(
-        (Path(__file__).resolve().parents[2] / "config/backend-service.json").read_text(
-            "utf8"
-        )
-    )
-    factory = matrix.SessionFactory(matrix.DatabaseSettings(**config["database"]))
-    storage = matrix.LocalDatasetStorage(
-        matrix.DatasetStorageSettings(**config["dataset_storage"])
-    )
+    factory, storage = _project_store()
     try:
         service = SqlAlchemyAnomalyModelService(factory, model_type="patchcore")
         build = service.get_model_build(build_id)

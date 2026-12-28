@@ -49,6 +49,9 @@ from backend.service.application.models.anomaly.artifact_metadata import (
     SpatialSizeSchema,
     write_anomaly_artifact_metadata,
 )
+from backend.service.application.models.anomaly.checkpoint_selection import (
+    validate_checkpoint_selection,
+)
 from backend.service.application.models.anomaly.dataset_loader import (
     AnomalyDatasetBundle,
     AnomalyPreflightResult,
@@ -60,8 +63,14 @@ from backend.service.application.models.anomaly.dataset_loader import (
     load_rgb_image,
 )
 from backend.service.application.models.anomaly.postprocessor import (
+    AnomalyPostProcessor,
     calibrate_anomaly_outputs,
     summarize_calibration,
+)
+from backend.service.application.models.training.amp_policy import (
+    TrainingAmpRuntime,
+    build_training_autocast_context,
+    resolve_training_amp_runtime,
 )
 from backend.service.domain.models.anomaly_model_spec import (
     ANOMALY_PRETRAINED_CATALOG_ROOT,
@@ -164,6 +173,12 @@ class AnomalyTrainingConfig:
     # Phase 5 外部滑窗切片配置（为 None 时走整图单次前向）
     tiling: AnomalyTilingConfig | None = None
     max_tiles_per_train_image: int | None = None
+    # Dinomaly 与 INP-Former 训练精度，权重和标定仍使用 FP32。
+    training_precision: Literal["auto", "fp32", "bf16"] = "auto"
+    # 仅有独立、包含两类样本的验证集时记录重建模型的整图 AUROC。
+    evaluation_interval: int = 5
+    # 只允许独立验证集参与选轮，沿用末轮交付时不额外保存模型副本。
+    checkpoint_selection: Literal["last", "image_auroc", "pixel_f1"] = "last"
 
 
 @dataclass(frozen=True)
@@ -502,12 +517,7 @@ def build_anomaly_torch_model(
         )
         for param in model.parameters():
             param.requires_grad = False
-        trainable_groups = (
-            model.bottleneck,
-            model.decoder,
-            model.aggregation,
-            model.prototype_token,
-        )
+        trainable_groups = _inp_former_trainable_groups(model)
         for group in trainable_groups:
             for param in group.parameters():
                 param.requires_grad = True
@@ -1500,10 +1510,29 @@ def _fit_supersimplenet(
     }
 
 
+def _transformer_amp(device: torch.device, precision: str) -> TrainingAmpRuntime:
+    """按目标显卡核对原生 BF16 能力，自动模式不使用 FP16 或模拟 BF16。"""
+    if precision not in ("auto", "fp32", "bf16"):
+        raise InvalidRequestError("异常重建训练精度必须为 auto、fp32 或 bf16")
+    context = torch.cuda.device(device) if device.type == "cuda" else nullcontext()
+    with context:
+        supported = (
+            precision != "fp32" and device.type == "cuda"
+            and torch.cuda.is_bf16_supported(including_emulation=False)
+        )
+        if precision == "bf16" and not supported:
+            raise InvalidRequestError("所选设备不支持原生 BF16，请选择自动或 FP32")
+        return resolve_training_amp_runtime(
+            torch_module=torch, device_name=str(device),
+            requested_precision="bf16" if supported else "fp32", extra_options=None,
+        )
+
+
 def _fit_dinomaly(
     model: nn.Module,
     train_loader: DataLoader[dict[str, Any]],
     *,
+    amp: TrainingAmpRuntime,
     config: AnomalyTrainingConfig,
     device: torch.device,
     progress_cb: ProgressCallback | None,
@@ -1528,23 +1557,21 @@ def _fit_dinomaly(
         betas=(0.9, 0.999),
         weight_decay=wd,
         amsgrad=True,
-        eps=1e-10,
+        # Dinomaly 原始训练配置为 1e-8，INP-Former 单独使用 1e-10。
+        eps=1e-8,
     )
     scheduler = WarmCosineScheduler(
         optimizer,
         base_value=base_lr,
         final_value=base_lr * 0.1,
         total_iters=total_steps,
-        warmup_iters=min(100, max(1, total_steps // 4)),
+        # 极短训练允许跳过预热，避免唯一一次更新使用零学习率。
+        warmup_iters=min(100, total_steps // 4),
     )
 
     model.train()
     model.encoder.eval()
-    use_amp, amp_dtype, scaler = _resolve_cuda_amp_config(
-        device,
-        prefer_fp16=False,
-        allow_fp16=False,
-    )
+    autocast = build_training_autocast_context(torch_module=torch, device_name=str(device), runtime=amp)
     epoch_losses: list[float] = []
     global_step = 0
 
@@ -1555,24 +1582,12 @@ def _fit_dinomaly(
                 raise InterruptedError("训练任务已被用户终止")
             images = batch["image"].to(device=device, dtype=torch.float32)
             optimizer.zero_grad(set_to_none=True)
-            amp_ctx = (
-                torch.amp.autocast(device_type="cuda", dtype=amp_dtype)
-                if use_amp
-                else nullcontext()
-            )
-            with amp_ctx:
+            with autocast():
                 loss = model(images, global_step=global_step)
             loss_fp32 = loss.float()
-            if scaler is not None:
-                scaler.scale(loss_fp32).backward()
-                scaler.unscale_(optimizer)
-                nn.utils.clip_grad_norm_(trainable_params, max_norm=0.1)
-                scaler.step(optimizer)
-                scaler.update()
-            else:
-                loss_fp32.backward()
-                nn.utils.clip_grad_norm_(trainable_params, max_norm=0.1)
-                optimizer.step()
+            loss_fp32.backward()
+            nn.utils.clip_grad_norm_(trainable_params, max_norm=0.1)
+            optimizer.step()
             scheduler.step()
             running_loss += float(loss_fp32.item())
             global_step += 1
@@ -1595,10 +1610,16 @@ def _fit_dinomaly(
     }
 
 
+def _inp_former_trainable_groups(model: nn.Module) -> tuple[nn.Module, ...]:
+    """按上游训练器的顺序初始化和优化，避免梯度范数归约顺序变化。"""
+    return model.bottleneck, model.decoder, model.aggregation, model.prototype_token
+
+
 def _fit_inp_former(
     model: nn.Module,
     train_loader: DataLoader[dict[str, Any]],
     *,
+    amp: TrainingAmpRuntime,
     config: AnomalyTrainingConfig,
     device: torch.device,
     progress_cb: ProgressCallback | None,
@@ -1616,7 +1637,8 @@ def _fit_inp_former(
     base_lr = float(config.learning_rate) if config.learning_rate is not None else 1e-3
     wd = float(config.weight_decay) if config.weight_decay is not None else 1e-4
 
-    trainable_params = [p for p in model.parameters() if p.requires_grad]
+    groups = nn.ModuleList(_inp_former_trainable_groups(model))
+    trainable_params = [p for p in groups.parameters() if p.requires_grad]
     optimizer = StableAdamW(
         [{"params": trainable_params}],
         lr=base_lr,
@@ -1630,16 +1652,12 @@ def _fit_inp_former(
         base_value=base_lr,
         final_value=base_lr * 0.1,
         total_iters=total_steps,
-        warmup_iters=min(100, max(1, total_steps // 4)),
+        warmup_iters=min(100, total_steps // 4),
     )
 
     model.train()
     model.encoder.eval()
-    use_amp, amp_dtype, _ = _resolve_cuda_amp_config(
-        device,
-        prefer_fp16=False,
-        allow_fp16=False,
-    )
+    autocast = build_training_autocast_context(torch_module=torch, device_name=str(device), runtime=amp)
     epoch_losses: list[float] = []
     global_step = 0
 
@@ -1650,12 +1668,7 @@ def _fit_inp_former(
                 raise InterruptedError("训练任务已被用户终止")
             images = batch["image"].to(device=device, dtype=torch.float32)
             optimizer.zero_grad(set_to_none=True)
-            amp_ctx = (
-                torch.amp.autocast(device_type="cuda", dtype=amp_dtype)
-                if use_amp
-                else nullcontext()
-            )
-            with amp_ctx:
+            with autocast():
                 loss = model(images)
             loss_fp32 = loss.float()
             loss_fp32.backward()
@@ -2007,6 +2020,28 @@ def _fit_glass(
     }
 
 
+def _validation_pixel_f1(
+    samples: tuple[AnomalySampleItem, ...],
+    scores: list[float],
+    maps: list[np.ndarray],
+    processor: AnomalyPostProcessor,
+) -> float:
+    """在原图坐标累计像素 F1，正常图上的误报也计入分母。"""
+    intersection = predicted = annotated = 0
+    for sample, score, heat in zip(samples, scores, maps, strict=True):
+        height, width = load_rgb_image(sample.image_path).shape[:2]
+        mask = processor.postprocess(
+            raw_score=score, raw_map=heat, original_height=height, original_width=width,
+        ).binary_mask_orig > 0
+        predicted += int(mask.sum())
+        if sample.is_anomaly:
+            assert sample.mask_path is not None
+            truth = load_binary_mask(sample.mask_path, target_hw=(height, width)) > 0
+            annotated += int(truth.sum())
+            intersection += int((mask & truth).sum())
+    return 2 * intersection / max(1, predicted + annotated)
+
+
 def run_anomaly_training(
     *,
     dataset_bundle: AnomalyDatasetBundle,
@@ -2032,6 +2067,7 @@ def run_anomaly_training(
         calibration_mode=config.calibration_mode,
     )
     input_spec, center_crop = resolve_anomaly_input_contract(config)
+    asset = resolve_anomaly_pretrained_asset(model_type=config.model_type, model_scale=config.model_scale)
     if config.tiling is not None and center_crop is not None:
         raise InvalidRequestError("滑窗切片 tiling 与 center_crop 不能同时启用")
     weights_path = resolve_local_pretrained_weights_path(
@@ -2041,6 +2077,11 @@ def run_anomaly_training(
         explicit_path=config.pretrained_weights_path,
     )
     device = resolve_torch_device(config.device)
+    transformer_amp = (
+        _transformer_amp(device, config.training_precision)
+        if config.model_type in {DINOMALY_MODEL_TYPE, INP_FORMER_MODEL_TYPE}
+        else None
+    )
 
     if progress_cb:
         progress_cb("preflight_completed", 5.0, preflight.summary)
@@ -2113,6 +2154,27 @@ def run_anomaly_training(
         center_crop=center_crop,
         tiling=config.tiling,
     )
+    selection = config.checkpoint_selection
+    validate_checkpoint_selection(config.model_type, selection, config.max_epochs, config.evaluation_interval)
+    select_best = selection != "last"
+    track_validation = (
+        (transformer_amp is not None or select_best)
+        and preflight.validation_split_used == "val"
+        and {item.label for item in preflight.val_samples} == {"normal", "anomaly"}
+    )
+    if select_best:
+        if not track_validation:
+            raise InvalidRequestError("选择最佳权重需要独立的 val 验证集，同时包含正常和异常图片")
+        other = (*dataset_bundle.train, *dataset_bundle.test)
+        ids = {item.sample_id for item in other}
+        paths = {item.image_path.resolve() for item in other}
+        for item in preflight.val_samples:
+            if item.sample_id in ids or item.image_path.resolve() in paths:
+                raise InvalidRequestError("验证集与训练集或测试集存在重复样本，不能用于选择最佳权重")
+            if selection == "pixel_f1" and item.is_anomaly and (
+                not item.mask_path or not item.mask_path.is_file() or not np.any(load_binary_mask(item.mask_path))
+            ):
+                raise InvalidRequestError("按像素 F1 选择权重需要每张验证异常图都有非空区域标注")
 
     from backend.service.application.models.anomaly.batch_probe import (
         resolve_anomaly_training_batch_size,
@@ -2130,6 +2192,84 @@ def run_anomaly_training(
         else max(1, len(train_dataset))
     )
 
+    def _validation_outputs() -> tuple[list[float], list[np.ndarray], list[int], list[np.ndarray | None]]:
+        """中间轮验证和最终标定共用相同的预处理、切片和前向路径。"""
+        if config.tiling is not None:
+            return _predict_tiled_samples_raw(
+                model, preflight.val_samples, input_spec=input_spec,
+                tiling=config.tiling, device=device, batch_size=eval_batch_size,
+            )
+        return _predict_dataset_raw(model, val_dataset, device=device, batch_size=eval_batch_size)
+
+    def _metadata(calibration: AnomalyRawCalibration) -> AnomalyArtifactMetadata:
+        """选轮与交付共用输入几何、阈值和掩膜还原规则。"""
+        return AnomalyArtifactMetadata(
+            model_type=config.model_type,
+            model_scale=asset.model_scale,
+            training_mode=config.training_mode,
+            input_spec=input_spec.to_payload(),
+            center_crop=center_crop,
+            raw_calibration=calibration,
+            active_thresholds=AnomalyActiveThresholds(
+                image_threshold=0.5, pixel_threshold=0.5, updated_from="training_default",
+            ),
+            postprocess_defaults=AnomalyPostprocessDefaults(),
+            tiling=config.tiling,
+        )
+
+    def _record_validation(
+        epoch: int, scores: list[float], maps: list[np.ndarray], labels: list[int],
+        masks: list[np.ndarray | None],
+    ) -> dict[str, float]:
+        """按独立验证集选轮。同分保留首次达到该成绩的轮次。"""
+        from sklearn.metrics import roc_auc_score
+
+        nonlocal best_state, best_validation
+        metrics = {"image_auroc": float(roc_auc_score(labels, scores))}
+        if selection == "pixel_f1":
+            calibration = calibrate_anomaly_outputs(
+                raw_scores=scores, raw_maps=maps, labels=labels, pixel_masks=masks,
+                normal_quantile=config.normal_quantile,
+            )
+            metrics["pixel_f1"] = _validation_pixel_f1(
+                preflight.val_samples, scores, maps, AnomalyPostProcessor(_metadata(calibration)),
+            )
+        entry = {"epoch": epoch, **metrics}
+        validation_history.append(entry)
+        key = selection if select_best else "image_auroc"
+        if best_validation is None or metrics[key] > best_validation[key]:
+            best_validation = entry
+            # 包含缓冲区。CPU 训练也必须复制，避免后续优化器更新覆盖已选权重。
+            if select_best and epoch < config.max_epochs:
+                best_state = {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()}
+            else:
+                best_state = None
+        return metrics
+
+    def _tracked_progress(stage: str, pct: float, detail: dict[str, Any]) -> None:
+        nonlocal epochs_completed_in_attempt
+        if stage == "training" and isinstance(detail.get("epoch"), int):
+            epoch = int(detail["epoch"])
+            epochs_completed_in_attempt = max(epochs_completed_in_attempt, epoch)
+            if "train_loss" in detail:
+                detail = {**detail, "train_metrics": {"loss": detail["train_loss"]}}
+            if track_validation and epoch < config.max_epochs and epoch % max(1, config.evaluation_interval) == 0:
+                # 验证 DataLoader 也会使用随机数。恢复各模块模式，保持冻结编码器为 eval。
+                modes = [(module, module.training) for module in model.modules()]
+                try:
+                    with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
+                        if config.model_type == EFFICIENT_AD_MODEL_TYPE:
+                            # 每轮的学生网络不同，选轮时也必须先计算本轮归一化分位数。
+                            val_loader = DataLoader(val_dataset, batch_size=1, shuffle=False)
+                            quantiles, _ = _compute_efficient_ad_quantiles(model, val_loader, val_loader, device=device)
+                            model.quantiles.update({k: nn.Parameter(v, requires_grad=False) for k, v in quantiles.items()})
+                        detail["validation_metrics"] = _record_validation(epoch, *_validation_outputs())
+                finally:
+                    for module, training in modes:
+                        module.training = training
+        if progress_cb:
+            progress_cb(stage, pct, detail)
+
     while True:
         _seed_everything(config.seed)
         model, init_cfg = build_anomaly_torch_model(
@@ -2142,13 +2282,9 @@ def run_anomaly_training(
         )
         model = model.to(device)
         epochs_completed_in_attempt = 0
-
-        def _tracked_progress(stage: str, pct: float, detail: dict[str, Any]) -> None:
-            nonlocal epochs_completed_in_attempt
-            if stage == "training" and isinstance(detail.get("epoch"), int):
-                epochs_completed_in_attempt = max(epochs_completed_in_attempt, int(detail["epoch"]))
-            if progress_cb:
-                progress_cb(stage, pct, detail)
+        validation_history: list[dict[str, Any]] = []
+        best_validation: dict[str, Any] | None = None
+        best_state: dict[str, torch.Tensor] | None = None
 
         batch_resolution = None
         try:
@@ -2161,11 +2297,13 @@ def run_anomaly_training(
                 dataset_size=dataset_size_for_batch,
                 batch_mode=effective_batch_mode,
                 requested_batch_size=config.batch_size,
+                runtime_precision=transformer_amp.precision if transformer_amp else "fp32",
                 target_memory_fraction=config.batch_target_memory_fraction,
                 minimum_size=config.batch_minimum_size,
                 maximum_size=retry_max_batch,
             )
             effective_batch_size = int(batch_resolution.batch_size)
+            eval_batch_size = min(16, max(1, effective_batch_size))
             if progress_cb:
                 progress_cb(
                     "batch_resolved",
@@ -2244,26 +2382,20 @@ def run_anomaly_training(
                     progress_cb=_tracked_progress,
                     cancel_check=cancel_check,
                 )
-            elif config.model_type == DINOMALY_MODEL_TYPE:
+            elif transformer_amp is not None:
                 assert train_loader is not None
-                fit_metrics = _fit_dinomaly(
+                fit = _fit_dinomaly if config.model_type == DINOMALY_MODEL_TYPE else _fit_inp_former
+                fit_metrics = fit(
                     model,
                     train_loader,
+                    amp=transformer_amp,
                     config=config,
                     device=device,
                     progress_cb=_tracked_progress,
                     cancel_check=cancel_check,
                 )
-            elif config.model_type == INP_FORMER_MODEL_TYPE:
-                assert train_loader is not None
-                fit_metrics = _fit_inp_former(
-                    model,
-                    train_loader,
-                    config=config,
-                    device=device,
-                    progress_cb=_tracked_progress,
-                    cancel_check=cancel_check,
-                )
+                fit_metrics["requested_precision"] = config.training_precision
+                fit_metrics["training_precision"] = transformer_amp.precision
             elif config.model_type == FRE_MODEL_TYPE:
                 assert train_loader is not None
                 fit_metrics = _fit_fre(
@@ -2323,23 +2455,22 @@ def run_anomaly_training(
                     validation_split_used="zero_shot_default",
                 )
             else:
-                eval_batch_size = min(16, max(1, effective_batch_size))
-                if config.tiling is not None:
-                    raw_scores, raw_maps, val_labels, val_masks = _predict_tiled_samples_raw(
-                        model,
-                        preflight.val_samples,
-                        input_spec=input_spec,
-                        tiling=config.tiling,
-                        device=device,
-                        batch_size=eval_batch_size,
-                    )
-                else:
-                    raw_scores, raw_maps, val_labels, val_masks = _predict_dataset_raw(
-                        model,
-                        val_dataset,
-                        device=device,
-                        batch_size=eval_batch_size,
-                    )
+                raw_scores, raw_maps, val_labels, val_masks = _validation_outputs()
+                if track_validation:
+                    epoch = fit_metrics["epochs_completed"]
+                    metrics = _record_validation(epoch, raw_scores, raw_maps, val_labels, val_masks)
+                    assert best_validation is not None
+                    fit_metrics["validation_history"] = validation_history
+                    fit_metrics["best_validation"] = best_validation
+                    fit_metrics["checkpoint_selection"] = selection
+                    fit_metrics["checkpoint_epoch"] = best_validation["epoch"] if select_best else epoch
+                    if progress_cb:
+                        progress_cb("calibrating", 85.0, {"epoch": epoch, "validation_metrics": metrics})
+                    if best_state is not None:
+                        model.load_state_dict(best_state, strict=True)
+                        best_state = None
+                        # 最终标定和落盘必须对应同一轮权重，不能复用末轮热图。
+                        raw_scores, raw_maps, val_labels, val_masks = _validation_outputs()
                 if (config.model_type == PATCHCORE_MODEL_TYPE and config.image_scoring == "auto"
                         and config.tiling is None
                         and preflight.validation_split_used == "val"):
@@ -2432,25 +2563,7 @@ def run_anomaly_training(
 
             # 5. 组装并落盘 checkpoint、metadata.json 与 training_metrics.json
             output_dir.mkdir(parents=True, exist_ok=True)
-            asset = resolve_anomaly_pretrained_asset(
-                model_type=config.model_type,
-                model_scale=config.model_scale,
-            )
-            artifact_metadata = AnomalyArtifactMetadata(
-                model_type=config.model_type,
-                model_scale=asset.model_scale,
-                training_mode=config.training_mode,
-                input_spec=input_spec.to_payload(),
-                center_crop=center_crop,
-                raw_calibration=raw_calibration,
-                active_thresholds=AnomalyActiveThresholds(
-                    image_threshold=0.5,
-                    pixel_threshold=0.5,
-                    updated_from="training_default",
-                ),
-                postprocess_defaults=AnomalyPostprocessDefaults(),
-                tiling=config.tiling,
-            )
+            artifact_metadata = _metadata(raw_calibration)
 
             is_zero_shot_ref = config.model_type == ANOMALYVFM_MODEL_TYPE
             external_rel_path = (

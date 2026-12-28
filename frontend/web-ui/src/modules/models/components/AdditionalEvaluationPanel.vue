@@ -111,7 +111,7 @@ import FilePicker from '@/shared/ui/components/FilePicker.vue'
 import Select from '@/shared/ui/components/Select.vue'
 import InlineError from '@/shared/ui/feedback/InlineError.vue'
 import ModelListPagination from './ModelListPagination.vue'
-import { evaluationDatasetExportOptions, isEligibleEvaluationExport, type EvaluationDatasetVersion } from '../evaluation-dataset-exports'
+import { listAnomalyVersions, evaluationDatasetExportOptions, isEligibleEvaluationExport, type EvaluationDatasetVersion } from '../evaluation-dataset-exports'
 import { classificationEvaluationTitle, evaluationHeadline, evaluationModelVersionId, usesDefaultClassificationEvaluationName } from '../model-evaluation-types'
 import { listDeploymentSourceModels, type DeploymentSourceModelSummary } from '../services/model.service'
 import { createAnomalyEvaluationFromModel, createDenseEvaluation, createModelEvaluation, isDenseEvaluation, listModelEvaluations, type AdditionalEvaluationKind, type ModelEvaluationRecord } from '../services/model-evaluation.service'
@@ -168,17 +168,6 @@ watch(anomalyDatasetVersionId, () => {
   anomalySplit.value = anomalySplitOptions.value[0]?.value ?? 'test'
 })
 
-async function listAnomalyVersions(projectId: string, signal: AbortSignal) {
-  const versions: DatasetVersion[] = []
-  while (!signal.aborted) {
-    const page = await listDatasetVersionPage({
-      project_id: projectId, task_type: 'anomaly', offset: versions.length, limit: 100,
-    }, signal)
-    versions.push(...page.items)
-    if (!page.items.length || versions.length >= page.total) break
-  }
-  return versions
-}
 const anomalyDatasetOptions = computed(() => anomalyDatasets.value.map(item => ({
   value: item.dataset_version_id,
   label: `${item.display_name || item.dataset_id} · v${item.version_number}`,

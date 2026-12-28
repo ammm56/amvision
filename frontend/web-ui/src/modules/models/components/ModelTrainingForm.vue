@@ -259,7 +259,7 @@
           <p v-if="anomalyVfmCpuNotice" class="training-wizard__hint" role="note" data-anomalyvfm-cpu-hint>{{ anomalyVfmCpuNotice }}</p>
         </section>
         <section class="training-parameter-group">
-          <h3>{{ isAnomalyTask ? (locale.startsWith('zh') ? '批次大小' : 'Batch size') : (locale.startsWith('zh') ? '批次与精度' : 'Batch and precision') }}</h3>
+          <h3>{{ isAnomalyTask && !anomalyPrecision ? (zh ? '批次大小' : 'Batch size') : (zh ? '批次与精度' : 'Batch and precision') }}</h3>
           <div v-if="isAnomalyTask && selectedAnomalyModelType === 'efficient-ad'" class="training-parameter-grid form-grid">
             <label class="field" data-anomaly-efficientad-fixed-batch>
               <span>{{ t('modelOps.fields.batchSize') }}</span>
@@ -286,7 +286,15 @@
                 <span aria-hidden="true">%</span>
               </span>
             </label>
-            <label v-if="!isAnomalyTask" class="field">
+            <label v-if="anomalyPrecision" class="field" data-anomaly-precision>
+              <span>{{ zh ? '训练精度' : 'Training precision' }}</span>
+              <SelectField
+                :model-value="anomalyPrecision"
+                :options="anomalyPrecisionOptions"
+                @update:model-value="setAnomalyPrecision"
+              />
+            </label>
+            <label v-else-if="!isAnomalyTask" class="field">
               <span>{{ t('modelOps.fields.ampMode') }}</span>
               <SelectField
                 :model-value="ampMode"
@@ -323,18 +331,28 @@
             </label>
           </div>
         </section>
-        <section v-if="!isAnomalyTask" class="training-parameter-group">
+        <section v-if="checkpointField || !isAnomalyTask" class="training-parameter-group">
           <h3>{{ locale.startsWith('zh') ? '保存设置' : 'Save settings' }}</h3>
           <div class="training-parameter-grid form-grid">
-            <label class="field">
+            <label v-if="checkpointField" class="field" data-checkpoint-selection>
+              <span>{{ zh ? '保存权重' : 'Save weights' }}</span>
+              <SelectField :model-value="checkpointSelection" :options="checkpointOptions"
+                @update:model-value="$emit('update:trainingModelParameterValue', 'checkpoint_selection', normalizeSelectValue($event))" />
+            </label>
+            <label v-if="showValidationInterval" class="field">
               <span>{{ t('modelOps.fields.evaluationInterval') }}</span>
               <input :value="evaluationInterval" type="number" min="1" step="1" @input="emitNumber('update:evaluationInterval', $event)" />
             </label>
-            <label class="field">
+            <label v-if="!isAnomalyTask" class="field">
               <span>{{ t('modelOps.fields.checkpointInterval') }}</span>
               <input :value="checkpointInterval" type="number" min="1" step="1" @input="emitNumber('update:checkpointInterval', $event)" />
             </label>
           </div>
+          <p v-if="checkpointField && checkpointSelection !== 'last'" class="training-wizard__hint">
+            {{ checkpointSelection === 'pixel_f1'
+              ? (zh ? '验证集需同时包含正常图和异常图，每张异常图需有区域标注。' : 'Validation requires normal images and annotated defects.')
+              : (zh ? '独立验证集需同时包含正常图和异常图。' : 'Validation requires both normal and anomalous images.') }}
+          </p>
         </section>
       </div>
 
@@ -500,6 +518,7 @@ import type {
   TrainingParameterValues,
 } from '../training-parameter-support'
 import {
+  anomalyAmpMode,
   isTrainingAugmentationParameterDisabled,
   isTrainingModelParameterDisabled,
   normalizeTrainingParameterNumber,
@@ -617,6 +636,19 @@ const selectedAnomalyModelType = computed(() =>
     ? String(props.trainingSelectedModelSummary?.model_type ?? '').trim().toLowerCase()
     : '',
 )
+const anomalyPrecision = computed(() =>
+  anomalyAmpMode(selectedAnomalyModelType.value, props.trainingDevice, props.ampMode, props.ampDtype),
+)
+const anomalyPrecisionOptions = computed(() => [
+  { label: zh.value ? '自动' : 'Auto', value: 'auto' },
+  { label: 'FP32', value: 'disabled' },
+  ...(props.trainingDevice === 'cpu' ? [] : [{ label: zh.value ? 'BF16 混合精度' : 'BF16 mixed', value: 'enabled' }]),
+])
+function setAnomalyPrecision(value: SelectValue) {
+  const mode = normalizeSelectValue(value)
+  emit('update:ampMode', mode)
+  emit('update:ampDtype', mode === 'enabled' ? 'bf16' : 'auto')
+}
 const selectedAnomalyModelScale = computed(() =>
   isAnomalyTask.value
     ? String(props.trainingSelectedModelSummary?.model_scale ?? '').trim().toLowerCase()
@@ -643,6 +675,12 @@ const fixedAnomalyEpochsHint = computed(() => {
   if (selectedAnomalyModelType.value === 'anomalyvfm') return zh.value ? '零样本单遍标定，不训练权重' : 'Zero-shot 1-pass calibration'
   return ''
 })
+const checkpointField = computed(() => isAnomalyTask.value
+  ? props.trainingModelParameterFields.find(field => field.key === 'checkpoint_selection')
+  : undefined)
+const checkpointSelection = computed(() => String(props.trainingModelParameterValues.checkpoint_selection || 'last'))
+const checkpointOptions = computed(() => checkpointField.value ? localizeTrainingParameterOptions(checkpointField.value) : [])
+const showValidationInterval = computed(() => !isAnomalyTask.value || !!anomalyPrecision.value || checkpointSelection.value !== 'last')
 const hoistedTrainingModeField = computed(() =>
   isAnomalyTask.value && selectedAnomalyModelType.value === 'supersimplenet'
     ? props.trainingModelParameterFields.find(field => field.key === 'training_mode')
@@ -813,7 +851,7 @@ const advancedModelFields = computed(() => {
   const tilingEnabled = String(props.trainingModelParameterValues.tiling_enabled ?? 'false') === 'true'
   return props.trainingModelParameterFields.filter((field) => {
     if (field === taskRuleField.value) return false
-    if (field === hoistedTrainingModeField.value) return false
+    if (field === hoistedTrainingModeField.value || field === checkpointField.value) return false
     if (field === hoistedCalibrationModeField.value) return false
     if (isAnomalyTask.value && field.key === 'tiling_enabled') return false
     if (isAnomalyTask.value && !tilingEnabled && ANOMALY_TILING_SUBFIELD_KEYS.has(field.key)) return false
@@ -993,6 +1031,13 @@ const reviewGroups = computed(() => {
               ]]
             : []),
           [text('最大轮数', 'Epochs'), fixedAnomalyEpochs.value ?? props.maxEpochs],
+          ...(anomalyPrecision.value ? [[
+            text('训练精度', 'Training precision'),
+            anomalyPrecisionOptions.value.find(option => option.value === anomalyPrecision.value)!.label,
+          ]] : []),
+          ...(checkpointField.value ? [[text('保存权重', 'Save weights'),
+            checkpointOptions.value.find(option => option.value === checkpointSelection.value)?.label ?? '—']] : []),
+          ...(showValidationInterval.value ? [[text('验证间隔（轮）', 'Validation interval'), props.evaluationInterval]] : []),
           [text('输入尺寸', 'Input size'), `${props.inputWidth} × ${props.inputHeight}`],
           [text('训练设备', 'Device'), device || props.trainingDevice || 'Auto'],
           [
@@ -1041,6 +1086,16 @@ function submitStep(): void {
   if (step.value === 2 && props.selectionError) {
     return
   }
+  if (step.value === 4 && checkpointField.value && checkpointSelection.value !== 'last') {
+    if (!props.selectedTrainingDatasetExport?.split_names?.includes('val')) {
+      stepError.value = zh.value ? '选择最佳权重需要独立的 val 验证集。' : 'Best checkpoint selection requires a validation split.'
+      return
+    }
+    if (props.evaluationInterval >= props.maxEpochs) {
+      stepError.value = zh.value ? '验证间隔应小于训练轮数，才能比较不同轮次。' : 'Set a validation interval shorter than training to compare epochs.'
+      return
+    }
+  }
   if (step.value === 4 && props.configurationError) {
     stepError.value = props.configurationError
     return
@@ -1066,6 +1121,7 @@ function localizeTrainingParameterLabel(field: TrainingParameterField): string {
 function localizeTrainingParameterOptions(field: TrainingParameterField): TrainingParameterFieldOption[] {
   if (locale.value === 'zh-CN') return field.options ?? []
   const canonicalOptionLabels: Record<string, Record<string, string>> = {
+    checkpoint_selection: { last: 'Last epoch', image_auroc: 'Best image AUROC', pixel_f1: 'Best pixel F1' },
     optimizer: {
       auto: 'Auto',
       musgd: 'MuSGD',

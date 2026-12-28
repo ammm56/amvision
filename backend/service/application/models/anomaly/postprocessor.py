@@ -351,7 +351,11 @@ def calibrate_anomaly_outputs(
                     (arr.shape[1], arr.shape[0]),
                     interpolation=cv2.INTER_NEAREST,
                 )
-            gt_chunks.append((mask_arr > 0).astype(np.uint8).reshape(-1))
+            # 细小缺陷可能在缩放或裁剪后消失。缺少有效前景的异常图只监督整图。
+            foreground = mask_arr > 0
+            if labels_arr[idx] == 1 and not foreground.any():
+                continue
+            gt_chunks.append(foreground.astype(np.uint8).reshape(-1))
             pred_chunks.append(arr.reshape(-1))
         elif labels_arr[idx] == 0:
             gt_chunks.append(np.zeros(arr.size, dtype=np.uint8))

@@ -12,7 +12,6 @@ from typing import Final, Literal, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_core import PydanticCustomError
 
-
 TrainingDevice: TypeAlias = Literal["auto", "cpu", "cuda"] | str
 YoloOptimizer: TypeAlias = Literal[
     "auto",
@@ -74,7 +73,7 @@ class YoloRuntimeParameters(TrainingParameterGroup):
     persistent_workers: bool | None = None
 
     @model_validator(mode="after")
-    def validate_worker_options(self) -> "YoloRuntimeParameters":
+    def validate_worker_options(self) -> YoloRuntimeParameters:
         """禁止在单进程 DataLoader 上启用持久 worker。"""
 
         if self.num_workers == 0 and self.persistent_workers is True:
@@ -95,7 +94,7 @@ class YoloXRuntimeParameters(TrainingParameterGroup):
     persistent_workers: bool | None = None
 
     @model_validator(mode="after")
-    def validate_worker_options(self) -> "YoloXRuntimeParameters":
+    def validate_worker_options(self) -> YoloXRuntimeParameters:
         """禁止在单进程 DataLoader 上启用持久 worker。"""
 
         if self.num_workers == 0 and self.persistent_workers is True:
@@ -129,7 +128,7 @@ class YoloOptimizationParameters(TrainingParameterGroup):
     grad_clip_norm: float = Field(default=10.0, ge=0.1, le=10_000.0, multiple_of=0.1)
 
     @model_validator(mode="after")
-    def validate_learning_rate(self) -> "YoloOptimizationParameters":
+    def validate_learning_rate(self) -> YoloOptimizationParameters:
         """auto 优化器自行解析学习率，显式优化器必须给出学习率。"""
 
         if self.optimizer == "auto" and self.learning_rate is not None:
@@ -390,7 +389,7 @@ class OrderedFloatRangeParameters(TrainingParameterGroup):
     maximum: float
 
     @model_validator(mode="after")
-    def validate_order(self) -> "OrderedFloatRangeParameters":
+    def validate_order(self) -> OrderedFloatRangeParameters:
         """校验区间顺序。"""
 
         if self.minimum > self.maximum:
@@ -580,7 +579,7 @@ class ClassificationAugmentationParameters(TrainingParameterGroup):
     )
 
     @model_validator(mode="after")
-    def validate_conditional_fields(self) -> "ClassificationAugmentationParameters":
+    def validate_conditional_fields(self) -> ClassificationAugmentationParameters:
         """禁止提交会被自动增强策略忽略的非中性手工增强参数。"""
 
         if self.auto_augment != "none":
@@ -938,7 +937,13 @@ class MHPatchcoreModelParameters(TrainingParameterGroup):
     num_neighbors: int = Field(default=9, ge=1, le=64)
 
 
-class EfficientAdModelParameters(TrainingParameterGroup):
+class _EpochAnomalyParameters(TrainingParameterGroup):
+    """有训练轮次的异常模型可指定交付权重的选择规则。"""
+
+    checkpoint_selection: Literal["last", "image_auroc", "pixel_f1"] = "last"
+
+
+class EfficientAdModelParameters(_EpochAnomalyParameters):
     """EfficientAD 师生蒸馏与本地 penalty 数据集参数。"""
 
     use_penalty_dataset: bool = True
@@ -946,7 +951,7 @@ class EfficientAdModelParameters(TrainingParameterGroup):
     weight_decay: float = Field(default=1e-5, ge=0.0, le=1e-1, multiple_of=1e-6)
 
 
-class SupersimplenetModelParameters(TrainingParameterGroup):
+class SupersimplenetModelParameters(_EpochAnomalyParameters):
     """SuperSimpleNet 无监督/监督双模式与优化参数。"""
 
     training_mode: Literal["unsupervised", "supervised"] = "unsupervised"
@@ -955,7 +960,7 @@ class SupersimplenetModelParameters(TrainingParameterGroup):
     weight_decay: float = Field(default=1e-5, ge=0.0, le=1e-1, multiple_of=1e-6)
 
 
-class DinomalyModelParameters(TrainingParameterGroup):
+class DinomalyModelParameters(_EpochAnomalyParameters):
     """Dinomaly 冻结 DINOv2-reg4 重建参数。"""
 
     use_context_recentering: bool = False
@@ -965,7 +970,7 @@ class DinomalyModelParameters(TrainingParameterGroup):
     weight_decay: float = Field(default=1e-4, ge=0.0, le=1e-1, multiple_of=1e-6)
 
 
-class InpFormerModelParameters(TrainingParameterGroup):
+class InpFormerModelParameters(_EpochAnomalyParameters):
     """INP-Former 内生正常原型特征重建参数。"""
 
     inp_num: int = Field(default=6, ge=1, le=32)
@@ -974,7 +979,7 @@ class InpFormerModelParameters(TrainingParameterGroup):
     weight_decay: float = Field(default=1e-4, ge=0.0, le=1e-1, multiple_of=1e-6)
 
 
-class FreModelParameters(TrainingParameterGroup):
+class FreModelParameters(_EpochAnomalyParameters):
     """FRE 浅层绑定线性自编码器（纯 CPU 极速）参数。"""
 
     pooling_kernel_size: int = Field(default=2, ge=1, le=8)
@@ -982,7 +987,7 @@ class FreModelParameters(TrainingParameterGroup):
     learning_rate: float = Field(default=1e-3, ge=1e-6, le=1e-1, multiple_of=1e-6)
 
 
-class FoundAdModelParameters(TrainingParameterGroup):
+class FoundAdModelParameters(_EpochAnomalyParameters):
     """FoundAD 少样本流形投影器参数。"""
 
     pred_depth: int = Field(default=6, ge=1, le=12)
@@ -1002,7 +1007,7 @@ class AnomalyVfmModelParameters(TrainingParameterGroup):
     precision: Literal["float32", "float16"] = "float32"
 
 
-class GlassModelParameters(TrainingParameterGroup):
+class GlassModelParameters(_EpochAnomalyParameters):
     """GLASS 全局梯度上升 GAS + 本地 DTD 局部合成 LAS 判别分割参数。"""
 
     use_dtd_dataset: bool = True
@@ -1209,6 +1214,7 @@ def build_anomaly_training_parameters(
 
 
 __all__ = [
+    "TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL",
     "AnomalyTrainingParameters",
     "AnomalyVfmTrainingParameters",
     "DetectionTrainingParameters",
@@ -1222,16 +1228,15 @@ __all__ = [
     "ObbTrainingParameters",
     "PatchcoreTrainingParameters",
     "PoseTrainingParameters",
-    "TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL",
     "RfdetrDetectionTrainingParameters",
     "RfdetrSegmentationTrainingParameters",
     "SegmentationTrainingParameters",
     "SupersimplenetTrainingParameters",
-    "YoloClassificationTrainingParameters",
     "Yolo26DetectionTrainingParameters",
     "Yolo26ObbTrainingParameters",
     "Yolo26PoseTrainingParameters",
     "Yolo26SegmentationTrainingParameters",
+    "YoloClassificationTrainingParameters",
     "YoloDetectionTrainingParameters",
     "YoloObbTrainingParameters",
     "YoloPoseTrainingParameters",

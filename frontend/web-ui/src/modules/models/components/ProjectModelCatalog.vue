@@ -171,7 +171,7 @@
               <FileText v-else :size="19" aria-hidden="true" />
               <div>
                 <RouterLink v-if="trainingTask && activeVersion.training_task_id && isKnownTask(detail.task_type)" :to="`/models/${detail.task_type}/training-tasks/${activeVersion.training_task_id}`">
-                  {{ trainingTask.state === 'succeeded' ? (zh ? '训练完成' : 'Training completed') : (trainingTask.display_name || sourceName(activeVersion.source_kind)) }}
+                  {{ trainingTask.state === 'succeeded' ? (trainingTask.task_spec?.operation === 'recalibrate' ? (zh ? '标定完成' : 'Calibration completed') : (zh ? '训练完成' : 'Training completed')) : (trainingTask.display_name || sourceName(activeVersion.source_kind)) }}
                 </RouterLink>
                 <strong v-else>{{ sourceName(activeVersion.source_kind) }}</strong>
                 <span v-if="trainingTask?.finished_at">{{ formatSystemDateTime(trainingTask.finished_at) }}</span>
@@ -234,6 +234,10 @@
             <Button size="sm" :disabled="!canEdit || error" @click="exportView = true">{{ zh ? '导出模型包' : 'Export model package' }}</Button>
             <Button size="sm" variant="danger" :disabled="!canEdit || error" @click="deletionOpen = true">{{ zh ? '删除版本' : 'Delete version' }}</Button>
             <div class="model-detail__launch">
+              <RecalibrateModel v-if="canRecalibrate && detail?.task_type === 'anomaly' && activeVersion && checkpointState === 'present' && !error"
+                :key="activeVersion.model_version_id" :project-id="projectId" :principal="principalKey"
+                :version-id="activeVersion.model_version_id" :dataset-id="activeVersion.dataset_version_id"
+                :label="displayName(detail) + ' · ' + modelVersionDisplayName(activeVersion)" />
               <Button size="sm" :loading="launchingConversion" :disabled="!canConvertVersion" :title="conversionUnavailable || undefined" @click="requestVersionAction('create-conversion')">{{ zh ? '创建转换' : 'Create conversion' }}</Button>
               <Button size="sm" :variant="canDeployVersion ? 'primary' : 'secondary'" :disabled="!canDeployVersion" :title="deploymentUnavailable || undefined" @click="requestVersionAction('create-deployment')">{{ zh ? '创建部署' : 'Create deployment' }}</Button>
             </div>
@@ -261,6 +265,7 @@ import { useI18n } from 'vue-i18n'
 import ProjectSwitcher from '@/modules/projects/components/ProjectSwitcher.vue'
 import { ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleHelp, CirclePlay, CircleStop, Copy, Database, Download, Eye, FileText, List, LockKeyhole, Package, Pencil, Plus, RefreshCw, Rocket, Search, Trash2, Upload, WifiOff } from '@lucide/vue'
 import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTrigger } from 'reka-ui'
+import RecalibrateModel from './RecalibrateModel.vue'
 import Button from '@/shared/ui/components/Button.vue'
 import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
 import Select from '@/shared/ui/components/Select.vue'
@@ -289,7 +294,7 @@ const ModelBuildDetail = defineAsyncComponent(() => import('./ModelBuildDetail.v
 const ModelBuildDeleteDialog = defineAsyncComponent(() => import('./ModelBuildDeleteDialog.vue'))
 const ModelPackageExport = defineAsyncComponent(() => import('./ModelPackageExport.vue'))
 
-const props = withDefaults(defineProps<{ projectId: string; principalKey?: string; active?: boolean; canEdit?: boolean; canTrain?: boolean; canConvert?: boolean; canDeploy?: boolean; launchingConversion?: boolean; launchError?: string; openModelId?: string; openVersionId?: string; requestedTaskType?: string; showRefresh?: boolean }>(), { active: true, canEdit: false, showRefresh: true })
+const props = withDefaults(defineProps<{ projectId: string; principalKey?: string; active?: boolean; canEdit?: boolean; canTrain?: boolean; canRecalibrate?: boolean; canConvert?: boolean; canDeploy?: boolean; launchingConversion?: boolean; launchError?: string; openModelId?: string; openVersionId?: string; requestedTaskType?: string; showRefresh?: boolean }>(), { active: true, canEdit: false, showRefresh: true })
 const emit = defineEmits<{ 'open-base-models': []; 'create-training': []; 'import-model-package': []; 'empty-state': [empty: boolean]; 'create-conversion': [source: ModelVersionAction]; 'create-deployment': [source: ModelVersionAction]; 'version-change': [versionId: string]; 'version-deleted': [versionId: string]; 'change-task-type': [task: string] }>()
 const { locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))

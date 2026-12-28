@@ -104,7 +104,7 @@ const METRIC_CAPABILITIES: Record<ModelTaskType, TrainingMetricCapability> = {
   },
   anomaly: {
     trainMetrics: ['loss', 'student_loss', 'ae_loss', 'stae_loss'],
-    validationMetrics: ['image_auroc', 'image_f1', 'pixel_auroc', 'pixel_aupro', 'loss'],
+    validationMetrics: ['image_auroc', 'image_f1', 'pixel_f1', 'pixel_auroc', 'pixel_aupro', 'loss'],
   },
 }
 
@@ -124,6 +124,7 @@ const VALIDATION_METRIC_LABELS: Readonly<Record<string, string>> = {
   segm_map_50: 'Mask mAP50',
   image_auroc: 'Image AUROC',
   image_f1: 'Image F1',
+  pixel_f1: 'Pixel F1',
   pixel_auroc: 'Pixel AUROC',
   pixel_aupro: 'Pixel AUPRO',
   oks_ap50_95: 'OKS AP50–95',

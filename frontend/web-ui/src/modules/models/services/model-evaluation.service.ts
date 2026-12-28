@@ -332,7 +332,19 @@ export interface AnomalyPerCategoryMetric {
   fn: number
 }
 
+interface PixelCounts {
+  tp: number
+  fp: number
+  fn: number
+}
+
+interface MaskOverlap {
+  hits: number
+  total: number
+}
+
 export interface AnomalyPerDefectMetric {
+  mask_overlap?: MaskOverlap | null
   category: string
   defect: string
   sample_count: number
@@ -340,6 +352,7 @@ export interface AnomalyPerDefectMetric {
   fn: number
   recall: number
   mean_score: number
+  pixel_f1?: number | null
   image_auroc?: number | null
 }
 
@@ -369,6 +382,10 @@ export interface DenseEvaluationReport {
   operating_points?: AnomalyEvaluationOperatingPoint[]
   pixel_auroc?: number | null
   pixel_f1?: number | null
+  pixel_precision?: number | null
+  pixel_recall?: number | null
+  mask_overlap?: MaskOverlap | null
+  pixel_counts?: PixelCounts | null
   aupro?: Record<string, number | null>
   aupro_030?: number | null
   aupimo?: number | null
@@ -408,6 +425,7 @@ export interface DenseEvaluationSample {
   pixel_annotated?: boolean
   response_pixels?: number
   response_iou?: number | null
+  pixel_counts?: PixelCounts | null
   peak_in_truth?: boolean | null
   response_suppressed?: boolean
   raw_score?: number

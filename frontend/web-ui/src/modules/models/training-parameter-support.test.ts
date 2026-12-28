@@ -542,6 +542,11 @@ describe('training parameter augmentation support', () => {
 
       const values = defaultValues('anomaly', modelType)
       expect(validateTrainingModelLayerValues('anomaly', modelType, values)).toBeNull()
+      const selectable = !['patchcore', 'mh-patchcore', 'anomalyvfm'].includes(modelType)
+      expect(fields.some(field => field.key === 'checkpoint_selection')).toBe(selectable)
+      const ranked = buildTrainingParameters('anomaly', modelType, { ...values, checkpoint_selection: 'pixel_f1' })
+      if (selectable) expect(ranked.model).toMatchObject({ checkpoint_selection: 'pixel_f1' })
+      else expect(ranked.model).not.toHaveProperty('checkpoint_selection')
 
       const built = buildTrainingParameters('anomaly', modelType, values, { device: 'cuda:0' })
       expect(built.runtime).toMatchObject({

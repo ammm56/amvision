@@ -7,7 +7,7 @@ export function isUncertainModelSubmission(error: unknown, id: string): boolean 
     || error.status >= 500 || (error.status === 409 && (error.details as { submission_id?: string } | null)?.submission_id === id)
 }
 
-export function useModelSubmissionReceipt(kind: 'training' | 'conversion', projectId: Ref<string>, taskType: Ref<ModelTaskType>, principalId?: Ref<string>) {
+export function useModelSubmissionReceipt(kind: 'training' | 'conversion' | 'recalibration', projectId: Ref<string>, taskType: Ref<ModelTaskType>, principalId?: Ref<string>) {
   const id = ref<string | null>(null)
   const checking = ref(false)
   const checkedAt = ref<Date | null>(null)

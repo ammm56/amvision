@@ -99,3 +99,5 @@ def test_repository_packages_and_external_display(tmp_path):
     assert preview("custom.example.adjust", {"reading": {"value": 0}})["value"]["value"] == 0
     with pytest.raises(InvalidRequestError, match="正式运行实例"):
         preview("custom.amvar.system.model-training.submit", {})
+    with pytest.raises(InvalidRequestError, match="正式运行实例"):
+        preview("custom.amvar.system.model-recalibration.submit", {})

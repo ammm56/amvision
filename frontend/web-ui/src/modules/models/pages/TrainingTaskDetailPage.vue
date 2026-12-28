@@ -38,13 +38,16 @@
           <RefreshCw :size="15" />
           {{ t('common.refresh') }}
         </Button>
-        <Button v-if="cancelledTraining || failedTraining" size="sm" type="button" :disabled="loading || actionRunning !== null" @click="checkResume">
+        <Button v-if="!recalibrating && (cancelledTraining || failedTraining)" size="sm" type="button" :disabled="loading || actionRunning !== null" @click="checkResume">
           <FileCheck :size="15" />
           {{ zh ? '检查恢复条件' : 'Check recovery conditions' }}
         </Button>
         <Button v-if="task?.state === 'succeeded' && task.model_version_id && !primaryVersionDeleted" size="sm" variant="primary" :loading="linkedModelLoading" @click="openLinkedModel">
           <Box :size="15" />{{ zh ? '查看模型版本' : 'View model version' }}
         </Button>
+        <RecalibrateModel v-if="evaluationLocation && taskType === 'anomaly' && task?.model_version_id && task.task_id === taskId"
+          :key="task.task_id" :project-id="task.project_id" :version-id="task.model_version_id" :dataset-id="task.dataset_version_id"
+          :principal="sessionStore.currentUser?.principal_id" :label="detailTitle" />
         <ButtonLink v-if="evaluationLocation" size="sm" :to="evaluationLocation"><Play :size="15" />{{ zh ? '创建评估' : 'Create evaluation' }}</ButtonLink>
         <ButtonLink v-if="trainingCopyLocation" size="sm" :variant="task?.state === 'succeeded' ? 'secondary' : 'primary'" :to="trainingCopyLocation">
           <Play :size="15" />
@@ -52,7 +55,7 @@
         </ButtonLink>
         <Button v-if="visibleControlActions.includes('terminate')" size="sm" class="training-terminate" variant="secondary"
           :disabled="loading || actionRunning !== null || cancellingTraining" :loading="actionRunning === 'terminate'" @click="runAction('terminate')">
-          <CircleStop :size="15" aria-hidden="true" />{{ zh ? '取消训练' : 'Cancel training' }}
+          <CircleStop :size="15" aria-hidden="true" />{{ recalibrating ? (zh ? '取消标定' : 'Cancel calibration') : (zh ? '取消训练' : 'Cancel training') }}
         </Button>
       </template>
     </PageHeader>
@@ -152,7 +155,7 @@
       <TrainingMetricsCharts v-if="taskType && !queuedTraining && (taskType !== 'anomaly' || completedTrainHistory.length || completedValidationHistory.length)" compact :task-type="taskType" :train-history="completedTrainHistory"
         :validation-history="completedValidationHistory" :learning-rate-history="learningRateHistory" :runtime-history="runtimeHistory"
         :metrics-empty-text="task.state === 'running' ? (zh ? '等待本轮指标' : 'Waiting for epoch metrics') : undefined"
-        :runtime-empty-text="runtimeHistoryEmptyText" :best-epoch="bestMetricEpoch" :primary-metric="task.best_metric_name" />
+        :runtime-empty-text="runtimeHistoryEmptyText" :best-epoch="bestMetricEpoch" :primary-metric="chartMetric" />
     </template>
 
     <section v-if="task" class="resource-section training-output-section">
@@ -496,6 +499,7 @@ import {
   type ModelTrainingTaskDetail,
   type ModelTaskType,
 } from '../services/model.service'
+import RecalibrateModel from '../components/RecalibrateModel.vue'
 import Button from '@/shared/ui/components/Button.vue'
 import ButtonLink from '@/shared/ui/components/ButtonLink.vue'
 import ConfirmDialog from '@/shared/ui/components/ConfirmDialog.vue'
@@ -605,8 +609,13 @@ let deleteTarget: ModelTaskTarget | null = null
 const zh = computed(() => locale.value.startsWith('zh'))
 const detailTitle = computed(() => task.value?.display_name || task.value?.task_id || (zh.value ? '训练详情' : 'Training details'))
 const sessionStore = useSessionStore()
+const recalibrating = computed(() => task.value?.task_spec?.operation === 'recalibrate')
+const calibrationSource = useCatalogVersionLabel(() => [
+  task.value?.project_id, 'anomaly', recalibrating.value ? String(task.value?.task_spec.model_version_id ?? '') : undefined,
+])
 const trainingCopyLocation = computed(() => {
   const source = task.value
+  if (recalibrating.value) return null
   if (!taskType.value || source?.task_id !== taskId.value || !['cancelled', 'failed', 'timed_out', 'succeeded'].includes(source.state)
     || !sessionStore.hasScopes(['models:read', 'tasks:read', 'tasks:write'])) return null
   return { path: '/models', query: { tab: 'training', task: taskType.value, trainingFrom: source.task_id } }
@@ -695,8 +704,10 @@ const trainingContext = computed(() => {
     .map(([name, count]) => `${name} ${count.toLocaleString(locale.value)}`).join(' / ')
   return [
     { label: zh.value ? '数据集版本' : 'Dataset version', value: trainingDatasetName.value || task.value?.dataset_export_id || task.value?.dataset_version_id },
-    { label: zh.value ? '数据划分' : 'Dataset splits', value: splits },
-    { label: zh.value ? '训练设备' : 'Device', value: typeof device === 'string' ? device : '' },
+    { label: zh.value ? '源模型版本' : 'Source version', value: recalibrating.value ? calibrationSource.value : '' },
+    { label: zh.value ? '数据划分' : 'Dataset splits', value: recalibrating.value ? 'val' : splits },
+    { label: recalibrating.value ? (zh.value ? '标定设备' : 'Calibration device') : (zh.value ? '训练设备' : 'Device'),
+      value: recalibrating.value ? 'CPU' : typeof device === 'string' ? device : '' },
     { label: zh.value ? '输入尺寸' : 'Input size', value: readNumber(input.width) && readNumber(input.height) ? `${input.width} × ${input.height}` : '' },
   ].filter(field => field.value)
 })
@@ -867,6 +878,12 @@ const anomalyFacts = computed(() => {
   const result = task.value.result
   const thresholds = readRecord(result?.active_thresholds)
   const summary = readRecord(result?.calibration_summary)
+  const bestValidation = readRecord(result?.best_validation)
+  const bestEpoch = readNumber(bestValidation.epoch)
+  const bestAuroc = readNumber(bestValidation.image_auroc)
+  const byPixel = result?.checkpoint_selection === 'pixel_f1'
+  const bestScore = byPixel ? readNumber(bestValidation.pixel_f1) : bestAuroc
+  const checkpointEpoch = readNumber(result?.checkpoint_epoch)
   const calibration = readRecord(result?.raw_calibration)
   const fraction = readNumber(summary.score_fraction)
   const areaGain = readNumber(summary.area_gain)
@@ -898,6 +915,10 @@ const anomalyFacts = computed(() => {
   const selected = readNumber(p.coreset_selected)
   const total = readNumber(p.coreset_total)
   return [
+    { label: byPixel ? (zh.value ? '验证集最高像素 F1' : 'Best validation pixel F1')
+      : (zh.value ? '验证集最高 AUROC' : 'Best validation AUROC'), value: bestEpoch && bestScore !== null
+      ? `${bestScore.toFixed(4)} · ${zh.value ? '第 ' + bestEpoch + ' 轮' : 'Epoch ' + bestEpoch}` : undefined },
+    { label: zh.value ? '保存权重轮次' : 'Checkpoint epoch', value: checkpointEpoch?.toString() },
     { label: zh.value ? '训练样本' : 'Training samples', value: train?.toLocaleString(locale.value) },
     { label: zh.value ? '已选代表特征' : 'Selected features', value: selected == null || total == null
       ? '' : selected.toLocaleString(locale.value) + ' / ' + total.toLocaleString(locale.value) },
@@ -922,7 +943,7 @@ const anomalyFacts = computed(() => {
     { label: zh.value ? '标定分数分布' : 'Calibration scores', value: (readNumber(summary.separation) ?? 1) <= 0
       ? (zh.value ? '正常与异常分数重叠，建议复核样本' : 'Scores overlap. Review samples.') : '' },
     { label: zh.value ? '优先召回候选阈值（未应用）' : 'Recall candidate (not applied)', value: candidate?.toFixed(4) },
-    { label: zh.value ? '训练阈值（整图 / 像素）' : 'Training thresholds (image / pixel)', value: thresholds.image_threshold == null ? ''
+    { label: zh.value ? '生效阈值（整图 / 像素）' : 'Active thresholds (image / pixel)', value: thresholds.image_threshold == null ? ''
       : formatAnomalyThreshold(thresholds.image_threshold) + ' / ' + formatAnomalyThreshold(thresholds.pixel_threshold) },
   ].filter(field => field.value)
 })
@@ -980,8 +1001,15 @@ const bestMetricEpochs = computed(() => matchingTrainingMetricEpochs(
 const bestCheckpointEpoch = computed(() => resolveTrainingBestCheckpointEpoch(
   task.value, bestMetricEpochs.value, outputFiles.value.find(file => file.file_name === 'best-checkpoint')?.epoch,
 ))
-const bestMetricEpoch = computed(() => bestCheckpointEpoch.value
-  ?? (task.value?.state === 'succeeded' ? undefined : bestMetricEpochs.value.at(-1)))
+const chartMetric = computed(() => {
+  if (taskType.value !== 'anomaly') return task.value?.best_metric_name
+  const choice = task.value?.result?.checkpoint_selection ?? readRecord(task.value?.task_spec.extra_options).checkpoint_selection
+  return choice === 'pixel_f1' ? 'pixel_f1' : 'image_auroc'
+})
+const bestMetricEpoch = computed(() => {
+  if (taskType.value === 'anomaly') return readNumber(readRecord(task.value?.result?.best_validation).epoch) ?? undefined
+  return bestCheckpointEpoch.value ?? (task.value?.state === 'succeeded' ? undefined : bestMetricEpochs.value.at(-1))
+})
 const latestCheckpointEpoch = computed(() => readNumber(task.value?.training_summary.latest_checkpoint_epoch)
   ?? readNumber(task.value?.result.latest_checkpoint_epoch) ?? readNumber(task.value?.control_status.last_save_epoch)
   ?? (task.value?.state === 'succeeded' ? completedTrainingEpoch.value : null))

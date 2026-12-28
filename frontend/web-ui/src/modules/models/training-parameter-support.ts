@@ -608,6 +608,15 @@ const anomalySupersimplenetFields: TrainingParameterField[] = [
   numberField('weight_decay', '权重衰减', { min: 0, max: 0.1, step: 0.000001, defaultValue: '0.00001' }),
 ]
 
+// 切换模型时不把其他训练器的 FP16 设置带入异常重建训练。
+export function anomalyAmpMode(
+  modelType: string, device: string, mode: 'enabled' | 'disabled' | 'auto', dtype: string,
+) {
+  if (modelType !== 'dinomaly' && modelType !== 'inp-former') return null
+  if (mode === 'disabled') return 'disabled'
+  return mode === 'enabled' && dtype !== 'fp16' && device !== 'cpu' ? 'enabled' : 'auto'
+}
+
 const anomalyDinomalyFields: TrainingParameterField[] = [
   ...anomalyCommonFields,
   selectField('use_context_recentering', '上下文中心化 (Dinomaly2)', boolOptions, { valueKind: 'bool', defaultValue: 'false' }),
@@ -814,6 +823,13 @@ export function getModelLayerTrainingFields(
     else if (normalizedModelType === 'foundad') fields = anomalyFoundAdFields
     else if (normalizedModelType === 'anomalyvfm') fields = anomalyVfmFields
     else if (normalizedModelType === 'glass') fields = anomalyGlassFields
+    if (fields.length && !['patchcore', 'mh-patchcore', 'anomalyvfm'].includes(normalizedModelType)) {
+      fields = [...fields, selectField('checkpoint_selection', '保存权重', [
+        { value: 'last', label: '最后一轮' },
+        { value: 'image_auroc', label: '最佳整图 AUROC' },
+        { value: 'pixel_f1', label: '最佳像素 F1' },
+      ], { defaultValue: 'last' })]
+    }
   }
   if (normalizedModelType === 'yolo26') {
     fields = fields
@@ -1248,6 +1264,7 @@ function buildFlatTrainingParameterValues(
       'memory_bank_size',
       'local_coreset_size',
       'use_penalty_dataset',
+      'checkpoint_selection',
       'training_mode',
       'perlin_threshold',
       'use_context_recentering',
@@ -1436,6 +1453,7 @@ export function buildTrainingParameters(
         learning_rate: flat.learning_rate,
       })
     }
+    if (flat.checkpoint_selection !== undefined) model.checkpoint_selection = flat.checkpoint_selection
     const result: Record<string, unknown> = {
       runtime: anomalyRuntime,
       model,

@@ -7,13 +7,22 @@ from typing import Literal, NotRequired, TypedDict
 from backend.service.application.datasets.formats.export_support import (
     build_supported_dataset_export_formats_by_task_and_model_type,
 )
-from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError, ServiceError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceNotFoundError,
+    ServiceError,
+)
 from backend.service.domain.datasets.dataset_export import DatasetExport
-from backend.service.domain.models.model_records import PLATFORM_BASE_MODEL_SCOPE, PROJECT_MODEL_SCOPE
+from backend.service.domain.models.model_records import (
+    PLATFORM_BASE_MODEL_SCOPE,
+    PROJECT_MODEL_SCOPE,
+)
 from backend.service.infrastructure.db.session import SessionFactory
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.filesystem.shared_files import open_shared_read
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 
 
 class TrainingSubmissionCheck(TypedDict):
@@ -81,7 +90,7 @@ def inspect_training_submission(
             checks.append({"check": "dataset_export", "status": "passed"})
 
         try:
-            _inspect_initialization(
+            validate_initialization(
                 unit, storage, project_id=project_id, task_type=task_type, model_type=model_type,
                 model_scale=model_scale, version_id=warm_start_version_id,
             )
@@ -220,7 +229,7 @@ def _inspect_export_manifest(storage: LocalDatasetStorage, export: DatasetExport
         )
 
 
-def _inspect_initialization(
+def validate_initialization(
     unit: SqlAlchemyUnitOfWork, storage: LocalDatasetStorage, *, project_id: str, task_type: str,
     model_type: str, model_scale: str, version_id: str | None,
 ) -> None:

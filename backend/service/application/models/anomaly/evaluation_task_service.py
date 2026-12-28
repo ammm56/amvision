@@ -61,6 +61,37 @@ class AnomalyEvaluationTaskRequest:
     expected_model_type: str | None = None
 
 
+def resolve_anomaly_source(uow, storage, project_id, model_version_id, expected_model_type=None):
+    """评估与重标定共用项目归属、算法及权重和元数据检查。"""
+    version = uow.models.get_model_version(model_version_id)
+    model = uow.models.get_model(version.model_id) if version is not None else None
+    if version is None or model is None or model.project_id != project_id:
+        raise ResourceNotFoundError("找不到当前项目的异常检测模型版本")
+    if model.task_type != ANOMALY_TASK_TYPE:
+        raise InvalidRequestError("所选模型版本不属于 anomaly 任务")
+    if expected_model_type and expected_model_type != model.model_type:
+        raise InvalidRequestError("节点选择的算法与模型版本不一致")
+
+    files = uow.model_files.list_model_files(model_version_id=version.model_version_id)
+    checkpoint_file = next(
+        (item for item in files if item.file_type == ANOMALY_MODEL_FILE_TYPES.checkpoint_file_type),
+        None,
+    )
+    metadata_file = next(
+        (item for item in files if item.file_type == ANOMALY_MODEL_FILE_TYPES.metadata_file_type),
+        None,
+    )
+    if checkpoint_file is None or metadata_file is None:
+        raise InvalidRequestError(
+            "所选异常模型版本缺少 checkpoint 或 anomaly-metadata 文件，无法执行此操作"
+        )
+    if not storage.resolve_filesystem_path(checkpoint_file.storage_uri).is_file():
+        raise InvalidRequestError("找不到异常模型 checkpoint 文件")
+    if not storage.resolve_filesystem_path(metadata_file.storage_uri).is_file():
+        raise InvalidRequestError("找不到异常模型 metadata.json 文件")
+    return version, model, checkpoint_file, metadata_file
+
+
 def submit_anomaly_model_evaluation(
     session_factory: SessionFactory,
     storage: LocalDatasetStorage,
@@ -72,33 +103,9 @@ def submit_anomaly_model_evaluation(
 
     uow = SqlAlchemyUnitOfWork(session_factory.create_session())
     try:
-        version = uow.models.get_model_version(request.model_version_id)
-        model = uow.models.get_model(version.model_id) if version is not None else None
-        if version is None or model is None or model.project_id != request.project_id:
-            raise ResourceNotFoundError("找不到当前项目的异常检测模型版本")
-        if model.task_type != ANOMALY_TASK_TYPE:
-            raise InvalidRequestError("所选模型版本不属于 anomaly 任务")
-        if request.expected_model_type and request.expected_model_type != model.model_type:
-            raise InvalidRequestError("节点选择的算法与模型版本不一致")
-
-        files = uow.model_files.list_model_files(model_version_id=version.model_version_id)
-        checkpoint_file = next(
-            (item for item in files if item.file_type == ANOMALY_MODEL_FILE_TYPES.checkpoint_file_type),
-            None,
+        version, model, checkpoint_file, metadata_file = resolve_anomaly_source(
+            uow, storage, request.project_id, request.model_version_id, request.expected_model_type
         )
-        metadata_file = next(
-            (item for item in files if item.file_type == ANOMALY_MODEL_FILE_TYPES.metadata_file_type),
-            None,
-        )
-        if checkpoint_file is None or metadata_file is None:
-            raise InvalidRequestError(
-                "所选异常模型版本缺少 checkpoint 或 anomaly-metadata 文件，无法执行评估"
-            )
-        if not storage.resolve(checkpoint_file.storage_uri).is_file():
-            raise InvalidRequestError("找不到异常模型 checkpoint 文件")
-        if not storage.resolve(metadata_file.storage_uri).is_file():
-            raise InvalidRequestError("找不到异常模型 metadata.json 文件")
-
         dataset_version_id: str | None = None
         dataset_export_id: str | None = None
         manifest_key: str | None = None

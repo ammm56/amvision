@@ -22,6 +22,7 @@ _MODULES = (
     "service.deployment.model_deployment_stop",
     "service.deployment.model_deployment_warmup",
     "service.model_tasks.model_conversion_submit",
+    "service.model_tasks.model_recalibration_submit",
     "service.model_tasks.model_evaluation_package",
     "service.model_tasks.model_evaluation_submit",
     "service.model_tasks.model_inference_submit",

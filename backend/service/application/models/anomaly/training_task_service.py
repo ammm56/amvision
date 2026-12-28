@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
+from backend.service.application.anomaly_decision import require_anomaly_label
 from backend.service.application.errors import (
     InvalidRequestError,
     OperationCancelledError,
@@ -17,6 +18,9 @@ from backend.service.application.models.anomaly.artifact_metadata import (
     AnomalyTilingConfig,
     CenterCropConfig,
     SpatialSizeSchema,
+)
+from backend.service.application.models.anomaly.checkpoint_selection import (
+    validate_checkpoint_selection,
 )
 from backend.service.application.models.catalog.anomaly_pretrained_catalog import (
     SqlAlchemyAnomalyModelService,
@@ -43,8 +47,10 @@ from backend.service.application.tasks.task_service import (
 from backend.service.domain.models.anomaly_model_spec import (
     ANOMALY_PRETRAINED_CATALOG_ROOT,
     ANOMALYVFM_MODEL_TYPE,
+    DINOMALY_MODEL_TYPE,
     EFFICIENT_AD_MODEL_TYPE,
     FOUNDAD_MODEL_TYPE,
+    INP_FORMER_MODEL_TYPE,
     SUPERSIMPLENET_MODEL_TYPE,
     resolve_anomaly_pretrained_asset,
     validate_anomaly_spatial_size,
@@ -91,6 +97,25 @@ class AnomalyTrainingTaskRequest:
     display_name: str = ""
 
 
+def _training_precision(model_type: str, options: dict[str, Any]) -> Literal["auto", "fp32", "bf16"]:
+    """把公共 AMP 策略映射为重建模型的精度请求，提交时不加载 PyTorch。"""
+    if model_type not in {DINOMALY_MODEL_TYPE, INP_FORMER_MODEL_TYPE}:
+        return "auto"
+    mode = options.get("amp_mode", "auto")
+    dtype = options.get("amp_dtype", "auto")
+    if mode not in ("auto", "disabled", "enabled") or dtype not in ("auto", "bf16"):
+        raise InvalidRequestError("Dinomaly 和 INP-Former 训练仅支持自动、FP32 或 BF16")
+    if mode == "disabled":
+        if dtype != "auto":
+            raise InvalidRequestError("关闭 AMP 时不能指定混合精度类型")
+        return "fp32"
+    if mode == "enabled":
+        if str(options.get("device", "auto")).lower().startswith("cpu"):
+            raise InvalidRequestError("BF16 混合精度训练需要支持 BF16 的 CUDA 设备")
+        return "bf16"
+    return "auto"
+
+
 class SqlAlchemyAnomalyTrainingService:
     """管理异常检测训练任务的提交、队列消费、模型版本登记与控制。"""
 
@@ -121,6 +146,7 @@ class SqlAlchemyAnomalyTrainingService:
             model_scale=request.model_scale,
         )
         options = dict(request.extra_options or {})
+        _training_precision(asset.model_type, options)
         training_mode = str(options.get("training_mode") or "unsupervised").strip().lower()
         if training_mode not in {"unsupervised", "supervised"}:
             raise InvalidRequestError(f"不支持的训练模式: {training_mode!r}")
@@ -198,6 +224,10 @@ class SqlAlchemyAnomalyTrainingService:
         effective_max_epochs = (
             1 if asset.model_type == ANOMALYVFM_MODEL_TYPE else max(1, int(request.max_epochs))
         )
+        validate_checkpoint_selection(
+            asset.model_type, options.get("checkpoint_selection", "last"),
+            effective_max_epochs, options.get("evaluation_interval", 5),
+        )
         tiling_cfg = self._resolve_tiling_config(
             options=options,
             default_width=final_size.width,
@@ -210,10 +240,9 @@ class SqlAlchemyAnomalyTrainingService:
             dataset_version_id=request.dataset_version_id,
             dataset_export_id=request.dataset_export_id,
             dataset_export_manifest_key=request.dataset_export_manifest_key,
+            require_validation=options.get("checkpoint_selection", "last") != "last",
         )
 
-        task_id = f"task-{uuid4().hex}"
-        output_prefix = f"projects/{request.project_id}/model-trainings/{task_id}"
         display_name = (
             request.display_name.strip()
             or f"{request.output_model_name.strip()} ({asset.model_type}-{asset.model_scale})"
@@ -238,15 +267,34 @@ class SqlAlchemyAnomalyTrainingService:
             "tiling": tiling_cfg.model_dump(mode="json") if tiling_cfg is not None else None,
             "extra_options": options,
         }
+        return self._enqueue(
+            request.project_id, display_name, task_spec, resolved_source["format_id"], created_by
+        )
+
+    def submit_recalibration(self, *, project_id, model_version_id, dataset_version_id, created_by, expected_model_type=None):
+        """生成独立的标定任务，只使用目标项目显式选择的验证划分。"""
+        from .recalibration import calibration_spec
+
+        spec = calibration_spec(self, project_id, model_version_id, dataset_version_id)
+        if expected_model_type and spec["model_type"] != expected_model_type:
+            raise InvalidRequestError("节点选择的算法与模型版本不一致")
+        return self._enqueue(
+            project_id, f"重新标定 · {spec['output_model_name']}", spec, "dataset-version", created_by
+        )
+
+    def _enqueue(self, project_id, display_name, task_spec, format_id, created_by):
+        """共用训练队列、事务性任务登记及工作流续接。"""
+        task_id = f"task-{uuid4().hex}"
+        output_prefix = f"projects/{project_id}/model-trainings/{task_id}"
         metadata: dict[str, Any] = {
             "task_type": ANOMALY_TASK_TYPE,
-            "model_type": asset.model_type,
-            "model_scale": asset.model_scale,
-            "output_model_name": request.output_model_name.strip(),
-            "dataset_version_id": resolved_source["dataset_version_id"],
-            "dataset_export_id": resolved_source["dataset_export_id"],
-            "dataset_export_manifest_key": resolved_source["dataset_export_manifest_key"],
-            "format_id": resolved_source["format_id"],
+            "model_type": task_spec["model_type"],
+            "model_scale": task_spec["model_scale"],
+            "output_model_name": task_spec["output_model_name"],
+            "dataset_version_id": task_spec["dataset_version_id"],
+            "dataset_export_id": task_spec["dataset_export_id"],
+            "dataset_export_manifest_key": task_spec["dataset_export_manifest_key"],
+            "format_id": format_id,
             "output_object_prefix": output_prefix,
             ANOMALY_TRAINING_CONTROL_METADATA_KEY: {
                 "terminate_requested": False,
@@ -256,7 +304,7 @@ class SqlAlchemyAnomalyTrainingService:
         }
         task = self.task_service.create_task(
             CreateTaskRequest(
-                project_id=request.project_id,
+                project_id=project_id,
                 task_id=task_id,
                 task_kind=ANOMALY_TRAINING_TASK_KIND,
                 display_name=display_name,
@@ -268,9 +316,9 @@ class SqlAlchemyAnomalyTrainingService:
                     queue_name=ANOMALY_TRAINING_QUEUE_NAME,
                     payload={
                         "task_id": task_id,
-                        "project_id": request.project_id,
+                        "project_id": project_id,
                         "task_type": ANOMALY_TASK_TYPE,
-                        "model_type": asset.model_type,
+                        "model_type": task_spec["model_type"],
                     },
                 ),
             )
@@ -291,6 +339,7 @@ class SqlAlchemyAnomalyTrainingService:
             return dict(task.result)
         attempt = self.task_service.validate_task_execution_fence(task_id=task_id, fence=fence)
         spec = dict(task.task_spec)
+        action = "异常检测重标定" if spec.get("operation") == "recalibrate" else "异常检测训练"
         root_prefix = str(
             task.metadata.get("output_object_prefix")
             or f"projects/{task.project_id}/model-trainings/{task_id}"
@@ -303,7 +352,7 @@ class SqlAlchemyAnomalyTrainingService:
             AppendTaskEventRequest(
                 task_id=task_id,
                 event_type="state",
-                message="异常检测训练开始执行",
+                message=f"{action}开始执行",
                 payload={
                     "state": "running",
                     "attempt_no": attempt.attempt_no,
@@ -319,7 +368,7 @@ class SqlAlchemyAnomalyTrainingService:
                 AppendTaskEventRequest(
                     task_id=task_id,
                     event_type="progress",
-                    message=f"异常检测训练阶段: {stage}",
+                    message=f"{action}阶段: {stage}",
                     payload={
                         "progress": {
                             "stage": stage,
@@ -339,77 +388,31 @@ class SqlAlchemyAnomalyTrainingService:
             return bool(isinstance(ctrl, dict) and ctrl.get("terminate_requested"))
 
         try:
-            bundle, dataset_version_id = self._load_dataset_bundle_for_task(
-                project_id=task.project_id,
-                spec=spec,
-            )
-            input_size_payload = spec.get("input_size")
-            input_size_tuple: tuple[int, int] | None = None
-            if isinstance(input_size_payload, dict):
-                input_size_tuple = (
-                    int(input_size_payload["width"]),
-                    int(input_size_payload["height"]),
+            dataset_version_id = spec["dataset_version_id"]
+            if spec.get("operation") == "recalibrate":
+                from .recalibration import run_recalibration
+
+                outcome = run_recalibration(
+                    self, task.project_id, spec, attempt_prefix, _on_progress, _is_cancelled
                 )
-            resolved_extra_options = dict(spec.get("extra_options") or {})
-            # 执行已排队任务时沿用提交时解析的尺寸与步长，避免随默认值漂移。
-            if spec.get("tiling") is not None:
-                saved_tiling = AnomalyTilingConfig.model_validate(spec["tiling"])
-                resolved_extra_options.update(
-                    tiling_enabled=True,
-                    tiling_tile_width=saved_tiling.tile_size.width,
-                    tiling_tile_height=saved_tiling.tile_size.height,
-                    tiling_stride_width=saved_tiling.stride.width,
-                    tiling_stride_height=saved_tiling.stride.height,
-                    tiling_image_score_aggregation=saved_tiling.image_score_aggregation,
-                )
-            center_crop_payload = spec.get("center_crop")
-            if isinstance(center_crop_payload, dict):
-                resize_payload = center_crop_payload.get("resize_size")
-                crop_payload = center_crop_payload.get("crop_size")
-                if isinstance(resize_payload, dict) and resize_payload.get("width") and resize_payload.get("height"):
-                    input_size_tuple = (
-                        int(resize_payload["width"]),
-                        int(resize_payload["height"]),
-                    )
-                if isinstance(crop_payload, dict):
-                    if crop_payload.get("width") is not None and resolved_extra_options.get("center_crop_width") is None:
-                        resolved_extra_options["center_crop_width"] = int(crop_payload["width"])
-                    if crop_payload.get("height") is not None and resolved_extra_options.get("center_crop_height") is None:
-                        resolved_extra_options["center_crop_height"] = int(crop_payload["height"])
-            config = self._build_training_config(
-                model_type=str(spec["model_type"]),
-                model_scale=str(spec["model_scale"]),
-                max_epochs=int(spec.get("max_epochs", 10)),
-                batch_size=(int(spec["batch_size"]) if spec.get("batch_size") is not None else None),
-                input_size=input_size_tuple,
-                extra_options=resolved_extra_options,
-            )
-
-            pretrained_root = self.dataset_storage.resolve(ANOMALY_PRETRAINED_CATALOG_ROOT)
-            if not pretrained_root.is_dir():
-                fallback_root = (Path("data/files") / ANOMALY_PRETRAINED_CATALOG_ROOT).resolve()
-                pretrained_root = fallback_root if fallback_root.is_dir() else pretrained_root
-
-            from backend.service.application.models.anomaly.trainer import (
-                run_anomaly_training,
-            )
-
-            outcome = run_anomaly_training(
-                dataset_bundle=bundle,
-                config=config,
-                output_dir=attempt_dir,
-                pretrained_root=pretrained_root,
-                progress_cb=_on_progress,
-                cancel_check=_is_cancelled,
-            )
+                self.task_service.validate_task_execution_fence(task_id=task_id, fence=fence)
+                if _is_cancelled():
+                    raise InterruptedError("重标定已取消")
+            else:
+                outcome = self._fit(task.project_id, spec, attempt_dir, _on_progress, _is_cancelled)
 
             checkpoint_key = f"{attempt_prefix}/{outcome.checkpoint_path.name}"
             metadata_key = f"{attempt_prefix}/{outcome.metadata_path.name}"
             metrics_key = f"{attempt_prefix}/{outcome.metrics_path.name}"
+            fit_metrics = outcome.metrics.get("fit_metrics", {})
+            checkpoint_info = {
+                key: fit_metrics[key] for key in ("checkpoint_selection", "checkpoint_epoch", "best_validation")
+                if key in fit_metrics
+            }
 
             model_service = SqlAlchemyAnomalyModelService(
                 session_factory=self.session_factory,
-                model_type=config.model_type,
+                model_type=outcome.metadata.model_type,
             )
             checkpoint_file_id = f"file-anomaly-ckpt-{uuid4().hex[:12]}"
             metadata_file_id = f"file-anomaly-meta-{uuid4().hex[:12]}"
@@ -428,7 +431,7 @@ class SqlAlchemyAnomalyTrainingService:
                     metadata_file_id=metadata_file_id,
                     metadata_file_uri=metadata_key,
                     task_type=ANOMALY_TASK_TYPE,
-                    parent_version_id=spec.get("warm_start_model_version_id"),
+                    parent_version_id=spec.get("model_version_id") or spec.get("warm_start_model_version_id"),
                     metadata={
                         "task_type": ANOMALY_TASK_TYPE,
                         "category_names": ["normal", "anomaly"],
@@ -446,6 +449,8 @@ class SqlAlchemyAnomalyTrainingService:
                             "validation_split_used": outcome.metadata.raw_calibration.validation_split_used,
                         },
                         "preflight": outcome.preflight.summary,
+                        **checkpoint_info,
+                        **outcome.metrics.get("recalibration", {}),
                     },
                 )
             )
@@ -462,6 +467,7 @@ class SqlAlchemyAnomalyTrainingService:
                 else {}
             )
             result_payload: dict[str, Any] = {
+                **outcome.metrics.get("recalibration", {}),
                 "task_type": ANOMALY_TASK_TYPE,
                 "model_type": outcome.metadata.model_type,
                 "model_scale": outcome.metadata.model_scale,
@@ -483,6 +489,7 @@ class SqlAlchemyAnomalyTrainingService:
                 "active_thresholds": outcome.metadata.active_thresholds.model_dump(mode="json"),
                 "raw_calibration": outcome.metadata.raw_calibration.model_dump(mode="json"),
                 "calibration_summary": outcome.metrics.get("fit_metrics", {}).get("calibration_summary"),
+                **checkpoint_info,
                 "warnings": list(outcome.warnings),
                 "duration_seconds": round(outcome.duration_seconds, 4),
             }
@@ -490,7 +497,7 @@ class SqlAlchemyAnomalyTrainingService:
                 AppendTaskEventRequest(
                     task_id=task_id,
                     event_type="result",
-                    message="异常检测训练完成并已登记模型版本",
+                    message=f"{action}完成并已登记模型版本",
                     payload={
                         "state": "succeeded",
                         "attempt_no": attempt.attempt_no,
@@ -508,7 +515,7 @@ class SqlAlchemyAnomalyTrainingService:
                 AppendTaskEventRequest(
                     task_id=task_id,
                     event_type="result",
-                    message="异常检测训练已终止",
+                    message=f"{action}已终止",
                     payload={
                         "state": "cancelled",
                         "attempt_no": attempt.attempt_no,
@@ -525,7 +532,7 @@ class SqlAlchemyAnomalyTrainingService:
                 AppendTaskEventRequest(
                     task_id=task_id,
                     event_type="result",
-                    message="异常检测训练失败",
+                    message=f"{action}失败",
                     payload=build_task_failure_payload(
                         error,
                         finished_at=datetime.now(UTC).isoformat(),
@@ -536,6 +543,72 @@ class SqlAlchemyAnomalyTrainingService:
                 fence=fence,
             )
             raise
+
+    def _fit(self, project_id, spec, attempt_dir, _on_progress, _is_cancelled):
+        """仅常规训练加载预训练资产并拟合网络。"""
+        bundle, _ = self._load_dataset_bundle_for_task(
+            project_id=project_id,
+            spec=spec,
+        )
+        input_size_payload = spec.get("input_size")
+        input_size_tuple: tuple[int, int] | None = None
+        if isinstance(input_size_payload, dict):
+            input_size_tuple = (
+                int(input_size_payload["width"]),
+                int(input_size_payload["height"]),
+            )
+        resolved_extra_options = dict(spec.get("extra_options") or {})
+        # 执行已排队任务时沿用提交时解析的尺寸与步长，避免随默认值漂移。
+        if spec.get("tiling") is not None:
+            saved_tiling = AnomalyTilingConfig.model_validate(spec["tiling"])
+            resolved_extra_options.update(
+                tiling_enabled=True,
+                tiling_tile_width=saved_tiling.tile_size.width,
+                tiling_tile_height=saved_tiling.tile_size.height,
+                tiling_stride_width=saved_tiling.stride.width,
+                tiling_stride_height=saved_tiling.stride.height,
+                tiling_image_score_aggregation=saved_tiling.image_score_aggregation,
+            )
+        center_crop_payload = spec.get("center_crop")
+        if isinstance(center_crop_payload, dict):
+            resize_payload = center_crop_payload.get("resize_size")
+            crop_payload = center_crop_payload.get("crop_size")
+            if isinstance(resize_payload, dict) and resize_payload.get("width") and resize_payload.get("height"):
+                input_size_tuple = (
+                    int(resize_payload["width"]),
+                    int(resize_payload["height"]),
+                )
+            if isinstance(crop_payload, dict):
+                if crop_payload.get("width") is not None and resolved_extra_options.get("center_crop_width") is None:
+                    resolved_extra_options["center_crop_width"] = int(crop_payload["width"])
+                if crop_payload.get("height") is not None and resolved_extra_options.get("center_crop_height") is None:
+                    resolved_extra_options["center_crop_height"] = int(crop_payload["height"])
+        config = self._build_training_config(
+            model_type=str(spec["model_type"]),
+            model_scale=str(spec["model_scale"]),
+            max_epochs=int(spec.get("max_epochs", 10)),
+            batch_size=(int(spec["batch_size"]) if spec.get("batch_size") is not None else None),
+            input_size=input_size_tuple,
+            extra_options=resolved_extra_options,
+        )
+
+        pretrained_root = self.dataset_storage.resolve(ANOMALY_PRETRAINED_CATALOG_ROOT)
+        if not pretrained_root.is_dir():
+            fallback_root = (Path("data/files") / ANOMALY_PRETRAINED_CATALOG_ROOT).resolve()
+            pretrained_root = fallback_root if fallback_root.is_dir() else pretrained_root
+
+        from backend.service.application.models.anomaly.trainer import (
+            run_anomaly_training,
+        )
+
+        return run_anomaly_training(
+            dataset_bundle=bundle,
+            config=config,
+            output_dir=attempt_dir,
+            pretrained_root=pretrained_root,
+            progress_cb=_on_progress,
+            cancel_check=_is_cancelled,
+        )
 
     def request_training_save(self, task_record: TaskRecord) -> None:
         """标记训练任务收到手动保存请求（异常训练为原子标定落盘，仅记录控制位）。"""
@@ -583,6 +656,7 @@ class SqlAlchemyAnomalyTrainingService:
         dataset_version_id: str | None,
         dataset_export_id: str | None,
         dataset_export_manifest_key: str | None,
+        require_validation: bool = False,
     ) -> dict[str, str | None]:
         """校验并解析异常训练数据来源（支持直接 DatasetVersion 或已完成的 DatasetExport）。"""
 
@@ -602,6 +676,8 @@ class SqlAlchemyAnomalyTrainingService:
                     raise InvalidRequestError("所选数据集导出的任务类型不是 anomaly")
                 if export.status != "completed" or not export.manifest_object_key:
                     raise InvalidRequestError("所选数据集导出尚未完成或清单不可用")
+                if require_validation and export.split_names and "val" not in export.split_names:
+                    raise InvalidRequestError("选择最佳权重需要包含 val 验证集的数据集导出")
                 return {
                     "dataset_version_id": export.dataset_version_id,
                     "dataset_export_id": export.dataset_export_id,
@@ -615,6 +691,14 @@ class SqlAlchemyAnomalyTrainingService:
                     raise ResourceNotFoundError("找不到当前项目的异常检测数据集版本")
                 if version.task_type != ANOMALY_TASK_TYPE:
                     raise InvalidRequestError("所选数据集版本的任务类型不是 anomaly")
+                if require_validation:
+                    # 以版本中的实际划分为准，避免导入时的统计摘要过期。
+                    labels = {
+                        require_anomaly_label(sample.metadata.get("sample_media"), sample.sample_id)
+                        for sample in version.samples if str(sample.split).strip().lower() == "val"
+                    }
+                    if labels != {"normal", "anomaly"}:
+                        raise InvalidRequestError("选择最佳权重需要独立的 val 验证集，同时包含正常和异常图片")
                 return {
                     "dataset_version_id": version.dataset_version_id,
                     "dataset_export_id": None,
@@ -746,6 +830,9 @@ class SqlAlchemyAnomalyTrainingService:
                 else None
             ),
             max_epochs=max(1, int(max_epochs)),
+            training_precision=_training_precision(model_type, extra_options),
+            evaluation_interval=max(1, int(extra_options.get("evaluation_interval", 5))),
+            checkpoint_selection=extra_options.get("checkpoint_selection", "last"),
             batch_mode=resolved_batch_mode,  # type: ignore[arg-type]
             batch_size=(max(1, int(batch_size)) if batch_size is not None else None),
             batch_target_memory_fraction=float(extra_options.get("batch_target_memory_fraction", 0.6)),

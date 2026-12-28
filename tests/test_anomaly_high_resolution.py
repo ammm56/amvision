@@ -169,7 +169,9 @@ def test_patchcore_resize_contract_preserves_old_models_and_matches_float_resize
     import torch
     from torchvision.transforms import v2
 
-    from backend.service.application.models.anomaly.postprocessor import preprocess_image_rgb
+    from backend.service.application.models.anomaly.postprocessor import (
+        preprocess_image_rgb,
+    )
     from backend.service.domain.models.model_input_spec import (
         ModelInputSpec,
         SpatialSize,
@@ -202,8 +204,12 @@ def test_patchcore_resize_contract_preserves_old_models_and_matches_float_resize
 
 def test_response_diagnostics_do_not_publish_suppressed_regions(tmp_path):
     """正常留出上界可追溯。整图漏检时仍能单独核查过阈区域和峰值。"""
-    from backend.service.application.models.anomaly.dataset_loader import AnomalySampleItem
-    from backend.service.application.models.anomaly.evaluator import evaluate_anomaly_samples
+    from backend.service.application.models.anomaly.dataset_loader import (
+        AnomalySampleItem,
+    )
+    from backend.service.application.models.anomaly.evaluator import (
+        evaluate_anomaly_samples,
+    )
     from backend.service.application.models.anomaly.postprocessor import (
         calibrate_anomaly_outputs,
         summarize_calibration,
@@ -227,7 +233,7 @@ def test_response_diagnostics_do_not_publish_suppressed_regions(tmp_path):
     response = np.zeros((8, 8), dtype=np.float32)
     response[2:6, 2:6] = 3
     Image.fromarray((response > 0).astype(np.uint8) * 255).save(mask)
-    _, rows = evaluate_anomaly_samples(
+    report, rows = evaluate_anomaly_samples(
         samples=(AnomalySampleItem("1", "test", image, "anomaly", mask_path=mask),
                  AnomalySampleItem("2", "test", image, "normal")),
         metadata=metadata, predictor=lambda _: (1.5, response),
@@ -236,6 +242,29 @@ def test_response_diagnostics_do_not_publish_suppressed_regions(tmp_path):
     assert rows[0]["response_pixels"] == 16 and rows[0]["response_iou"] == 1
     assert rows[0]["peak_in_truth"] and rows[0]["region_count"] == 0
     assert rows[1]["response_iou"] is None and rows[1]["peak_in_truth"] is None
+    assert rows[0]["pixel_counts"] == {"tp": 0, "fp": 0, "fn": 16}
+    assert report["pixel_counts"] == rows[0]["pixel_counts"]
+    assert report["mask_overlap"] == {"hits": 0, "total": 1}
+    assert report["pixel_recall"] == report["per_defect_metrics"][0]["pixel_f1"] == 0
+    assert report["pixel_precision"] is None
+
+    # 缺失或空白的异常标注不能把全部预测区域记成误报。正常图仍统计误报。
+    blank = tmp_path / "empty.png"
+    Image.new("L", (8, 8)).save(blank)
+    report, rows = evaluate_anomaly_samples(
+        samples=(AnomalySampleItem("1", "test", image, "anomaly", mask_path=mask),
+                 AnomalySampleItem("2", "test", image, "normal"),
+                 AnomalySampleItem("3", "test", image, "anomaly", mask_path=blank),
+                 AnomalySampleItem("4", "test", image, "anomaly")),
+        metadata=metadata, predictor=lambda _: (3.0, response),
+    )
+    assert rows[2]["pixel_counts"] is rows[3]["pixel_counts"] is None
+    assert report["pixel_counts"] == {"tp": 16, "fp": 16, "fn": 0}
+    assert report["mask_overlap"] == {"hits": 1, "total": 1}
+    assert report["per_defect_metrics"][0]["mask_overlap"] == report["mask_overlap"]
+    assert report["pixel_precision"] == 0.5 and report["pixel_recall"] == 1
+    assert report["pixel_f1"] == pytest.approx(2 / 3)
+    assert report["per_defect_metrics"][0]["pixel_f1"] == 1
 
 
 def test_image_ranking_preserves_raw_tails(tmp_path):

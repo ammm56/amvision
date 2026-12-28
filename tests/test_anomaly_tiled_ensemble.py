@@ -25,6 +25,7 @@ from backend.service.application.models.anomaly.artifact_metadata import (
 from backend.service.application.models.anomaly.dataset_loader import (
     AnomalyDatasetBundle,
     AnomalySampleItem,
+    AnomalyTorchDataset,
 )
 from backend.service.application.models.anomaly.evaluator import (
     evaluate_anomaly_checkpoint,
@@ -60,6 +61,28 @@ from backend.service.domain.models.model_input_spec import (
 )
 
 PRETRAINED_ROOT = Path("data/files/models/pretrained/anomaly").resolve()
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3, 5, 9])
+def test_limited_training_tiles_cover_all_positions(tmp_path: Path, limit: int) -> None:
+    """逐图限制训练片数时，各网格位置都要有机会学习正常外观。"""
+    from collections import Counter
+
+    path = tmp_path / "normal.png"
+    Image.new("RGB", (256, 256)).save(path)
+    samples = [AnomalySampleItem(str(i), "train", path, "normal") for i in range(9)]
+    spec = build_anomaly_model_input_spec(
+        model_type="patchcore", spatial_size=SpatialSize(width=128, height=128)
+    )
+    tiling = AnomalyTilingConfig(
+        tile_size=SpatialSizeSchema(width=128, height=128),
+        stride=SpatialSizeSchema(width=64, height=64),
+    )
+    dataset = AnomalyTorchDataset(samples, input_spec=spec, tiling=tiling, max_tiles_per_image=limit)
+    entries = dataset._tile_entries
+    assert entries is not None and len(entries) == len(set(entries)) == 9 * limit
+    counts = Counter((y, x) for _, y, x, _, _ in entries)
+    assert len(counts) == 9 and set(counts.values()) == {limit}
 
 
 def _make_4k_industrial_surface(

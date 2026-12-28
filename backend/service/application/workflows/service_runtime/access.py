@@ -18,6 +18,7 @@ SERVICE_SCOPES = {
     "task.get": ("tasks:read",),
     "task.wait": ("tasks:read",),
     "model-training.submit": ("models:read", "tasks:write"),
+    "model-recalibration.submit": ("models:read", "datasets:read", "tasks:write"),
     "model-evaluation.submit": ("datasets:read", "models:read", "tasks:write"),
     "model-evaluation.package": ("tasks:read",),
     "model-conversion.submit": ("models:read", "tasks:write"),
