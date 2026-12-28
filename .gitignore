@@ -30,6 +30,7 @@ share/python-wheels/
 *.tmp
 *.tmp*
 .tmp/
+/cache/
 .pytest_tmp/
 runtimes/tensorrt_bin/
 MANIFEST
