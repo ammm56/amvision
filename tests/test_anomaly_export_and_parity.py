@@ -863,6 +863,55 @@ def test_tensorrt_topk_keeps_all_scores_and_ties(tmp_path, k):
     np.testing.assert_allclose(result, np.sort(batch)[:, -k:].mean(1), atol=1e-6)
 
 
+def test_anomaly_tensorrt_preserves_float_reductions():
+    """基础 ILayer 不暴露 op，不能依赖派生类才能保护大范围求和。"""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from backend.service.application.models.anomaly.exporter import (
+        _protect_anomaly_reductions,
+    )
+
+    trt = SimpleNamespace(
+        LayerType=SimpleNamespace(REDUCE="reduce", MATRIX_MULTIPLY="mm", UNARY="unary", ELEMENTWISE="mul"),
+        float32="float32",
+        BuilderFlag=SimpleNamespace(OBEY_PRECISION_CONSTRAINTS="obey"),
+    )
+    layers = []
+    for kind, dtype, source in (
+        ("reduce", "float32", "input"), ("reduce", "int32", "shape"), ("conv", "float32", "input"),
+        ("mm", "float32", "input"), ("mm", "float32", "3"), ("mul", "float32", "4"),
+        ("unary", "float32", "0"),
+    ):
+        layers.append(SimpleNamespace(type=kind, set_output_type=Mock(), num_inputs=1,
+            get_input=Mock(return_value=SimpleNamespace(name=source)),
+            get_output=Mock(return_value=SimpleNamespace(name=str(len(layers)), dtype=dtype))))
+    config = Mock()
+    _protect_anomaly_reductions(SimpleNamespace(num_layers=len(layers), get_layer=layers.__getitem__), config, trt)
+    config.set_flag.assert_called_with("obey")
+    for layer in (layers[0], *layers[4:]):
+        assert layer.precision == "float32"
+        layer.set_output_type.assert_called_once_with(0, "float32")
+    for layer in layers[1:4]:
+        assert not hasattr(layer, "precision")
+        layer.set_output_type.assert_not_called()
+
+
+def test_int8_calibrator_does_not_reuse_interrupted_conversion():
+    """旧构建即使留下校准数据也不能复用，未消费完样本时禁止登记。"""
+    from types import SimpleNamespace
+
+    from backend.service.application.models.anomaly.exporter import (
+        _make_int8_calibrator_class,
+    )
+
+    cls = _make_int8_calibrator_class(SimpleNamespace(IInt8EntropyCalibrator2=object))
+    calibrator = cls(batches=[np.zeros((1, 3, 8, 8), dtype=np.float32)])
+    calibrator.write_calibration_cache(b"old")
+    assert calibrator.read_calibration_cache() is None
+    assert not calibrator.complete
+
+
 def test_anomaly_precision_restores_settings_on_error() -> None:
     """CUDA 前向异常也必须恢复其他推理任务原有的计算精度。"""
     from backend.service.application.models.anomalib_core.models.image.patchcore_precision import (

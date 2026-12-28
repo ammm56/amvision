@@ -302,6 +302,33 @@ def _tensorrt_onnx_bytes(path: Path) -> bytes:
     return model.SerializeToString()
 
 
+def _protect_anomaly_reductions(network: Any, config: Any, trt: Any) -> None:
+    """保护大范围归约、连续矩阵乘法及紧随的归一化，避免缩放前溢出。"""
+    products: set[str] = set()
+    large: set[str] = set()
+    kinds = trt.LayerType
+    for i in range(network.num_layers):
+        layer = network.get_layer(i)
+        if layer.type not in (kinds.REDUCE, kinds.MATRIX_MULTIPLY, kinds.UNARY, kinds.ELEMENTWISE):
+            continue
+        output = layer.get_output(0)
+        if output.dtype != trt.float32:
+            continue
+        inputs = {layer.get_input(j).name for j in range(layer.num_inputs)}
+        if layer.type == kinds.MATRIX_MULTIPLY:
+            chained = bool(inputs & products)
+            products.add(output.name)
+            if not chained:
+                continue
+        elif layer.type != kinds.REDUCE and not inputs & large:
+            continue
+        # 单独保留归约输出仍会在进入下一层时转成 FP16，需覆盖紧随的乘法和倒数。
+        large.add(output.name)
+        layer.precision = trt.float32
+        layer.set_output_type(0, trt.float32)
+        config.set_flag(trt.BuilderFlag.OBEY_PRECISION_CONSTRAINTS)
+
+
 def export_anomaly_to_tensorrt_engine(
     *,
     checkpoint_path: Path,
@@ -323,8 +350,15 @@ def export_anomaly_to_tensorrt_engine(
         )
     metadata = read_anomaly_artifact_metadata(metadata_path)
     _ensure_anomaly_export_supported(metadata.model_type, "tensorrt-engine")
-    if normalized_precision == "int8" and not calibration_batches:
-        raise InvalidRequestError("TensorRT INT8 需要正常训练样本进行校准，请提供样本或选择 FP16 / FP32")
+    input_spec = metadata.to_model_input_spec()
+    height, width = input_spec.spatial_size.hw
+    if normalized_precision == "int8":
+        if not calibration_batches:
+            raise InvalidRequestError("TensorRT INT8 需要正常训练样本进行校准，请提供样本或选择 FP16 / FP32")
+        # 校准 profile 的 opt shape 固定为单图。TensorRT 只接收指针，必须先核对缓冲区。
+        for batch in calibration_batches:
+            if batch.shape != (1, 3, height, width) or batch.dtype != np.float32 or not np.isfinite(batch).all():
+                raise InvalidRequestError(f"INT8 校准输入必须是有限的 FP32 张量，形状为 (1, 3, {height}, {width})")
     if not torch.cuda.is_available():
         raise ServiceConfigurationError("当前环境未检测到可用 CUDA GPU，无法构建 TensorRT Engine")
 
@@ -333,9 +367,6 @@ def export_anomaly_to_tensorrt_engine(
         import tensorrt as trt
     except ImportError as error:
         raise ServiceConfigurationError("当前环境未安装 tensorrt Python 包") from error
-
-    input_spec = metadata.to_model_input_spec()
-    height, width = input_spec.spatial_size.hw
 
     output_engine_path.parent.mkdir(parents=True, exist_ok=True)
     temp_onnx = output_engine_path.with_suffix(".tmp.onnx")
@@ -372,31 +403,26 @@ def export_anomaly_to_tensorrt_engine(
         profile.set_shape(ANOMALY_EXPORT_INPUT_NAME, min_shape, opt_shape, max_shape)
         config.add_optimization_profile(profile)
 
-        if normalized_precision == "fp32":
-            # Ampere/Ada/Blackwell GPU 上 TensorRT 默认开启 TF32（10-bit 尾数），FP32 模式下需显式关闭以保证严格 IEEE 精度一致
-            if hasattr(trt.BuilderFlag, "TF32"):
-                config.clear_flag(trt.BuilderFlag.TF32)
-        elif normalized_precision == "fp16":
+        # 混合精度保留的 FP32 操作也遵循标定时的计算精度。
+        if hasattr(trt.BuilderFlag, "TF32"):
+            config.clear_flag(trt.BuilderFlag.TF32)
+        if normalized_precision != "fp32":
             config.set_flag(trt.BuilderFlag.FP16)
-        elif normalized_precision == "int8":
+            _protect_anomaly_reductions(network, config, trt)
+        if normalized_precision == "int8":
             config.set_flag(trt.BuilderFlag.INT8)
-            config.set_flag(trt.BuilderFlag.FP16)
-            batches = list(calibration_batches or ())
-            calibrator = _TorchCudaInt8Calibrator(
-                trt_module=trt,
-                batches=batches,
-                cache_path=output_engine_path.with_suffix(".calib"),
-            )
+            calibrator = _make_int8_calibrator_class(trt)(batches=calibration_batches)
             config.int8_calibrator = calibrator
             config.set_calibration_profile(profile)
 
         serialized_engine = builder.build_serialized_network(network, config)
         if serialized_engine is None:
             raise RuntimeError("TensorRT 构建 Engine 失败（build_serialized_network 返回空）")
+        if normalized_precision == "int8" and not calibrator.complete:
+            raise RuntimeError("TensorRT 未完整读取本次 INT8 校准数据，拒绝登记引擎")
         output_engine_path.write_bytes(bytes(serialized_engine))
     finally:
         temp_onnx.unlink(missing_ok=True)
-        output_engine_path.with_suffix(".calib").unlink(missing_ok=True)
 
     return {
         "build_format": "tensorrt-engine",
@@ -419,12 +445,16 @@ def _make_int8_calibrator_class(trt_module: Any) -> type:
     class _Calibrator(trt_module.IInt8EntropyCalibrator2):  # type: ignore[misc]
         """基于 PyTorch CUDA 张量显存指针的轻量 INT8 熵校准器（零 pycuda 依赖）。"""
 
-        def __init__(self, *, batches: Sequence[np.ndarray], cache_path: Path) -> None:
+        def __init__(self, *, batches: Sequence[np.ndarray]) -> None:
             super().__init__()
             self._batches = [np.ascontiguousarray(b, dtype=np.float32) for b in batches]
             self._index = 0
-            self._cache_path = cache_path
             self._device_buffer: torch.Tensor | None = None
+
+        @property
+        def complete(self) -> bool:
+            """确认本次构建读取了全部校准批次。"""
+            return self._index == len(self._batches)
 
         def get_batch_size(self) -> int:
             return int(self._batches[0].shape[0]) if self._batches else 1
@@ -434,25 +464,17 @@ def _make_int8_calibrator_class(trt_module: Any) -> type:
             if self._index >= len(self._batches):
                 return None
             batch = self._batches[self._index]
-            self._index += 1
             tensor = torch.from_numpy(batch).to(device="cuda:0", dtype=torch.float32).contiguous()
             self._device_buffer = tensor
             torch.cuda.synchronize()
+            self._index += 1
             return [int(tensor.data_ptr())]
 
         def read_calibration_cache(self) -> bytes | None:
-            if self._cache_path.is_file():
-                return self._cache_path.read_bytes()
+            # 重试可能复用输出路径。旧文件不能证明权重和训练样本相同。
             return None
 
         def write_calibration_cache(self, cache: bytes) -> None:
-            self._cache_path.write_bytes(bytes(cache))
+            pass
 
     return _Calibrator
-
-
-def _TorchCudaInt8Calibrator(*, trt_module: Any, batches: Sequence[np.ndarray], cache_path: Path) -> Any:
-    """实例化基于 PyTorch CUDA buffer 的 INT8 熵校准器。"""
-
-    cls = _make_int8_calibrator_class(trt_module)
-    return cls(batches=batches, cache_path=cache_path)

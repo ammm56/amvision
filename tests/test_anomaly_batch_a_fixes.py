@@ -601,6 +601,26 @@ def test_int8_calibration_loader_reads_real_normal_training_samples(
         export_anomaly_to_tensorrt_engine,
     )
 
+    # 输入 shape 与 opt profile 不一致时不能让 TensorRT 读取错误大小的显存。
+    for invalid in (
+        np.zeros((1, 3, 32, 32), np.float32),
+        np.zeros((1, 3, 64, 64), np.float16),
+        np.full((1, 3, 64, 64), np.nan, np.float32),
+    ):
+        with pytest.raises(InvalidRequestError, match="有限的 FP32"):
+            export_anomaly_to_tensorrt_engine(
+                checkpoint_path=tmp_path / "model.pt",
+                metadata_path=meta_path,
+                output_engine_path=tmp_path / "model.engine",
+                precision="int8", calibration_batches=[invalid],
+            )
+    from backend.service.application.models.anomaly.conversion_task_service import (
+        int8_training_images,
+    )
+
+    with pytest.raises(InvalidRequestError, match="重复"):
+        int8_training_images(AnomalyDatasetBundle(train=fake_bundle.train, val=fake_bundle.train[:1], test=()))
+
     # 训练图不可用时不能改用测试样本，也不能生成全零校准输入。
     fake_bundle = AnomalyDatasetBundle(train=fake_bundle.train[1:], val=(), test=fake_bundle.train[:1])
     with pytest.raises(InvalidRequestError, match="正常训练样本"):
