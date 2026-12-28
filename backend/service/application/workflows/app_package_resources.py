@@ -8,6 +8,7 @@ from backend.service.application.errors import (
     InvalidRequestError,
     ResourceNotFoundError,
 )
+from backend.service.domain.models.model_records import PLATFORM_BASE_MODEL_SCOPE
 
 from .app_package_archive import digest
 from .documents.measurement_resources import (
@@ -33,7 +34,7 @@ def _schemas(service):
     return {n.node_type_id: n.parameter_schema for n in registry.get_catalog_snapshot().node_definitions}
 
 
-def _walk(value, replace, schemas, *, scope, project=None, parents=None, locations=None, exports=None):
+def _walk(value, replace, schemas, *, scope, project=None, parents=None, locations=None, exports=None, uses=None):
     """导出和导入共用同一遍历，按节点核对组合引用的从属关系。"""
     from backend.contracts.workflows.node_roles import system_action
 
@@ -63,7 +64,7 @@ def _walk(value, replace, schemas, *, scope, project=None, parents=None, locatio
             return any(declared(s) for s in spec)
         return isinstance(spec, dict) and ("x-amvar-resource" in spec or any(declared(s) for s in spec.values()))
 
-    def parameters(raw, spec, location, fields=None):
+    def parameters(raw, spec, location, fields=None, siblings=None):
         """每层只按已安装的 properties 和 items 递归，拒绝歧义声明。"""
         if not fields and not declared(spec):
             return raw
@@ -72,28 +73,31 @@ def _walk(value, replace, schemas, *, scope, project=None, parents=None, locatio
         ):
             raise InvalidRequestError(f"{location} 资源声明仅支持 properties 和 items")
         if "x-amvar-resource" in spec:
-            return resource(spec["x-amvar-resource"], raw, location)
+            kind = spec["x-amvar-resource"]
+            key = resource(kind, raw, location)
+            if parents is not None and siblings is not None and key:
+                siblings.append((kind, key, location))
+            return key
         if raw is None:
             return raw
         if "items" in spec:
             if not isinstance(raw, list) or not isinstance(spec["items"], dict):
                 raise InvalidRequestError(f"{location} 应为资源数组")
             for i, item in enumerate(raw):
-                raw[i] = parameters(item, spec["items"], f"{location}[{i}]")
+                raw[i] = parameters(item, spec["items"], f"{location}[{i}]", siblings=siblings)
             return raw
         if not isinstance(raw, dict):
             raise InvalidRequestError(f"{location} 应为资源对象")
-        linked = {}
+        # 同层的多个版本可以共用父项。数组中的独立对象各自确定父项。
+        linked = []
         for key, item in raw.items():
             child = spec.get("properties", {}).get(key, {})
             path = f"{location}.{key}"
             if fields and key in fields:
                 child = {"x-amvar-resource": fields[key]}
-            raw[key] = parameters(item, child, path)
-            if isinstance(child, dict) and (kind := child.get("x-amvar-resource")) and raw[key]:
-                linked[kind] = raw[key]
+            raw[key] = parameters(item, child, path, siblings=linked)
         if parents is not None and linked:
-            parents.append((location, linked))
+            parents.append(linked)
         return raw
 
     def fixed(ref, kind, path):
@@ -155,6 +159,16 @@ def _walk(value, replace, schemas, *, scope, project=None, parents=None, locatio
             if params.get(key) is not None:
                 fixed(params[key], kind, f"{location}.{key}")
         parameters(params, schema, location, fields)
+        if uses is not None and action == "model-recalibration.submit":
+            for field_name in ("model_version_id", "dataset_version_id"):
+                if params.get(field_name):
+                    uses.setdefault(params[field_name], []).append((
+                        f"{location}.{field_name}", field_name, {**params, "task_type": "anomaly"}
+                    ))
+        elif uses is not None and action:
+            for field_name, kind in SYSTEM_FIELDS.items():
+                if kind in ("model_version_id", "model_build_id", "deployment_instance_id") and params.get(field_name):
+                    uses.setdefault(params[field_name], []).append((f"{location}.{field_name}", field_name, params))
         if exports is not None and action == "dataset-export.submit":
             if params.get("output_object_prefix"):
                 raise InvalidRequestError(f"{location}.output_object_prefix 请清空固定输出目录，使用目标项目的导出路径")
@@ -265,12 +279,20 @@ def candidates(service, kinds):
             if not version or model.project_id not in (None, project):
                 return
             files = unit.model_files.list_model_files(model_version_id=version.model_version_id)
-            labels = next((f for f in files if f.file_type == f"{model.model_type}-label-map"), None)
-            try:
-                shape = _model_shape(model, version, build, storage=service.versions.dataset_storage, labels_file=labels)
-            except (InvalidRequestError, ResourceNotFoundError):
-                # 预训练引用和不完整的候选不能用于推理，不能阻断其他合法版本。
-                return
+            if model.scope_kind == PLATFORM_BASE_MODEL_SCOPE:
+                # 预置权重没有项目类别表，只能作为训练初始化来源。
+                if kind != "model_version_id" or not any(f.file_type.endswith("checkpoint") for f in files):
+                    return
+                shape = {"initialization": [model.task_type, model.model_type, model.model_scale]}
+                title = f"{name} · {model.model_type} {model.model_scale} · 预训练"
+            else:
+                labels = next((f for f in files if f.file_type == f"{model.model_type}-label-map"), None)
+                try:
+                    shape = _model_shape(model, version, build, storage=service.versions.dataset_storage, labels_file=labels)
+                except (InvalidRequestError, ResourceNotFoundError):
+                    return
+                size = shape["input"]["spatial_size"]
+                title = f"{name} · {size['width']}×{size['height']} · {len(shape['labels'])} 类"
             if kind == "model_build_id":
                 shape["build"] = [build.build_format, build.runtime_backend, build.runtime_precision]
             parents = {}
@@ -278,12 +300,13 @@ def candidates(service, kinds):
                 parents["model_version_id"] = version.model_version_id
             if kind == "deployment_instance_id":
                 parents["model_build_id"] = build.model_build_id if build else None
-            size = shape["input"]["spatial_size"]
-            title = f"{name} · {size['width']}×{size['height']} · {len(shape['labels'])} 类"
             add(kind, key, title, shape, parents=parents)
             choice = results[kind][key]
+            choice["model"] = model
+            choice["build"] = build
             choice["selection"] = choice["identity"] = digest([
-                project, kind, key, choice["contract"], version.model_version_id, version.file_ids,
+                project, kind, key, choice["contract"], model.model_type, model.model_scale,
+                version.model_version_id, version.file_ids,
                 build.model_build_id if build else None, build.file_ids if build else None,
             ])
 
@@ -466,6 +489,7 @@ def resolve_resources(service, data, dependencies, mappings):
     required = {}
     chosen = {}
     related = []
+    uses = {}
     checks = []
     locations = {}
     schemas = _schemas(service)
@@ -493,7 +517,7 @@ def resolve_resources(service, data, dependencies, mappings):
             return ref or key
 
         exports = []
-        _walk(value, collect, schemas, scope=group, parents=related, locations=locations, exports=exports)
+        _walk(value, collect, schemas, scope=group, parents=related, locations=locations, exports=exports, uses=uses)
         for location, node_id, params in exports:
             key = params["dataset_version_id"]
             scope = scopes.pop((key, node_id), None)
@@ -507,11 +531,14 @@ def resolve_resources(service, data, dependencies, mappings):
     if not required:
         return [], issues
     options = candidates(service, {row["kind"] for row in required.values()})
+    from .app_package_models import compatible, validate_targets
+
     for key, spec in required.items():
         valid = {
             v.get("selection", k): v
             for k, v in options[spec["kind"]].items()
             if v["contract"] == spec["contract"]
+            and compatible(v, uses.get(key, ()))
         }
         exact = [k for k, v in valid.items() if v["identity"] == spec["identity"]]
         selected = mappings.get(key, exact[0] if len(exact) == 1 and spec["kind"] != "runtime_id" else "")
@@ -525,7 +552,7 @@ def resolve_resources(service, data, dependencies, mappings):
             if spec["kind"] == "rule_id":
                 message = "目标环境未提供外部规则核验，无法导入该规则"
             elif not valid and spec["kind"] in {"deployment_instance_id", "model_version_id", "model_build_id"}:
-                message = "未找到契约一致的目标，请核对输入规格、预处理、类别顺序、关键点和输出，旧包请重新导出"
+                message = "未找到契约一致的目标，请核对模型系列、规格、输入、预处理、类别顺序、关键点、输出及运行框架"
             elif selected:
                 message = "目标已变更或不可用，请重新选择"
             else:
@@ -537,12 +564,17 @@ def resolve_resources(service, data, dependencies, mappings):
             chosen[key] = valid[selected]
             matches[key] = valid[selected]["value"]
     if not issues:
-        for location, linked in related:
-            for kind, key in linked.items():
+        for linked in related:
+            owners = {}
+            for kind, key, _ in linked:
+                owners.setdefault(kind, set()).add(matches[key])
+            for kind, key, location in linked:
                 candidate = chosen[key]
                 for parent, expected in candidate.get("parents", {}).items():
-                    if parent in linked and matches[linked[parent]] != expected:
+                    if parent in owners and owners[parent] != {expected}:
                         issues.append({"key": key, "message": f"{location} 的 {kind} 与所选 {parent} 不匹配"})
+    if not issues and uses:
+        issues.extend(validate_targets(service, uses, matches, chosen))
     changes = []
     if not issues:
         for key, location, params, scope in checks:

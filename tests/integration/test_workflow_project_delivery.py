@@ -6,11 +6,16 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic, sleep
 
 from amvar_node_sdk.build import build_directory
 from amvar_node_sdk.examples.vue_node.__main__ import scaffold
 from amvar_node_sdk.examples.vue_node.package_ui import build
+from starlette.requests import Request
 
+from backend.service.api.rest.v1.routes.workflow_runtime_support.services import (
+    build_workflow_runtime_service,
+)
 from backend.service.application.workflows.workflow_service import (
     LocalWorkflowJsonService,
 )
@@ -22,6 +27,7 @@ from tests.api_test_support import (
 from tests.test_node_pack_workflow_execution import _change
 from tests.test_workflow_app_packages import PACKAGES, ROOT, ok
 from tests.test_workflow_app_version_runtime import _publish_current_draft
+from tests.test_workflow_project_device_runtime import device_graph
 from tests.test_workflow_startup_baseline_and_cropping import (
     _build_19node_4g_9panel_vue_combo_app,
     _build_model_deployment_app,
@@ -226,6 +232,98 @@ def _restore(client, meter, archive):
     return result
 
 
+def _check_group_recovery(client, uri, plc):
+    """目标项目的必需采集组中断时，核对两个控件的实时准入与实际调用。"""
+    service = build_workflow_runtime_service(Request({"type": "http", "app": client.app}))
+    groups = service.worker_manager._groups[uri.rsplit("/", 1)[1]]
+    group = "plc_poll"
+    before = groups.members.copy()
+    client.app.state.service_status_monitor.refresh()
+
+    def status(entry=""):
+        path = f"/entries/evt_meter_{entry}" if entry else ""
+        return client.get(f"{uri}{path}/status?project_id=project-2")
+
+    def event(entry, seq):
+        return client.post(
+            f"{uri}/entries/evt_meter_{entry}/events", json={"sequence": seq, "value": 229}
+        )
+
+    # 暂缓自动恢复，保证有足够时间验证故障窗口内两条入口的区别。
+    groups.next_attempt[group] = monotonic() + 30
+    try:
+        before[group].process.terminate()
+        end = monotonic() + 15
+        while group in groups.members:
+            assert monotonic() < end
+            sleep(0.05)
+        assert status().status_code == 503
+        assert status("a").json()["reason"] == "required_group_unavailable"
+        assert status("b").json()["can_accept"]
+        assert event("a", 2).status_code == 409
+        assert ok(event("b", 2))["outputs"]["out_meter_b"]["value"] == 228
+    finally:
+        groups.next_attempt[group] = 0
+
+    end = monotonic() + 45
+    while group not in groups.members or not status().json()["ready"]:
+        assert monotonic() < end, groups.failures
+        sleep(0.1)
+    assert groups.members[group] is not before[group]
+    assert all(groups.members[k] is member for k, member in before.items() if k != group)
+    assert status("a").json()["can_accept"]
+    assert ok(event("a", 3))["outputs"]["out_meter_a"]["value"] == 231
+    replay = event("b", 2)
+    assert replay.status_code == 409
+    assert replay.json()["error"]["details"]["reason"] == "event_sequence_consumed"
+    count = len(plc.calls)
+    assert plc.wait_for(lambda: len(plc.calls) > count)
+
+
+def _check_shared_host_recovery(client, docs, uri, plc):
+    """另一应用与周期采样共用连接，设备宿主退出后只重建一条连接。"""
+    graph, app = device_graph("reader", device_id="dst-plc")
+    next(n for n in graph.nodes if n.node_id == "read").parameters["channel"] = "sensor_ch"
+    docs.save_template(project_id="project-2", template=graph)
+    docs.save_application(project_id="project-2", application=app)
+    created = ok(client.post(RUNTIMES, json={
+        "project_id": "project-2", "application_id": app.application_id, "display_name": "reader",
+    }))
+    other = RUNTIMES + "/" + created["workflow_runtime_id"]
+    service = build_workflow_runtime_service(Request({"type": "http", "app": client.app}))
+    project = service.worker_manager.project_runtime
+
+    def read():
+        run = ok(client.post(other + "/invoke?response_mode=run", json={}))
+        assert run["state"] == "succeeded", run.get("error")
+        return run["outputs"]["point"]["value"]["connection_id"]
+
+    def connected():
+        return project.list_devices("project-2")[0]
+
+    opens = plc.opens
+    ok(client.post(other + "/start"))
+    try:
+        original = read()
+        assert plc.opens == opens
+        assert set(connected()["runtime_ids"]) == {uri.rsplit("/", 1)[1], created["workflow_runtime_id"]}
+        project._hosts["project-2", "modbus-tcp"].process.terminate()
+        end = monotonic() + 60
+        while True:
+            state = connected()["status"]
+            if state["available"] and state["connection_id"] != original:
+                break
+            assert monotonic() < end, state
+            sleep(0.1)
+        assert read() == state["connection_id"]
+    finally:
+        ok(client.post(other + "/stop"))
+    # 读数应用停止后，原应用仍能经同一条新连接周期采样。
+    count = len(plc.calls)
+    assert plc.wait_for(lambda: len(plc.calls) > count)
+    assert plc.opens == opens + 1 and plc.calls[-1][0] == plc.opens
+
+
 def test_project_delivery(tmp_path):
     """只启动目标项目，检查切版和回滚前后两个事件、周期设备及模型分支。"""
     meter = _build_meter(tmp_path)
@@ -280,7 +378,8 @@ def test_project_delivery(tmp_path):
                             out = ok(
                                 client.post(
                                     uri + f"/entries/evt_meter_{key}/events",
-                                    json={"sequence": gen + 1, "value": 229},
+                                    # 事件进度跨切版保留；首版恢复测试已经用到序号 3。
+                                    json={"sequence": 1 if gen == 0 else gen + 3, "value": 229},
                                 )
                             )
                             assert (
@@ -300,6 +399,9 @@ def test_project_delivery(tmp_path):
                             in expected
                         )
                         assert dest.wait_for(lambda before=count: len(dest.calls) > before)
+                        if gen == 0:
+                            _check_group_recovery(client, uri, dest)
+                            _check_shared_host_recovery(client, docs, uri, dest)
                         assert all(call[4] == 7 for call in dest.calls)
                         assert not source.calls
                     finally:

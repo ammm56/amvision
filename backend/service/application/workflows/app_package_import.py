@@ -5,6 +5,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from backend.contracts.workflows.app_package import AppPackage
+from backend.contracts.workflows.devices import DEVICE_PREFIX, DeviceReference
 from backend.service.application.errors import (
     InvalidRequestError,
     ResourceConflictError,
@@ -21,7 +22,7 @@ from backend.service.infrastructure.integrations.modbus.plc_register_trigger_ada
 
 from .app_package_archive import check_config, digest, encode
 from .app_package_export import AppPackageExport, node_dependencies, summary
-from .app_package_resources import resolve_resources
+from .app_package_resources import groups, resolve_resources
 from .cloud_package import retarget_cloud_document
 from .lifecycle_resource_keys import build_workflow_template_lifecycle_resource_key
 from .runtime.app_runtimes import (
@@ -46,6 +47,40 @@ def trigger_request(row, project_id, runtime_id, revision_id, trigger_id):
         enabled=False,
         metadata={},
     )
+
+
+def _private_devices(raw, project, confirmed):
+    """同一节点在草稿与各版中配置相同时只确认一次，保留各版持有组。"""
+    devices = {}
+    issues = []
+    for scope, item in groups(raw):
+        doc = item.get("document", item)
+        for node in doc.get("template", {}).get("nodes", []):
+            params = node.get("parameters", {})
+            if not node["node_type_id"].startswith(DEVICE_PREFIX) or params.get("device_id"):
+                continue
+            location = f"{scope} / {node['node_id']}"
+            try:
+                original = DeviceReference.model_validate(params).private_settings()
+            except ValueError as exc:
+                raise InvalidRequestError(f"{location} 独立连接配置无效") from exc
+            settings = original.model_dump(mode="json")
+            key = digest([project, node["node_id"], settings])
+            row = devices.setdefault(key, {"key": key, "locations": [], "settings": settings})
+            row["locations"].append(location)
+            if key in confirmed:
+                target = confirmed[key]
+                if target.driver != original.driver:
+                    raise InvalidRequestError(f"{location} 不能更换设备驱动")
+                update = target.model_dump(mode="json")
+                check_config(update)
+                params.update(update)
+    if confirmed.keys() - devices.keys():
+        raise InvalidRequestError("独立连接已变化，请重新核对")
+    for key, row in devices.items():
+        if key not in confirmed:
+            issues.append({"key": key, "message": f"{row['locations'][0]} 请确认目标连接和点位"})
+    return list(devices.values()), issues
 
 
 class AppPackageService(AppPackageExport):
@@ -160,6 +195,9 @@ class AppPackageService(AppPackageExport):
             raw["triggers"] = [t.model_dump() for t in options.triggers]
             check_config(raw["triggers"])
         deps = raw.pop("dependencies")
+        private, confirmations = _private_devices(
+            raw, self.project, options.confirmed_devices if options else {}
+        )
         try:
             resources, issues = resolve_resources(
                 self, raw, deps, options.mappings if options else {}
@@ -192,6 +230,8 @@ class AppPackageService(AppPackageExport):
         ):
             name = name[:123] + " - 副本"
         ready = not issues
+        issues.extend(confirmations)
+        grants = {}
         documents = {}
         snapshots = {}
         device_routes = {}
@@ -246,7 +286,9 @@ class AppPackageService(AppPackageExport):
                         raise InvalidRequestError("发布版本输入输出契约不一致")
                 if ready:
                     from .project_runtime.catalog import validate_bindings
-                    device_routes[key] = validate_bindings(self.versions, self.project, app_id, doc.template)
+                    device_routes[key] = validate_bindings(
+                        self.versions, self.project, app_id, doc.template, required_grants=grants
+                    )
                     service.validate_application(
                         project_id=self.project,
                         application=doc.application,
@@ -320,8 +362,14 @@ class AppPackageService(AppPackageExport):
                         else "协议配置或目录无效",
                     }
                 )
+        for grant in grants.values():
+            issues.append({"key": "devices", "message":
+                f"{grant['name']} / {grant['channel']} 尚未授权目标应用"})
         result = {
             **summary(package),
+            "target_application_id": app_id if app_id != "import-preview" else None,
+            "private_devices": private,
+            "required_grants": list(grants.values()),
             "display_name": name,
             "resources": resources,
             "node_changes": changes,
@@ -330,17 +378,11 @@ class AppPackageService(AppPackageExport):
         }
         return result, target, documents, snapshots
 
-    def restore(self, package, options, record, actor):
+    def restore(self, prepared, record, actor):
         """每个实例只关联包内对应的不可变版本，草稿独立保存。"""
         app_id = record["application_id"]
         template_id = record["template_id"]
-        report, target, documents, snapshots = self.prepare(
-            package, options, app_id=app_id, template_id=template_id
-        )
-        if report["issues"]:
-            raise ResourceConflictError(
-                "导入配置已变化，请重新检查", details={"issues": report["issues"]}
-            )
+        _, target, documents, snapshots = prepared
         doc = documents["draft"]
         service = self.versions.workflow_json_service
         lifecycle = self.versions.application_lifecycle

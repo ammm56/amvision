@@ -5,6 +5,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .cloud_package import WorkflowAppDocument
+from .devices import DeviceSettings
 
 
 class PackageModel(BaseModel):
@@ -110,10 +111,11 @@ class ExportSelection(PackageModel):
 
 
 class ImportOptions(PackageModel):
-    """导入时只接受资源映射和明确的触发选择及参数修订。"""
+    """导入时只接受资源映射、已确认的独立连接与触发配置。"""
 
     display_name: str = Field(min_length=1, max_length=128)
     mappings: dict[str, str] = Field(default_factory=dict)
+    confirmed_devices: dict[str, DeviceSettings] = Field(default_factory=dict)
     triggers: list[PackageTrigger] | None = None
     # 只接受本次检查的完整差异摘要，环境变化需要重新确认。
     accepted_node_changes: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")

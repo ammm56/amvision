@@ -33,6 +33,151 @@ def test_device_selection_tracks_configuration_not_live_users(monkeypatch):
     assert selection() != before
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("array", [False, True])
+def test_every_declared_version_checks_its_parent(monkeypatch, reverse, array):
+    """同层多个版本和数组都必须逐项核对，不能按遍历顺序覆盖。"""
+    parent = {"type": "string", "x-amvar-resource": "dataset_id"}
+    version = {"type": "string", "x-amvar-resource": "dataset_version_id"}
+    values = ["b", "a"] if reverse else ["a", "b"]
+    props = {"dataset": parent}
+    params = {"dataset": "source"}
+    if array:
+        props["versions"] = {"type": "array", "items": version}
+        params["versions"] = values
+    else:
+        for key in values:
+            props[key] = version
+            params[key] = key
+    name = "custom.test.compare"
+    monkeypatch.setattr(
+        resources, "_schemas", lambda _: {name: {"properties": {"pairs": {"items": {"properties": props}}}}}
+    )
+
+    def choices(svc, _):
+        def row(key, owner=None):
+            return {
+                "name": key,
+                "value": key,
+                "contract": "detection",
+                "identity": key,
+                "parents": {"dataset_id": owner} if owner else {},
+            }
+
+        return {
+            "dataset_id": {"source": row("source"), "dst": row("dst")},
+            "dataset_version_id": {
+                "a": row("a", "source"),
+                "b": row("b", "source"),
+                "ok": row("ok", "dst"),
+                "bad": row("bad", "other"),
+            },
+        }
+
+    monkeypatch.setattr(resources, "candidates", choices)
+    svc = SimpleNamespace(project="p")
+    data = {
+        "application": {
+            "nodes": [{"node_type_id": name, "node_id": "compare", "parameters": {"pairs": [params]}}]
+        },
+        "versions": [],
+        "runtimes": [],
+        "triggers": [],
+    }
+    deps = resources.portable_resources(svc, data)
+    ids = {r["name"]: r["key"] for r in deps["refs-draft"]}
+    mapping = {ids["source"]: "dst", ids["a"]: "bad", ids["b"]: "ok"}
+    _, issues = resources.resolve_resources(svc, data, deps, mapping)
+    assert issues and issues[0]["key"] == ids["a"] and "pairs[0]" in issues[0]["message"]
+    mapping[ids["a"]] = "ok"
+    assert not resources.resolve_resources(svc, data, deps, mapping)[1]
+
+
+@pytest.mark.parametrize(
+    ("action", "field"),
+    [
+        ("model-conversion.submit", "source_model_version_id"),
+        ("model-training.submit", "warm_start_model_version_id"),
+        ("model-deployment.create", "model_version_id"),
+        ("model-evaluation.submit", "model_version_id"),
+    ],
+)
+def test_operation_excludes_wrong_family_and_warm_start_scale(action, field):
+    """即使标签、输入输出完全相同，也要核对操作要求的模型系列与续训规模。"""
+    from contextlib import nullcontext
+    from dataclasses import replace
+
+    model, version = model_pair("classification")
+    unit = SimpleNamespace(
+        models=SimpleNamespace(list_models=lambda: [model], list_model_versions=lambda _: [version]),
+        model_files=SimpleNamespace(list_model_files=lambda **_: []),
+    )
+    svc = SimpleNamespace(
+        project="p",
+        versions=SimpleNamespace(dataset_storage=None, _open_unit_of_work=lambda: nullcontext(unit)),
+    )
+    params = {field: "v", "task_type": "classification", "model_type": "yolo11", "model_scale": "s"}
+    data = {
+        "application": {
+            "nodes": [
+                {"node_id": "model", "node_type_id": "custom.amvar.system." + action, "parameters": params}
+            ]
+        },
+        "versions": [],
+        "runtimes": [],
+        "triggers": [],
+    }
+    deps = resources.portable_resources(svc, data)
+    model = replace(model, model_type="yolov8")
+    rows, issues = resources.resolve_resources(svc, data, deps, {})
+    assert issues and not rows[0]["options"] and field in issues[0]["message"]
+    if action == "model-training.submit":
+        model = replace(model, model_type="yolo11", model_scale="l")
+        rows, issues = resources.resolve_resources(svc, data, deps, {})
+        assert issues and not rows[0]["options"]
+
+
+def test_pretrained_weights_only_for_initialization(tmp_path):
+    """没有推理类别表的预训练版本仍可用于初始化，提交时重新检查权重。"""
+    from contextlib import nullcontext
+    from dataclasses import replace
+
+    model, version = model_pair("classification")
+    model = replace(model, scope_kind="platform-base", project_id=None)
+    version = replace(version, metadata={}, source_kind="pretrained-reference")
+    weight = SimpleNamespace(file_type="yolo11-checkpoint", storage_uri="source.pt", metadata={})
+    path = tmp_path / weight.storage_uri
+    path.write_bytes(b"weight")
+    unit = SimpleNamespace(
+        models=SimpleNamespace(
+            list_models=lambda: [model],
+            list_model_versions=lambda _: [version],
+            get_model=lambda _: model,
+            get_model_version=lambda _: version,
+        ),
+        model_files=SimpleNamespace(list_model_files=lambda **_: [weight]),
+    )
+    svc = SimpleNamespace(
+        project="p",
+        versions=SimpleNamespace(
+            dataset_storage=SimpleNamespace(resolve=tmp_path.joinpath),
+            _open_unit_of_work=lambda: nullcontext(unit),
+        ),
+    )
+
+    def check(action, field):
+        params = {field: "v", "task_type": "classification", "model_type": "yolo11", "model_scale": "s"}
+        node = {"node_type_id": "custom.amvar.system." + action, "node_id": "use", "parameters": params}
+        data = {"application": {"nodes": [node]}, "versions": [], "runtimes": [], "triggers": []}
+        deps = resources.portable_resources(svc, data)
+        return resources.resolve_resources(svc, data, deps, {})[1]
+
+    assert not check("model-training.submit", "warm_start_model_version_id")
+    assert check("model-conversion.submit", "source_model_version_id")
+    path.unlink()
+    assert "权重" in check("model-training.submit", "warm_start_model_version_id")[0]["message"]
+
+
 def test_package_only_remaps_declared_bindings(monkeypatch):
     """确认目标后才允许调用已有实例，目标版本必须属于所选数据集。"""
     def choices(service, kinds):

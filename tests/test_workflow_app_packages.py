@@ -4,6 +4,8 @@ import json
 from io import BytesIO
 from zipfile import ZipFile
 
+import pytest
+
 from tests.api_test_support import build_test_headers
 from tests.test_workflow_app_version_runtime import _publish_current_draft
 from tests.test_workflow_runtime_invoke_api import (
@@ -22,8 +24,6 @@ def ok(response):
 
 def test_app_package_rejects_unknown_members_and_credentials():
     """清单不能越界，配置不能携带明文授权。"""
-    import pytest
-
     from backend.service.application.errors import InvalidRequestError
     from backend.service.application.workflows.app_package_archive import (
         FORMAT,
@@ -59,8 +59,9 @@ def test_app_package_rejects_unknown_members_and_credentials():
         unpack(invalid.getvalue())
 
 
-def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch):
-    """通过真实实例分别回读 ZeroMQ 和共享内存结构化事件的输出。"""
+@pytest.mark.parametrize("destination", ["project-1", "project-2"])
+def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch, destination):
+    """同项目复制及跨项目导入后，在新实例回读五种协议的输出。"""
     from contextlib import ExitStack, closing
 
     from starlette.requests import Request
@@ -303,9 +304,11 @@ def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch):
             selected = export(triggers=["trigger-2"])
             assert b"59002" in selected and b"59001" not in selected
 
+            target = PACKAGES.replace("project-1", destination)
+
             def send(path, options=None, blob=content):
                 return client.post(
-                    PACKAGES + path,
+                    target + path,
                     headers={**headers, "Idempotency-Key": "round-trip"},
                     files={"package": ("demo.zip", blob, "application/zip")},
                     data={"options": json.dumps(options)} if options else {},
@@ -314,8 +317,14 @@ def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch):
             assert send("/import/preview", blob=b"broken").status_code == 400
             report = ok(send("/import/preview"))
             assert len(report["issues"]) == 2, report["issues"]
-            assert report["display_name"].endswith("副本")
+            assert report["display_name"].endswith("副本") == (destination == "project-1")
             opts = {"display_name": "恢复应用", "triggers": report["triggers"]}
+            source_folder = folder
+            folder = tmp_path / "target-input"
+            folder.mkdir()
+            for item in opts["triggers"]:
+                if item["trigger_kind"] in ("directory-watch", "directory-poll"):
+                    item["transport_config"]["directory_path"] = str(folder)
             for n, item in enumerate(opts["triggers"][:2]):
                 item["transport_config"]["bind_endpoint"] = (
                     f"tcp://127.0.0.1:{free_tcp_port if n == 0 else 59402}"
@@ -354,7 +363,7 @@ def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch):
             result = ok(send("/import", opts))
             assert ok(send("/import", opts)) == result
             assert (
-                ok(client.get(PACKAGES + "/imports/round-trip", headers=headers))
+                ok(client.get(target + "/imports/round-trip", headers=headers))
                 == result
             )
             assert len(result["triggers"]) == 6 and result["state"] == "completed"
@@ -363,6 +372,7 @@ def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch):
                     client.get(ROOT + "/trigger-sources/" + tid, headers=headers)
                 )
                 assert source["workflow_runtime_id"] == result["runtimes"]["runtime-1"]
+                assert source["project_id"] == destination
                 assert not source["enabled"] and source["observed_state"] == "stopped"
             assert send("/import", {**opts, "display_name": "other"}).status_code == 409
             import zmq
@@ -413,8 +423,9 @@ def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch):
                 finally:
                     ok(client.post(local_url + "/disable", headers=headers))
                 _check_async_triggers(
-                    client, headers, folder, runtime_service, rid, result, monkeypatch
+                    client, headers, folder, runtime_service, rid, result, monkeypatch, destination
                 )
+                assert not any(source_folder.iterdir())
             finally:
                 ok(client.post(rt_url + "/stop", headers=headers))
     finally:
@@ -422,7 +433,7 @@ def test_app_package_roundtrip(tmp_path, free_tcp_port, monkeypatch):
 
 
 def _check_async_triggers(
-    client, headers, folder, runtime_service, rid, result, monkeypatch
+    client, headers, folder, runtime_service, rid, result, monkeypatch, destination
 ):
     """在导入后手动启用目录触发及模拟线圈，核对真实工作流返回值。"""
     from time import monotonic, sleep
@@ -457,7 +468,7 @@ def _check_async_triggers(
 
     def runs():
         return runtime_service.list_workflow_runs(
-            project_id="project-1", workflow_runtime_id=rid
+            project_id=destination, workflow_runtime_id=rid
         )[0]
 
     for n, expected in enumerate(("poll.png", "watch.png", "coil-ok"), 4):

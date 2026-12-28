@@ -13,7 +13,10 @@ from backend.contracts.workflows.devices import (
     device_operations,
 )
 from backend.contracts.workflows.workflow_graph import WorkflowGraphTemplate
-from backend.service.application.errors import InvalidRequestError, ResourceConflictError
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceConflictError,
+)
 from backend.service.application.project_bootstrap import build_project_root_object_key
 from backend.service.application.workflows.documents.storage import (
     build_applications_dir_key,
@@ -104,7 +107,7 @@ def inspect_project_device_references(
                     app_file.relative_to(storage.root_dir).as_posix()
                 )
             except Exception:  # noqa: BLE001 - 跳过无法读取的草稿
-                continue
+                app_payload = None
             if not isinstance(app_payload, dict):
                 continue
             app_id = app_payload.get("application_id")
@@ -258,9 +261,12 @@ def find_incompatible_device_references(
     return incompatibilities
 
 
-def validate_bindings(service, project_id, application_id, template):
+def validate_bindings(service, project_id, application_id, template, *, required_grants=None):
     """发布、导入和应用预检只检查登记信息，不连接实际设备。"""
-    from backend.contracts.workflows.device_profiles import check_settings, device_profiles
+    from backend.contracts.workflows.device_profiles import (
+        check_settings,
+        device_profiles,
+    )
     from backend.contracts.workflows.devices import device_operations
 
     if not any(node.node_type_id.startswith(DEVICE_PREFIX) for node in template.nodes):
@@ -281,11 +287,16 @@ def validate_bindings(service, project_id, application_id, template):
         for op in actions:
             device = settings[op.resource_id]
             point = next((p for p in device.channels if p.key == op.channel), None)
-            if (
-                not point or op.action not in point.actions or op.sample_ms > point.freshness_ms
-                or point.applications and application_id not in point.applications
-            ):
+            if not point or op.action not in point.actions or op.sample_ms > point.freshness_ms:
                 raise InvalidRequestError(f"节点 {op.node_id} 的通道、权限或有效期与项目设备不符")
+            if point.applications and application_id not in point.applications:
+                if required_grants is None or not refs[op.resource_id].device_id:
+                    raise InvalidRequestError(f"节点 {op.node_id} 的通道未授权当前应用")
+                # 仅供导入预检收集全部缺失授权。不得在此修改设备。
+                required_grants[device.device_id, point.key] = {
+                    "device_id": device.device_id, "name": device.name, "revision": device.revision,
+                    "channel": point.key, "actions": point.actions,
+                }
             routes[op.node_id] = (op, device.connection, point.parameters)
         return routes
     except ValueError as exc:

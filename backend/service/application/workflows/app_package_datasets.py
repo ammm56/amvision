@@ -13,6 +13,7 @@ from backend.service.application.datasets.content import content_access
 from backend.service.application.datasets.exports.contracts import DatasetExportRequest
 from backend.service.application.datasets.exports.formats.common import (
     _build_version_image_relative_path,
+    sample_file,
 )
 from backend.service.application.datasets.exports.task_service import (
     check_export_selection,
@@ -31,7 +32,8 @@ from .app_package_archive import digest
 
 def _sample_identity(storage, version, row, categories):
     """按实际导出路径流式核验图像和掩膜，标注按类别语义比较，排除库内编号。"""
-    key = _build_version_image_relative_path(dataset_version=version, sample=SimpleNamespace(**row))
+    sample = SimpleNamespace(**row)
+    key = _build_version_image_relative_path(dataset_version=version, sample=sample)
     media = row["metadata"].get("sample_media") or {}
     # 点云主文件是原始 PLY，缩略图不参与匹配。
     files = [] if version.task_type == "point-cloud" else [key]
@@ -42,7 +44,11 @@ def _sample_identity(storage, version, row, categories):
         raise InvalidRequestError("selection.sample_ids 缺少点云源文件")
     hashes = []
     for name in files:
-        with storage.resolve(name).open("rb") as stream:
+        try:
+            path = sample_file(storage, sample, name)
+        except InvalidRequestError as exc:
+            raise InvalidRequestError(str(exc), details={"field": "selection.sample_ids"}) from exc
+        with path.open("rb") as stream:
             hashes.append((name[len(key) :], file_digest(stream, "sha256").hexdigest()))
     annotations = []
     for item in row["annotations"]:

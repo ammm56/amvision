@@ -10,6 +10,7 @@ from backend.service.application.errors import (
 
 from .app_package_archive import digest
 from .application_deletion import WorkflowApplicationDeletionService
+from .documents.storage import build_application_object_key
 from .lifecycle_resource_keys import build_project_mutation_lifecycle_resource_key
 
 ROOT = "workflows/app-package-imports"
@@ -75,6 +76,12 @@ def recover(service, record):
     store.write_json(path, {**record, "state": "failed"})
 
 
+def target_application_id(project, actor, operation, content):
+    """同一次导入预检和提交使用同一目标，客户端不能指定已有应用。"""
+    key = digest([project, actor, operation, sha256(content).hexdigest()])
+    return "workflow-app-" + key[:32]
+
+
 def commit(service, package, options, actor, operation, content):
     """同键同内容返回成功回执，失败已清理后可重试。"""
     path = _path(service.project, actor, operation)
@@ -94,18 +101,28 @@ def commit(service, package, options, actor, operation, content):
                 return previous
             if previous["state"] != "failed":
                 raise ResourceConflictError("导入正在进行或等待恢复")
+        app_id = target_application_id(service.project, actor, operation, content)
+        template_id = "workflow-template-" + uuid4().hex
+        # 校验不写回执。修正绑定后可沿用原操作号和已授权的应用标识。
+        prepared = service.prepare(package, options, app_id=app_id, template_id=template_id)
+        if prepared[0]["issues"]:
+            raise ResourceConflictError(
+                "导入配置已变化，请重新检查", details={"issues": prepared[0]["issues"]}
+            )
+        if store.resolve(build_application_object_key(project_id=service.project, application_id=app_id)).exists():
+            raise ResourceConflictError("目标应用已存在，请重新发起导入")
         record = {
             "project": service.project,
             "actor": actor,
             "operation_id": operation,
             "digest": identity,
             "state": "importing",
-            "application_id": "workflow-app-" + uuid4().hex,
-            "template_id": "workflow-template-" + uuid4().hex,
+            "application_id": app_id,
+            "template_id": template_id,
         }
         store.write_json(path, record)
         try:
-            result = service.restore(package, options, record, actor)
+            result = service.restore(prepared, record, actor)
             completed = {**record, **result, "state": "completed"}
             store.write_json(path, completed)
             return completed

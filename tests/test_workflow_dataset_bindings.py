@@ -102,6 +102,39 @@ def test_rebind_sample_and_recheck_mask_before_commit(tmp_path):
     assert graph == saved
 
 
+@pytest.mark.parametrize("missing", [True, False])
+def test_selected_mask_error_identifies_sample(tmp_path, missing):
+    """损坏的指定附件必须指出节点、字段、样本及文件，不能对空字节生成凭据。"""
+    src, version = _import(tmp_path, "one")
+    sample = next(s for s in version.samples if s.split == "test")
+    graph = _graph(version, selection={"mode": "ids", "sample_ids": [sample.sample_id]})
+    mask = next(tmp_path.rglob("*.asset-mask"))
+    if missing:
+        mask.unlink()
+    else:
+        mask.write_bytes(b"")
+    with pytest.raises(InvalidRequestError) as error:
+        resources.portable_resources(src, graph)
+    for part in ("send", "selection.sample_ids", sample.sample_id, mask.name):
+        assert part in str(error.value)
+
+
+def test_recalibration_requires_validation_split_after_rebinding(tmp_path):
+    """来自另一项目的训练集、测试集均不能代替重标定验证集。"""
+    src, first = _import(tmp_path / "a", "one")
+    dst, second = _import(tmp_path / "b", "two")
+    graph = _graph(first)
+    node = graph["application"]["template"]["nodes"][0]
+    node["node_type_id"] = "custom.amvar.system.model-recalibration.submit"
+    node["parameters"] = {"dataset_version_id": first.dataset_version_id}
+    deps = resources.portable_resources(src, graph)
+    saved = deepcopy(graph)
+    _, issues = resources.resolve_resources(dst, graph, deps, _mapping(deps, second))
+    assert "send.dataset_version_id" in issues[0]["message"]
+    assert "val" in issues[0]["message"]
+    assert graph == saved
+
+
 def test_invalid_export_range_cannot_leave_source(tmp_path):
     """空交集、失效标识和错误格式在导出应用时就能定位。"""
     src, version = _import(tmp_path, "one")

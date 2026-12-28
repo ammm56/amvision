@@ -1,4 +1,5 @@
 import { apiRequest } from '@/shared/api/http-client'
+import type { Device } from '../project/devices'
 
 export interface TriggerRef {
   key: string
@@ -32,7 +33,18 @@ export interface TriggerConfig extends TriggerRef {
   result_mode: string
   ack_policy: string
 }
+export type ConnectionSettings = Pick<Device, 'driver' | 'connection' | 'channels'>
+export interface AccessGrant {
+  device_id: string
+  name: string
+  revision: number
+  channel: string
+  actions: string[]
+}
 export interface ImportReport extends PackageSummary {
+  target_application_id?: string | null
+  private_devices?: {key: string; locations: string[]; settings: ConnectionSettings}[]
+  required_grants?: AccessGrant[]
   node_change_id: string | null
   node_changes: {scope: string; source: NodeDependency; target: NodeDependency}[]
   triggers: TriggerConfig[]
@@ -51,18 +63,20 @@ export interface ImportResult {
   operation_id: string
 }
 export interface ImportOptions {
+  confirmed_devices?: Record<string, ConnectionSettings>
   accepted_node_changes?: string
   display_name: string
   mappings: Record<string, string>
   triggers: TriggerConfig[]
 }
-export function transferPackage(project: string, file: File, signal: AbortSignal, options?: ImportOptions, operation?: string) {
+export function transferPackage(project: string, file: File, signal: AbortSignal, options: ImportOptions | undefined, operation: string, commit = false) {
   const body = new FormData()
   body.append('package', file)
   if (options) body.append('options', JSON.stringify(options))
   const path = root(project) + '/import'
-  const request = { method: 'POST' as const, body, signal, retryOnUnauthorized: false }
-  if (operation) return apiRequest<ImportResult>(path, { ...request, headers: { 'Idempotency-Key': operation } })
+  const request = { method: 'POST' as const, body, signal, retryOnUnauthorized: false,
+    headers: { 'Idempotency-Key': operation } }
+  if (commit) return apiRequest<ImportResult>(path, request)
   return apiRequest<ImportReport>(path + (options ? '/validate' : '/preview'), request)
 }
 export function getReceipt(project: string, operation: string, signal: AbortSignal) {

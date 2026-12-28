@@ -13,7 +13,11 @@ from backend.contracts.workflows.app_package import (
 from backend.service.application.errors import InvalidRequestError
 from backend.service.application.workflows.app_package_archive import MAX_BYTES, unpack
 from backend.service.application.workflows.app_package_import import AppPackageService
-from backend.service.application.workflows.app_package_operations import commit, receipt
+from backend.service.application.workflows.app_package_operations import (
+    commit,
+    receipt,
+    target_application_id,
+)
 
 from ..workflow_runtime_support.services import build_workflow_runtime_service
 from ..workflow_trigger_sources.services import build_trigger_source_service
@@ -72,6 +76,8 @@ def export_app(
 
 Archive = Annotated[UploadFile, File()]
 Options = Annotated[str, Form(max_length=1024 * 1024)]
+_operation = Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")
+OptionalOperation = Annotated[str | None, _operation]
 
 
 def _options(value):
@@ -82,13 +88,20 @@ def _options(value):
         raise InvalidRequestError("导入选项无效") from error
 
 
+def _preview(service, principal, package, operation, options=None):
+    """只预计算应用标识，不申请设备、不登记应用。"""
+    content = package.file.read(MAX_BYTES + 1)
+    app_id = target_application_id(service.project, principal.principal_id, operation, content) if operation else None
+    return service.prepare(unpack(content), options, app_id=app_id or "import-preview")[0]
+
+
 @app_packages_router.post("/import/preview")
 def import_preview(
-    request: Request, project_id: str, package: Archive, principal: Writer
+    request: Request, project_id: str, package: Archive, principal: Writer, operation: OptionalOperation = None
 ):
     """预检文件，不产生持久化操作。"""
     service = _service(request, project_id, principal)
-    return service.prepare(unpack(package.file.read(MAX_BYTES + 1)))[0]
+    return _preview(service, principal, package, operation)
 
 
 @app_packages_router.post("/import/validate")
@@ -98,12 +111,11 @@ def import_validate(
     package: Archive,
     options: Options,
     principal: Writer,
+    operation: OptionalOperation = None,
 ):
     """检查修改后的映射和协议参数。"""
     service = _service(request, project_id, principal)
-    return service.prepare(unpack(package.file.read(MAX_BYTES + 1)), _options(options))[
-        0
-    ]
+    return _preview(service, principal, package, operation, _options(options))
 
 
 @app_packages_router.post("/import", status_code=201)
@@ -113,10 +125,7 @@ def import_app(
     package: Archive,
     options: Options,
     principal: Writer,
-    operation: Annotated[
-        str,
-        Header(alias="Idempotency-Key", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$"),
-    ],
+    operation: Annotated[str, _operation],
 ):
     """提交选中的配置，使用客户端生成的操作号核对中断结果。"""
     service = _service(request, project_id, principal)
