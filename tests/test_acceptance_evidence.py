@@ -6,10 +6,49 @@ from pathlib import Path
 import pytest
 
 from tests.integration.acceptance_evidence import (
-    copy_pretrained_assets, create_run_directory, read_case_progress, record_case_failure, record_case_progress,
+    copy_pretrained_assets,
+    create_run_directory,
+    read_case_progress,
+    record_case_failure,
+    record_case_progress,
 )
-from tests.integration.yolo_model_full_chain_smoke import build_e2e_process_environment
-from tests.integration.yolo_model_full_chain_smoke import select_conversion_build
+from tests.integration.yolo_model_full_chain_smoke import (
+    build_e2e_process_environment,
+    select_conversion_build,
+)
+
+
+def test_readiness_stops_when_managed_service_exits(tmp_path, monkeypatch):
+    """子进程退出后直接报告退出码和日志，不继续探测端口。"""
+    from types import SimpleNamespace
+
+    from tests.integration import yolo_model_full_chain_smoke as smoke
+
+    service = smoke.ManagedProcess("backend", SimpleNamespace(poll=lambda: 1), tmp_path / "backend.log")
+    monkeypatch.setattr(smoke.httpx, "get", lambda *a, **kw: pytest.fail("已退出仍请求 HTTP"))
+    with pytest.raises(RuntimeError, match=r"backend returncode=1 .*backend.log"):
+        smoke.wait_for_service(base_url="http://127.0.0.1", timeout_seconds=1, processes=[service])
+
+
+@pytest.mark.parametrize("task", ["classification", "detection", "pose", "obb", "segmentation"])
+def test_workflow_publish_uses_same_inference_options_as_http(task):
+    """逐字段核对待发布节点与同步、异步推理表单。"""
+    from tests.integration import yolo_model_full_chain_smoke as smoke
+
+    case = smoke.build_default_task_cases()[task]
+    template, _ = smoke.prepare_inference_workflow(task, "candidate")
+    (node,) = (n for n in template["nodes"] if n["node_type_id"] == f"core.model.{task}")
+    assert node["parameters"]["deployment_instance_id"] == "candidate"
+    keys = {
+        "classification": ("top_k",),
+        "segmentation": ("score_threshold", "mask_threshold"),
+    }.get(task, ("score_threshold",))
+    for asynchronous in (True, False):
+        form = smoke.build_inference_form_payload(
+            case=case, model_type="yolo11", async_request=asynchronous,
+        )
+        for key in keys:
+            assert node["parameters"][key] == float(form[key])
 
 
 def test_evidence_uses_shared_atomic_replacement(tmp_path: Path, monkeypatch) -> None:

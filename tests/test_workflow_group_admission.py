@@ -31,8 +31,10 @@ from backend.service.application.workflows.worker.startup import (
 def _routes():
     """故障的 PLC 为必需组，扫码和检测都在同一个可选组。"""
     def entry(key, group="line", degraded=False, models=None, devices=()):
-        return dict(entry_id=key, kind="trigger", group_id=group, devices=devices, channels=models or {},
-                    required=group == "plc", allow_when_degraded=degraded)
+        return {
+            "entry_id": key, "kind": "trigger", "group_id": group, "devices": devices,
+            "channels": models or {}, "required": group == "plc", "allow_when_degraded": degraded,
+        }
 
     return {"trigger:" + item["entry_id"]: item for item in (
         entry("read", "plc", models={("plc", "sync"): False}),
@@ -42,9 +44,11 @@ def _routes():
 
 
 def _workers():
-    return dict(ready=False, revision_id="rev", generation=1, fingerprint="fp",
-                groups=[dict(group_id="line", ready=True), dict(group_id="plc", ready=False)],
-                devices={"camera": True})
+    return {
+        "ready": False, "revision_id": "rev", "generation": 1, "fingerprint": "fp",
+        "groups": [{"group_id": "line", "ready": True}, {"group_id": "plc", "ready": False}],
+        "devices": {"camera": True},
+    }
 
 
 def test_recovery_keeps_sibling_dependencies_and_limits_degraded_admission():
@@ -141,7 +145,8 @@ def test_optional_gpu_group_does_not_disable_cpu_group(monkeypatch, required):
     monkeypatch.setattr("backend.service.application.workflows.worker.startup.has_nvidia_cuda_device", lambda: False)
     monkeypatch.setattr("backend.service.application.workflows.worker.startup.requires_nvidia", lambda x: True)
     fake_uow = Obj(deployments=Obj(get_deployment_instance=lambda _: Obj(project_id="p")))
-    monkeypatch.setattr("backend.service.application.workflows.worker.startup.SqlAlchemyUnitOfWork", lambda _: fake_uow)
+    # 启动检查在访问部署时才导入工作单元，替换它的定义位置。
+    monkeypatch.setattr("backend.service.infrastructure.db.unit_of_work.SqlAlchemyUnitOfWork", lambda _: fake_uow)
     from contextlib import nullcontext
     assert missing_cuda_for_snapshot(Obj(template_snapshot_object_key="k", project_id="p"),
                                      Obj(read_json=lambda _: payload), Obj(create_session=nullcontext)) is required

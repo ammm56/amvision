@@ -440,6 +440,7 @@ def start_service_processes(
         wait_for_service(
             base_url=f"http://127.0.0.1:{port}",
             timeout_seconds=service_timeout_seconds,
+            processes=processes,
         )
 
         inference_daemon_process = start_process(
@@ -501,7 +502,7 @@ def start_service_processes(
             processes.append(worker_process)
         ensure_managed_processes_running(processes, startup_wait_seconds=2.0)
         wait_for_service(base_url=f"http://127.0.0.1:{port}", timeout_seconds=service_timeout_seconds,
-                         require_workspace=True)
+                         require_workspace=True, processes=processes)
         return processes
     except Exception:
         stop_managed_processes(processes)
@@ -597,6 +598,7 @@ def start_process(
             args,
             cwd=PROJECT_ROOT,
             env=env,
+            stdin=subprocess.DEVNULL,
             stdout=log_handle,
             stderr=subprocess.STDOUT,
             creationflags=creation_flags,
@@ -734,7 +736,8 @@ def ensure_managed_processes_running(
 ) -> None:
     """确认托管子进程没有在启动后立刻退出。"""
 
-    time.sleep(max(0.1, startup_wait_seconds))
+    if startup_wait_seconds > 0:
+        time.sleep(startup_wait_seconds)
     failed_processes: list[str] = []
     for item in processes:
         return_code = item.process.poll()
@@ -747,14 +750,19 @@ def ensure_managed_processes_running(
         raise RuntimeError("托管子进程启动失败：" + "; ".join(failed_processes))
 
 
-def wait_for_service(*, base_url: str, timeout_seconds: float, require_workspace: bool = False) -> None:
+def wait_for_service(
+    *, base_url: str, timeout_seconds: float, require_workspace: bool = False,
+    processes: Iterable[ManagedProcess] = (),
+) -> None:
     """先确认 HTTP 可用以便启动各进程，提交任务前再检查服务是否允许写入。"""
 
     deadline = time.monotonic() + timeout_seconds
     endpoint = "startup" if require_workspace else "health"
     health_url = f"{base_url.rstrip('/')}{API_PREFIX}/system/{endpoint}"
     last_error: str | None = None
+    managed = tuple(processes)
     while time.monotonic() < deadline:
+        ensure_managed_processes_running(managed, startup_wait_seconds=0)
         try:
             response = httpx.get(health_url, timeout=5.0)
             if response.status_code == 200 and (
@@ -1749,10 +1757,7 @@ def run_workflow_app_runtime_smoke(
     """用正式 workflow 示例调用当前 sync deployment。"""
 
     example_name = WORKFLOW_EXAMPLE_BY_TASK_TYPE[case.task_type]
-    template, application = load_workflow_example_documents(example_name)
-    # 发布时固定本轮目标，入口在调用前就能核对部署通道和就绪状态。
-    model_node, = (n for n in template["nodes"] if n["node_type_id"] == f"core.model.{case.task_type}")
-    model_node["parameters"]["deployment_instance_id"] = deployment_id
+    template, application = prepare_inference_workflow(case.task_type, deployment_id)
     save_workflow_example_documents(
         client=client,
         project_id=project_id,
@@ -1932,6 +1937,23 @@ def submit_async_inference(
         )
 
 
+def prepare_inference_workflow(task_type: str, deployment_id: str) -> tuple[dict, dict]:
+    """只在本轮发布的副本中固定部署与推理参数。"""
+    template, app = load_workflow_example_documents(WORKFLOW_EXAMPLE_BY_TASK_TYPE[task_type])
+    (node,) = (n for n in template["nodes"] if n["node_type_id"] == f"core.model.{task_type}")
+    node["parameters"].update(deployment_instance_id=deployment_id, **inference_parameters(task_type))
+    return template, app
+
+
+def inference_parameters(task_type: str) -> dict[str, float | int]:
+    """直调、异步和临时工作流使用相同推理参数，避免示例阈值影响对照。"""
+    if task_type == "classification":
+        return {"top_k": 5}
+    if task_type == "segmentation":
+        return {"score_threshold": 0.25, "mask_threshold": 0.5}
+    return {"score_threshold": 0.25}
+
+
 def build_inference_form_payload(
     *,
     case: YoloModelTaskCase,
@@ -1949,13 +1971,7 @@ def build_inference_form_payload(
     }
     if async_request:
         payload["display_name"] = f"smoke {case.task_type} inference"
-    if case.task_type == "classification":
-        payload["top_k"] = "5"
-    elif case.task_type == "segmentation":
-        payload["score_threshold"] = "0.25"
-        payload["mask_threshold"] = "0.5"
-    else:
-        payload["score_threshold"] = "0.25"
+    payload.update({k: str(v) for k, v in inference_parameters(case.task_type).items()})
     return payload
 
 
@@ -2145,6 +2161,9 @@ def summarize_inference_payload(payload: dict[str, Any]) -> dict[str, Any]:
             "deployment_instance_id",
             "item_count",
             "detection_count",
+            "instance_count",
+            "score_threshold",
+            "mask_threshold",
             "latency_ms",
             "preview_image_uri",
             "result_object_key",

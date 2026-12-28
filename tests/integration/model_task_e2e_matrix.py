@@ -1,4 +1,4 @@
-"""18 个公开模型/任务组合的真实小数据集端到端验收入口。
+"""YOLO、YOLOX 和 RF-DETR 的 18 个模型与任务组合验收入口。异常检测单独验证标定链路。
 
 默认执行完整矩阵：DatasetImport -> DatasetExport -> 1 epoch 训练 -> 独立评估 ->
 ONNX/OpenVINO/TensorRT 转换 -> 每种产物独立加载 -> sync/async 各一次推理 ->
@@ -73,7 +73,7 @@ class ModelTaskMatrixCase:
 
 
 def build_model_task_matrix() -> tuple[ModelTaskMatrixCase, ...]:
-    """构造 18 个公开支持组合的唯一矩阵。"""
+    """构造五类视觉任务的 18 个训练组合。"""
 
     task_cases = build_default_task_cases()
     matrix: list[ModelTaskMatrixCase] = []

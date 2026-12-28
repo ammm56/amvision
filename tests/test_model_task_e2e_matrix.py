@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import os
 import json
+import os
 import sys
 import time
 import zipfile
@@ -14,13 +14,14 @@ import pytest
 from backend.service.api.rest.v1.routes.training_parameter_schemas import (
     TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL,
 )
+from backend.service.domain.models.anomaly_model_spec import ANOMALY_MODEL_TYPES
 from tests.integration.model_task_e2e_matrix import (
     REQUIRED_CONVERSION_FORMATS,
     SUPPORTED_MODEL_TASK_PAIRS,
     build_model_task_matrix,
     parse_args,
-    resolve_pretrained_warm_start_model_version_id,
     resolve_dataset_dir_override,
+    resolve_pretrained_warm_start_model_version_id,
     select_matrix_cases,
     validate_case_result,
 )
@@ -219,7 +220,8 @@ def test_e2e_runner_preserves_preexisting_working_directory_diagnostics(
     assert preexisting_artifact.read_text(encoding="utf-8") == "existing diagnostics"
 
 
-def test_e2e_matrix_matches_all_public_training_combinations() -> None:
+def test_e2e_matrix_and_anomaly_registry_match_public_training_combinations() -> None:
+    """两条训练链的声明不重叠，合并后逐项核对全部公开参数契约。"""
     matrix = build_model_task_matrix()
 
     assert len(matrix) == 18
@@ -228,7 +230,10 @@ def test_e2e_matrix_matches_all_public_training_combinations() -> None:
         tuple((item.model_type, item.task_case.task_type) for item in matrix)
         == SUPPORTED_MODEL_TASK_PAIRS
     )
-    assert set(SUPPORTED_MODEL_TASK_PAIRS) == {
+    visual = set(SUPPORTED_MODEL_TASK_PAIRS)
+    anomaly = {(model, "anomaly") for model in ANOMALY_MODEL_TYPES}
+    assert visual.isdisjoint(anomaly)
+    assert visual | anomaly == {
         (model_type, task_type)
         for task_type, model_type in TRAINING_PARAMETER_SCHEMA_BY_TASK_AND_MODEL
     }
