@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 
 from backend.contracts.datasets.sample_media import ENTRY_TYPES, SOURCE_ASSETS
 from backend.service.application.errors import InvalidRequestError
-from .common import _build_version_image_relative_path
+from .common import _build_version_image_relative_path, sample_file
 
 
 @dataclass(frozen=True)
@@ -73,5 +73,5 @@ def write_media_files(storage, version, split_samples, result):
             if kind in entry:
                 key = source if kind == "image" else f"{source}.asset-{kind}"
                 storage.copy_file(
-                    storage.resolve(key), f"{result.export_path}/{entry[kind]}"
+                    sample_file(storage, sample, key), f"{result.export_path}/{entry[kind]}"
                 )

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+from stat import S_ISREG
+
 from backend.service.application.datasets.content import content_key
+from backend.service.application.errors import InvalidRequestError
 
 from backend.contracts.datasets.exports.coco_detection_export import CocoDetectionAnnotation
 from backend.contracts.datasets.dataset_formats import (
@@ -52,6 +55,19 @@ def _build_version_image_relative_path(
     return (
         f"{content_key(dataset_version.project_id, dataset_version.dataset_id, dataset_version.dataset_version_id, dataset_version.metadata)}/{image_object_key}"
     )
+
+
+def sample_file(storage, sample, key: str) -> Path:
+    """为导出和固定样本比对定位非空源文件，错误中只记录样本与文件名。"""
+    path = storage.resolve_filesystem_path(key)
+    label = f"样本 {sample.sample_id}（{sample.split}）文件 {path.name}"
+    try:
+        info = path.stat()
+    except OSError as exc:
+        raise InvalidRequestError(f"{label} 缺失或无法读取") from exc
+    if not S_ISREG(info.st_mode) or not info.st_size:
+        raise InvalidRequestError(f"{label} 不是有效的非空文件")
+    return path
 
 
 def _build_collision_safe_image_names(

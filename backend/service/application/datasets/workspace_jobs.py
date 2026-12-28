@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 from backend.service.application.datasets.content import (
@@ -40,6 +41,7 @@ from backend.service.application.tasks.task_service import (
 )
 from backend.service.domain.datasets.dataset_version import serialize_dataset_annotation
 from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+from backend.service.infrastructure.filesystem.windows_paths import to_filesystem_path
 
 WORKSPACE_TASK_KIND = "dataset-workspace"
 WORKSPACE_QUEUE = "dataset-workspace"
@@ -444,16 +446,19 @@ class DatasetWorkspaceJobs:
             )
             image_name = "preview.png" if source.task_type == "point-cloud" else Path(sample.file_name).name
             image_key = f"images/{sample.split}/{sample_id}/{image_name}"
-            target = self.storage.resolve(f"{layout.version_path}/{image_key}")
+            target_key = f"{layout.version_path}/{image_key}"
+            target = self.storage.resolve_filesystem_path(target_key)
             target.parent.mkdir(parents=True, exist_ok=True)
             source_path = (image_sources or {}).get(sample.sample_id) or image_path(
                 self.storage, source, originals[sample.sample_id]
             )
-            with source_path.open("rb") as reader, target.open("wb") as writer:
+            with to_filesystem_path(source_path).open("rb") as reader, target.open("wb") as writer:
+                expected_size = os.fstat(reader.fileno()).st_size
                 while block := reader.read(1024 * 1024):
                     writer.write(block)
                     tick()
-            target_key = f"{layout.version_path}/{image_key}"
+            if not expected_size or target.stat().st_size != expected_size:
+                raise InvalidRequestError(f"样本 {sample.sample_id} 图片 {image_name} 为空或复制不完整")
             if sample_asset_writer is None:
                 copy_assets(self.storage, sample.metadata, source_path, target_key)
             else:

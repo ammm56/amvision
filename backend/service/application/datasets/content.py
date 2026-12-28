@@ -94,6 +94,7 @@ def cleanup_content(storage, version):
             or not path.is_relative_to(root)
             or path == current
             or current.is_relative_to(path)
+            or path.is_relative_to(current)
         ):
             raise InvalidRequestError("旧数据清理路径无效")
         try:

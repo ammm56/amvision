@@ -2,18 +2,68 @@
 
 import json
 from io import BytesIO
-from zipfile import ZipFile
 from uuid import uuid4
+from zipfile import ZipFile
 
 from backend.service.application.tasks.queue_outbox import QueueOutboxDispatcher
 from backend.workers.datasets.workspace_queue_worker import DatasetWorkspaceQueueWorker
 from tests.test_dataset_import_api import (
-    _create_test_client,
     _build_coco_zip_bytes,
     _build_dataset_read_headers,
     _build_dataset_write_headers,
+    _create_test_client,
     _run_import_worker_once,
 )
+
+
+def test_long_path_revision_preserves_current_files(tmp_path):
+    """长路径复制不持久化系统前缀，清理记录指向在用样本时必须拒绝。"""
+    from types import SimpleNamespace
+
+    import pytest
+
+    from backend.contracts.datasets.workspace_jobs import DatasetDerivation
+    from backend.service.application.datasets.content import (
+        cleanup_content,
+        content_key,
+    )
+    from backend.service.application.datasets.workspace_analysis import image_path
+    from backend.service.application.datasets.workspace_jobs import DatasetWorkspaceJobs
+    from backend.service.application.errors import InvalidRequestError
+    from tests.test_dataset_export_api import (
+        _build_dataset_version,
+        _seed_dataset_version,
+    )
+    from tests.test_mvtec_anomaly_dataset_format import _create_import_export_env
+
+    factory, storage, _, _ = _create_import_export_env(tmp_path)
+    try:
+        version = _build_dataset_version(dataset_version_id="version-" + "a" * 100)
+        _seed_dataset_version(session_factory=factory, dataset_storage=storage, dataset_version=version)
+        jobs = DatasetWorkspaceJobs(factory, storage)
+        request = SimpleNamespace(operation="remove", config=DatasetDerivation())
+
+        def copy(revision):
+            return jobs.write_version(
+                version, version, version.dataset_version_id, request, "test",
+                lambda *args: None, content_revision=revision,
+            )
+
+        saved = copy("b" * 32)
+        sample = saved.samples[0]
+        path = image_path(storage, saved, sample)
+        assert len(str(path)) > 260 and path.read_bytes() == b"fake-image"
+        assert sample.metadata["image_object_key"].startswith("images/")
+        root = content_key(saved.project_id, saved.dataset_id, saved.dataset_version_id, saved.metadata)
+        saved.metadata["obsolete_content"] = [f"{root}/images"]
+        with pytest.raises(InvalidRequestError, match="清理路径"):
+            cleanup_content(storage, saved)
+        assert path.read_bytes() == b"fake-image"
+        image_path(storage, version, version.samples[0]).write_bytes(b"")
+        with pytest.raises(InvalidRequestError, match=sample.sample_id):
+            copy("c" * 32)
+    finally:
+        factory.engine.dispose()
 
 
 def test_append_remove_and_directory_browsing(tmp_path, monkeypatch):

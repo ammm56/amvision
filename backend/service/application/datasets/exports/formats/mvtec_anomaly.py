@@ -10,6 +10,7 @@ from backend.contracts.datasets.dataset_formats import MVTEC_ANOMALY_DATASET_FOR
 from backend.service.application.anomaly_decision import require_anomaly_label
 from backend.service.application.datasets.exports.formats.common import (
     _build_version_image_relative_path,
+    sample_file,
 )
 from backend.service.application.errors import InvalidRequestError
 from backend.service.domain.datasets.dataset_version import (
@@ -141,13 +142,13 @@ def write_mvtec_anomaly_files(
             sample=sample,
         )
         storage.copy_file(
-            storage.resolve(source_image_key),
+            sample_file(storage, sample, source_image_key),
             f"{export_result.export_path}/{entry['image']}",
         )
         mask_rel = entry.get("mask")
         if isinstance(mask_rel, str) and mask_rel:
             storage.copy_file(
-                storage.resolve(f"{source_image_key}.asset-mask"),
+                sample_file(storage, sample, f"{source_image_key}.asset-mask"),
                 f"{export_result.export_path}/{mask_rel}",
             )
 

@@ -33,6 +33,7 @@ from backend.service.application.support.pycocotools_compat import (
 )
 from backend.service.application.datasets.exports.formats.common import (
     _build_version_image_relative_path,
+    sample_file,
 )
 from backend.service.domain.datasets.dataset_version import (
     DatasetSample,
@@ -434,8 +435,8 @@ class VocExportMixin:
                     dataset_version=dataset_version,
                     sample=sample,
                 )
-                self.dataset_storage.copy_object(
-                    source_relative_path,
+                self.dataset_storage.copy_file(
+                    sample_file(self.dataset_storage, sample, source_relative_path),
                     (
                         f"{export_result.export_path}/JPEGImages/"
                         f"{self._build_voc_export_file_name(sample)}"

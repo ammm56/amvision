@@ -9,6 +9,7 @@ from pathlib import PurePosixPath
 
 from PIL import Image
 from backend.service.application.datasets.content import content_key
+from backend.service.infrastructure.filesystem.windows_paths import to_filesystem_path
 
 from backend.contracts.datasets.workspace_jobs import DatasetDerivation
 from backend.contracts.datasets.sample_media import ENTRY_TYPES, SOURCE_ASSETS
@@ -52,7 +53,7 @@ def image_path(storage, version, sample):
         or not path.is_relative_to(root)
     ):
         raise InvalidRequestError("样本图片路径越界")
-    return path
+    return to_filesystem_path(path)
 
 
 def file_digest(path, tick):

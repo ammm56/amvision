@@ -73,6 +73,28 @@ from backend.workers.datasets.dataset_export_queue_worker import (
 from backend.workers.task_execution_claim import TaskAttemptClaimingQueueBackend
 
 
+@pytest.mark.parametrize("missing", [True, False])
+def test_full_export_identifies_bad_sample(tmp_path, missing):
+    """全量导出也要指出源图片问题，不能把空文件写入结果。"""
+    from backend.service.application.errors import InvalidRequestError
+    from tests.test_dataset_export_api import _build_dataset_version
+
+    version = _build_dataset_version(dataset_version_id="broken")
+    exporter, storage = _create_exporter_with_storage(tmp_path, version)
+    sample = version.samples[0]
+    source = next(storage.root_dir.rglob(sample.file_name))
+    if missing:
+        source.unlink()
+    else:
+        source.write_bytes(b"")
+    with pytest.raises(InvalidRequestError) as error:
+        exporter.export_dataset(
+            DatasetExportRequest(version.project_id, version.dataset_id, version.dataset_version_id)
+        )
+    for part in (sample.sample_id, sample.split, sample.file_name):
+        assert part in str(error.value)
+
+
 def test_export_dataset_generates_minimal_coco_detection_payload(tmp_path: Path) -> None:
     """验证数据集导出会生成最小 COCO detection payload。"""
 

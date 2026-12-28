@@ -28,6 +28,7 @@ from backend.service.application.datasets.exports.formats.common import (
     _build_collision_safe_image_names,
     _build_coco_annotation_entry,
     _build_version_image_relative_path,
+    sample_file,
 )
 from backend.service.domain.datasets.dataset_version import (
     DatasetSample,
@@ -392,8 +393,8 @@ class CocoExportMixin:
                     dataset_version=dataset_version,
                     sample=sample,
                 )
-                self.dataset_storage.copy_object(
-                    source_relative_path,
+                self.dataset_storage.copy_file(
+                    sample_file(self.dataset_storage, sample, source_relative_path),
                     f"{images_prefix}/{split_name}/"
                     f"{exported_file_names[sample.sample_id]}",
                 )

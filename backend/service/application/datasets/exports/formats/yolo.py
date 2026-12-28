@@ -22,6 +22,7 @@ from backend.contracts.datasets.exports.yolo_export import (
 from backend.service.application.datasets.exports.formats.common import (
     _build_collision_safe_image_names,
     _build_version_image_relative_path,
+    sample_file,
     _resolve_pose_keypoint_shape,
 )
 from backend.service.domain.datasets.dataset_version import (
@@ -250,8 +251,8 @@ class YoloExportMixin:
                     dataset_version=dataset_version,
                     sample=sample,
                 )
-                self.dataset_storage.copy_object(
-                    source,
+                self.dataset_storage.copy_file(
+                    sample_file(self.dataset_storage, sample, source),
                     f"{image_dir}/{exported_file_names[sample.sample_id]}",
                 )
                 label_lines = []
