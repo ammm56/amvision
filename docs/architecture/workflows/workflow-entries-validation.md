@@ -70,7 +70,7 @@ python -m pytest -q -s tests/integration/test_classification_conversion_publicat
 
 ## 六阶段实现与验证范围
 
-本表截至 2026-12-24。各次联调数据保留当时的条件和结果。已复现的问题和分批验收条件见[六阶段实现复核与后续验收计划](workflow-entries-next.md)。
+本表保留分阶段联调结果和后续补测范围。最新进度、待修复问题及通过条件见[六阶段与五批收尾复核](workflow-recovery-plan.md#当前进度)。最初的五批计划见[历史复核](workflow-entries-next.md)。
 
 | 阶段 | 已实现 | 验证范围与限制 |
 | --- | --- | --- |
