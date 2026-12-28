@@ -12,11 +12,14 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from backend.service.application.runtime.support.onnx_session import create_session
 from backend.service.application.errors import (
     InvalidRequestError,
     ServiceConfigurationError,
 )
+from backend.service.application.models.anomaly.precision import (
+    anomaly_inference_precision,
+)
+from backend.service.application.runtime.support.onnx_session import create_session
 from backend.service.application.runtime.support.openvino_execution import (
     build_openvino_artifact_compile_properties,
     compile_openvino_model,
@@ -93,7 +96,7 @@ class PyTorchAnomalyPredictor:
         """执行 PyTorch 纯前向推理。"""
 
         arr = np.ascontiguousarray(batch_nchw, dtype=np.float32)
-        with self._torch.no_grad():
+        with self._torch.no_grad(), anomaly_inference_precision(self.device.type):
             tensor = self._torch.from_numpy(arr).to(device=self.device, dtype=self._torch.float32)
             output = self.model(tensor)
             pred_score = output.pred_score.detach().float().cpu().numpy()

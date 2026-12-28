@@ -4,6 +4,43 @@
 
 ## 当前进度
 
+### 2026-12-28　P1 最佳权重转换和部署逐图复测
+
+本机 `amvision`、RTX 3060 Laptop 6 GB，使用下节相同的项目版本，训练 110 张、验证 15 张、测试 45 张。五组各从头训练 50 轮，每 5 轮比较验证像素 F1。每组重新加载选中轮次的权重和标定参数，使用同一份文件生成优化 ONNX、OpenVINO IR、TensorRT Engine。验收脚本校验轮次、源文件与转换产物摘要，再通过 `DeploymentProcessSupervisor` 逐个启动和停止独立子进程。未替换已登记实例。
+
+**修复与对照**
+
+- 取同一 FRE 权重、图像和标定值，单张 PyTorch CUDA 默认卷积精度相对 ONNX CPU 最大归一化分差 0.001296，掩膜相差 193 像素。单独关闭 TF32 后分别为 0.00000105 和 0。选轮、标定、评估、部署现共用 IEEE FP32 前向作用域，保留原训练精度。重新训练、标定后，FRE 检查点摘要与对照一致，标定参数有变化。
+- INP-Former 700 输入的评分需取 4900 个响应，超过 TensorRT 10 单次 TopK 的 3840 上限。构建时仅对取最大值后求均值、且不消费索引的操作分段并排除已选索引。验证了 K 为 3840、3841、4900、7900 的负数、同分和动态批量样例，两个 700 输入引擎均构建成功。原始模型和评分比例未改动。
+
+**结果**　共 20 个 FP32 部署，各完成预热并额外运行一张验证图后，再依序处理 45 张测试图。计时从父进程提交到部署子进程返回，包括对象存储取图、解码、推理、后处理、热图与掩膜落盘及进程通信。使用异步部署通道逐张等待，不含 HTTP、业务排队和验收端回读。表内为 P50 / P95 毫秒，误报、漏检、像素 F1 以 PyTorch 为基准。
+
+| 模型 | 轮次 | 误报 / 漏检 | 像素 F1 | PyTorch CUDA | ONNX CPU 单线程 | OpenVINO CPU | TensorRT CUDA |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| FRE 512 | 40 | 3 / 0 | 0.04925 | 85 / 106 | 433 / 483 | 162 / 198 | 75 / 94 |
+| INP-Former Small 700 | 15 | 4 / 2 | 0.37090 | 148 / 188 | 3180 / 3409 | 638 / 714 | 168 / 179 |
+| Dinomaly Small 518 | 5 | 7 / 7 | 0.07167 | 105 / 127 | 1539 / 1635 | 327 / 364 | 87 / 101 |
+| SuperSimpleNet 512 | 35 | 1 / 1 | 0.20188 | 131 / 151 | 3869 / 4071 | 813 / 841 | 123 / 144 |
+| INP-Former Base 700 | 45 | 0 / 1 | 0.36904 | 270 / 366 | 9021 / 9540 | 1769 / 1804 | 253 / 278 |
+
+900 张次中，675 次转换后预测相对各自的 PyTorch 基准，判定和异常区域数量均无变化。最大归一化分差 0.00001003 以内，最大像素 F1 绝对差 0.00000854。7 次比较各差一个掩膜像素，出现在 FRE 的 `scratches/001.png`、INP-Former Small 的 `scratches/004.png` 和 SuperSimpleNet 的 `good/028.png`，均对应 8 位热图灰度 127 与 128 的边界。`scratches/013.png` 在四种后端均未与标注重叠，转换未引入新的漏检。
+
+另以独立进程将 ONNX CPU 算子线程从 1 调至 6，按表格顺序 P50 为 219、1709、760、1465、4344 毫秒。225 张次相对单线程的分数、判定、掩膜、热图逐张一致。未改全局线程预算。此处为单实例、批量 1 的本机结果，未验收并发、异步任务队列、HTTP、FP16、INT8 或跨机器引擎兼容性。
+
+**复测入口**　训练产物目录置于 `data/validation/` 下，包含 `model_checkpoint.pt`、`training_metrics.json` 与 `metadata.json`。以下命令在开发环境运行，[验收脚本](../../../tests/integration/anomaly_checkpoint_deployment.py)读取项目数据，只在验收目录保存临时部署的结果。TensorRT 依赖与项目 CUDA 版本匹配的本地 SDK，详见[运行环境](../../deployment/README.md)。
+
+```powershell
+conda activate amvision
+foreach ($engine in 'onnxruntime', 'openvino', 'tensorrt') {
+    python -m tests.integration.anomaly_checkpoint_deployment export $artifactDir $engine
+}
+foreach ($engine in 'pytorch', 'onnxruntime', 'openvino', 'tensorrt') {
+    python -m tests.integration.anomaly_checkpoint_deployment deploy $artifactDir $engine --dataset-version-id $versionId
+}
+python -m tests.integration.anomaly_checkpoint_deployment compare $artifactDir
+python -m tests.integration.anomaly_checkpoint_deployment deploy $artifactDir onnxruntime --dataset-version-id $versionId --operator-threads 6
+```
+
 ### 2026-12-28　P1 异常检测权重选轮与细划痕复核
 
 训练向导和训练服务已支持[按验证指标保存权重](../../reference/models/training-parameters.md#异常检测的权重选择和验证记录)。旧任务默认保存末轮。选择整图 AUROC 或像素 F1 时，验证只读独立的 `val`，同分取第一次出现的轮次。选中较早的轮次时同时恢复权重和缓冲区，重新执行标定。任务结果和模型版本记录规则、验证成绩和实际保存轮次。无需修改模型文件格式。

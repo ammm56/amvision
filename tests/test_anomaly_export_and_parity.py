@@ -24,6 +24,7 @@ from backend.service.application.models.anomaly.dataset_loader import (
     AnomalySampleItem,
 )
 from backend.service.application.models.anomaly.exporter import (
+    _tensorrt_onnx_bytes,
     export_anomaly_to_onnx,
     export_anomaly_to_openvino_ir,
     export_anomaly_to_tensorrt_engine,
@@ -827,26 +828,106 @@ def test_anomalyvfm_conversion_rejected_in_exporter_and_service(tmp_path: Path) 
         factory.engine.dispose()
 
 
-def test_patchcore_precision_restores_settings_on_error() -> None:
+@pytest.mark.parametrize("k", [3840, 3841, 4900, 7900])
+def test_tensorrt_topk_keeps_all_scores_and_ties(tmp_path, k):
+    """动态批量下每张图独立取值，跨段同分、负数和末段不足上限时保持原均值。"""
+    import onnx
+    import onnxruntime as ort
+    from onnx import TensorProto, helper
+
+    from backend.service.application.runtime.support.onnx_session import create_session
+
+    n = 8192
+    graph = helper.make_graph(
+        [
+            helper.make_node("Constant", [], ["k"], value=helper.make_tensor("k", TensorProto.INT64, [1], [k])),
+            helper.make_node("TopK", ["heat", "k"], ["values", "indices"], axis=1, sorted=0),
+            helper.make_node("ReduceMean", ["values"], ["score"], axes=[1], keepdims=0),
+        ],
+        "score",
+        [helper.make_tensor_value_info("heat", TensorProto.FLOAT, ["batch", n])],
+        [helper.make_tensor_value_info("score", TensorProto.FLOAT, ["batch"])],
+    )
+    path = tmp_path / "score.onnx"
+    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=9), path)
+    lowered = onnx.load_from_string(_tensorrt_onnx_bytes(path))
+    onnx.checker.check_model(lowered)
+    assert sum(n.op_type == "TopK" for n in lowered.graph.node) == (k + 3839) // 3840
+    dest = tmp_path / "lowered.onnx"
+    onnx.save(lowered, dest)
+    runtime = create_session(ort, str(dest), providers=["CPUExecutionProvider"])
+    batch = np.random.default_rng(42).integers(-16, 16, size=(3, n)).astype(np.float32)
+    batch[0] = -7
+    batch[1, :4000] = 30
+    result = runtime.run(None, {"heat": batch})[0]
+    np.testing.assert_allclose(result, np.sort(batch)[:, -k:].mean(1), atol=1e-6)
+
+
+def test_anomaly_precision_restores_settings_on_error() -> None:
     """CUDA 前向异常也必须恢复其他推理任务原有的计算精度。"""
     from backend.service.application.models.anomalib_core.models.image.patchcore_precision import (
         patchcore_precision,
+    )
+    from backend.service.application.models.anomaly.precision import (
+        anomaly_inference_precision,
     )
 
     conv = torch.backends.cudnn.conv
     matmul = torch.backends.cuda.matmul
     original = conv.fp32_precision, matmul.fp32_precision
-    with pytest.raises(RuntimeError, match="模拟前向异常"), patchcore_precision():
+    with anomaly_inference_precision("cpu"):
+        assert (conv.fp32_precision, matmul.fp32_precision) == original
+    with pytest.raises(RuntimeError, match="模拟前向异常"), anomaly_inference_precision("cuda"):
+        with patchcore_precision():
+            assert (conv.fp32_precision, matmul.fp32_precision) == ("ieee", "ieee")
         assert (conv.fp32_precision, matmul.fp32_precision) == ("ieee", "ieee")
         raise RuntimeError("模拟前向异常")
     assert (conv.fp32_precision, matmul.fp32_precision) == original
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="需要 CUDA 验证真实前向精度")
+def test_cuda_anomaly_validation_and_runtime_use_ieee(monkeypatch, tmp_path: Path):
+    """在验证和部署的模型调用点检查精度，避免只测上下文而遗漏调用路径。"""
+    from types import SimpleNamespace
+
+    from backend.service.application.models.anomaly import trainer
+
+    conv = torch.backends.cudnn.conv
+    matmul = torch.backends.cuda.matmul
+    original = conv.fp32_precision, matmul.fp32_precision
+    model = torch.nn.Identity()
+
+    def check_precision(module, inputs, output):
+        """读取真正进入算子时的计算策略。"""
+        assert (conv.fp32_precision, matmul.fp32_precision) == ("ieee", "ieee")
+        return SimpleNamespace(pred_score=output.mean((1, 2, 3)), anomaly_map=output[:, :1])
+
+    model.register_forward_hook(check_precision)
+    monkeypatch.setattr(trainer, "load_anomaly_torch_checkpoint", lambda *a, **kw: (model, {}))
+    monkeypatch.setattr(trainer, "DataLoader", lambda *a, **kw: [{"image": torch.ones(1, 3, 8, 8)}])
+    dataset = SimpleNamespace(samples=[SimpleNamespace(is_anomaly=False, mask_path=None)])
+    try:
+        conv.fp32_precision = "tf32"
+        trainer._predict_dataset_raw(model, dataset, device=torch.device("cuda:0"))
+        assert conv.fp32_precision == "tf32"
+        predictor = create_anomaly_predictor(
+            runtime_backend="pytorch", artifact_path=tmp_path / "test.pt", device_name="cuda:0",
+        )
+        predictor.predict_batch(np.ones((1, 3, 8, 8), dtype=np.float32))
+        assert conv.fp32_precision == "tf32"
+    finally:
+        conv.fp32_precision, matmul.fp32_precision = original
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="需要 CUDA 验证跨设备核心集采样")
 def test_patchcore_chunked_projection_matches_resident_bank() -> None:
     """对相同特征和随机种子，分块投影与整库驻留应选中相同原始行。"""
-    from backend.service.application.models.anomalib_core.models.components import KCenterGreedy
-    from backend.service.application.models.anomalib_core.models.image.patchcore_precision import patchcore_precision
+    from backend.service.application.models.anomalib_core.models.components import (
+        KCenterGreedy,
+    )
+    from backend.service.application.models.anomalib_core.models.image.patchcore_precision import (
+        patchcore_precision,
+    )
 
     embedding = torch.randn(8301, 32, generator=torch.Generator().manual_seed(7))
     state = np.random.get_state()

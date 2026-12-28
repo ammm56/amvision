@@ -43,6 +43,9 @@ from backend.service.application.models.anomaly.postprocessor import (
     preprocess_image_rgb,
     separating_threshold,
 )
+from backend.service.application.models.anomaly.precision import (
+    anomaly_inference_precision,
+)
 from backend.service.application.models.anomaly.trainer import (
     load_anomaly_torch_checkpoint,
     resolve_torch_device,
@@ -259,7 +262,8 @@ def build_torch_raw_predictor(
     @torch.no_grad()
     def _predict_batch(batch_nchw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         batch = torch.from_numpy(batch_nchw).to(device=resolved_device, dtype=torch.float32)
-        output = model(batch)
+        with anomaly_inference_precision(resolved_device.type):
+            output = model(batch)
         scores = output.pred_score.detach().float().cpu().numpy().reshape(-1)
         amap = output.anomaly_map.detach().float().cpu().numpy()
         if amap.ndim == 2:

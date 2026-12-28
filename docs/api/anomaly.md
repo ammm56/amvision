@@ -134,9 +134,13 @@ python -m scripts.benchmark_patchcore_mvtec --category .\datasets\mvtec\toothbru
 
 ## 转换与部署
 
-PatchCore 和 MH-PatchCore 使用 CUDA 执行 PyTorch FP32 前向计算时，卷积和矩阵乘法采用 IEEE FP32，避免 TF32 舍入影响近邻选择和异常分数。PatchCore 在 CUDA 训练时将各批原始特征暂存于主机内存，按块投影后在显卡上筛选核心集。输入尺寸增加会同时增加主机内存开销和建库耗时。已有权重、标定参数和接口保持兼容。更换设备或推理后端时，使用同一批独立样本核对分数、判定和异常区域，重点检查接近阈值的样本。需要重新标定时使用验证集，保留测试集独立验收。
+异常模型在验证选轮、标定、评估和部署时，CUDA 上的 PyTorch FP32 前向统一使用 IEEE FP32 卷积与矩阵乘法，结束后恢复进程原设置。训练优化步骤仍采用所选训练精度。已有权重、标定参数和接口保持兼容。使用旧版 TF32 路径标定的模型，更新后需用同一批独立样本核对分数、判定和异常区域，重点检查接近阈值的样本。需要重新标定时使用验证集，保留测试集独立验收。
+
+PatchCore 在 CUDA 训练时将各批原始特征暂存于主机内存，按块投影后在显卡上筛选核心集。输入尺寸增加会同时增加主机内存开销和建库耗时。
 
 `POST /anomaly/conversion-tasks` 接收 `project_id`、`source_model_version_id` 和 `target_format`。支持转换的模型可选择 `onnx`、`onnx-optimized`、`openvino-ir` 或 `tensorrt-engine`。使用 `GET /anomaly/conversion-tasks/{task_id}` 查询结果。TensorRT INT8 校准只使用原数据集训练划分中的正常图片。
+
+TensorRT 10 单次 TopK 最多取 3840 个值。热图按固定数量取最大值并求均值、且下游不使用索引时，构建器会对超限操作分段取值，按索引排除已选像素，保留原始数量与同分像素。仅 TensorRT 构建使用此转换，ONNX 和 OpenVINO 产物不变。已生成引擎不会被改写。
 
 `POST /anomaly/deployment-instances` 创建部署实例。填写 `project_id` 和 `model_type`，直接部署时选择 `model_version_id`，使用转换产物时选择 `model_build_id`。省略 `anomaly_thresholds_override` 时继承模型版本当前阈值。使用 `GET /anomaly/deployment-instances/{deployment_instance_id}` 查看实例。
 

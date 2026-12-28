@@ -248,6 +248,60 @@ def export_anomaly_to_openvino_ir(
     }
 
 
+def _tensorrt_onnx_bytes(path: Path) -> bytes:
+    """只在 TensorRT 构建时拆分超限的 FP32 热图 TopK，保持原图评分范围。"""
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    model = onnx.load(path)
+    graph = model.graph
+    constants = {t.name: t for t in graph.initializer}
+    consumers = {output.name: {"output"} for output in graph.output}
+    for node in graph.node:
+        if node.op_type == "Constant":
+            for attr in node.attribute:
+                if attr.name == "value":
+                    constants[node.output[0]] = attr.t
+        for name in node.input:
+            consumers.setdefault(name, set()).add(node.op_type)
+
+    limit = 3840  # TensorRT 10 ITopKLayer 的单次上限。
+    for index in reversed(range(len(graph.node))):
+        node = graph.node[index]
+        if node.op_type != "TopK" or node.input[1] not in constants:
+            continue
+        count = int(numpy_helper.to_array(constants[node.input[1]]).item())
+        if count <= limit:
+            continue
+        attrs = {a.name: a.i for a in node.attribute}
+        if (attrs.get("largest", 1) != 1 or consumers.get(node.output[1])
+                or consumers.get(node.output[0]) != {"ReduceMean"}):
+            raise InvalidRequestError(f"TensorRT 不支持此 TopK 操作，K={count}，上限为 {limit}")
+        axis = attrs.get("axis", -1)
+        source = node.input[0]
+        steps, parts = [], []
+        for offset in range(0, count, limit):
+            prefix = f"{node.output[0]}_part_{offset}"
+            size, values, indices = prefix + "_k", prefix + "_values", prefix + "_indices"
+            k = min(limit, count - offset)
+            graph.initializer.append(helper.make_tensor(size, TensorProto.INT64, [1], [k]))
+            steps.append(helper.make_node("TopK", [source, size], [values, indices], axis=axis))
+            parts.append(values)
+            if offset + k < count:
+                # 按索引排除已取元素，保留跨分段边界的同分像素及其真实重数。
+                shape, fill, rest = prefix + "_shape", prefix + "_fill", prefix + "_rest"
+                steps.append(helper.make_node("Shape", [values], [shape]))
+                steps.append(helper.make_node("ConstantOfShape", [shape], [fill],
+                    value=helper.make_tensor("", TensorProto.FLOAT, [1], [-float("inf")])))
+                steps.append(helper.make_node("ScatterElements", [source, indices, fill], [rest], axis=axis))
+                source = rest
+        steps.append(helper.make_node("Concat", parts, [node.output[0]], axis=axis))
+        del graph.node[index]
+        for step in reversed(steps):
+            graph.node.insert(index, step)
+    return model.SerializeToString()
+
+
 def export_anomaly_to_tensorrt_engine(
     *,
     checkpoint_path: Path,
@@ -301,7 +355,7 @@ def export_anomaly_to_tensorrt_engine(
             1 << int(trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH)
         )
         parser = trt.OnnxParser(network, trt_logger)
-        if not parser.parse(temp_onnx.read_bytes()):
+        if not parser.parse(_tensorrt_onnx_bytes(temp_onnx)):
             errors = [str(parser.get_error(i)) for i in range(parser.num_errors)]
             raise RuntimeError(f"TensorRT ONNX 解析失败: {'; '.join(errors)}")
 

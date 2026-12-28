@@ -67,6 +67,9 @@ from backend.service.application.models.anomaly.postprocessor import (
     calibrate_anomaly_outputs,
     summarize_calibration,
 )
+from backend.service.application.models.anomaly.precision import (
+    anomaly_inference_precision,
+)
 from backend.service.application.models.training.amp_policy import (
     TrainingAmpRuntime,
     build_training_autocast_context,
@@ -846,7 +849,8 @@ def _predict_dataset_raw(
     sample_offset = 0
     for batch in loader:
         images = batch["image"].to(device=device, dtype=torch.float32)
-        output = model(images)
+        with anomaly_inference_precision(device.type):
+            output = model(images)
         pred_score = output.pred_score.detach().float().cpu().reshape(-1)
         anomaly_map = output.anomaly_map.detach().float().cpu()
         if anomaly_map.ndim == 4 and anomaly_map.shape[1] == 1:
@@ -903,7 +907,8 @@ def _predict_tiled_samples_raw(
 
     def _torch_batch_predictor(batch_nchw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         tensor = torch.from_numpy(batch_nchw).to(device=device, dtype=torch.float32)
-        output = model(tensor)
+        with anomaly_inference_precision(device.type):
+            output = model(tensor)
         scores = output.pred_score.detach().float().cpu().numpy().reshape(-1)
         amap = output.anomaly_map.detach().float().cpu().numpy()
         if amap.ndim == 2:
@@ -1058,17 +1063,13 @@ def _fit_patchcore(
         )
 
     if votes is not None and feature_buffer is not None and model.training_grid is not None:
-        from backend.service.application.models.anomalib_core.models.image.patchcore_precision import (
-            patchcore_precision,
-        )
-
         # 均匀抽取训练图估计各位置正常距离。使用次近邻，避免入选核心集的训练特征自匹配为零。
         h, w = model.training_grid
         features = feature_buffer[:offset].view(seen, h * w, -1)
         indices = np.linspace(0, seen - 1, min(seen, 32), dtype=int)
         expected = torch.zeros((1, 1, h, w), device=device)
         if seen >= 3 and model.memory_bank.shape[0] > 1:
-            with torch.no_grad(), patchcore_precision() if device.type == "cuda" else nullcontext():
+            with torch.no_grad(), anomaly_inference_precision(device.type):
                 for index in indices:
                     if cancel_check and cancel_check():
                         raise InterruptedError("训练任务已被用户终止")
@@ -1267,10 +1268,11 @@ def _compute_efficient_ad_quantiles(
             labels = batch["label"]
             for img, lbl in zip(images, labels, strict=True):
                 if int(lbl) == 0:
-                    map_st, map_ae = model.get_maps(
-                        img.unsqueeze(0).to(device=device, dtype=torch.float32),
-                        normalize=False,
-                    )
+                    with anomaly_inference_precision(device.type):
+                        map_st, map_ae = model.get_maps(
+                            img.unsqueeze(0).to(device=device, dtype=torch.float32),
+                            normalize=False,
+                        )
                     maps_st.append(map_st.detach().cpu())
                     maps_ae.append(map_ae.detach().cpu())
 

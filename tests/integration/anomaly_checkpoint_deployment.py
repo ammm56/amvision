@@ -1,0 +1,361 @@
+"""使用已有项目数据和单份异常检测训练产物，逐后端转换并在真实部署子进程中复测。"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+from contextlib import closing
+from pathlib import Path
+from time import perf_counter
+from uuid import uuid4
+
+# 每种后端使用独立进程，避免加载多个 GPU 运行库后影响计时及显存。
+FILES = {
+    "pytorch": "model_checkpoint.pt",
+    "onnxruntime": "model.optimized.onnx",
+    "openvino": "model.xml",
+    "tensorrt": "model.engine",
+}
+
+
+def digest(path: Path) -> str:
+    """计算文件摘要，防止复用其他轮次、其他参数生成的文件。"""
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def write_rows(path: Path, rows: list[dict]) -> None:
+    """只在全部样本完成后发布结果，避免中断时误读旧数据。"""
+    draft = path.with_suffix(".partial")
+    with draft.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    draft.replace(path)
+
+
+def export(root: Path, backend: str) -> None:
+    """调用正式转换器，记录转换时间及输入、输出摘要。"""
+    from backend.service.application.models.anomaly import exporter
+
+    path = root / FILES[backend]
+    args = {
+        "checkpoint_path": root / FILES["pytorch"],
+        "metadata_path": root / "metadata.json",
+    }
+    record = {k: digest(v) for k, v in args.items()}
+    started = perf_counter()
+    if backend == "onnxruntime":
+        result = exporter.export_anomaly_to_onnx(
+            **args, output_onnx_path=path, optimize=True
+        )
+    elif backend == "openvino":
+        result = exporter.export_anomaly_to_openvino_ir(
+            **args, output_xml_path=path, precision="fp32"
+        )
+    elif backend == "tensorrt":
+        result = exporter.export_anomaly_to_tensorrt_engine(
+            **args, output_engine_path=path, precision="fp32"
+        )
+    else:
+        raise ValueError("PyTorch 权重无需转换")
+    record["seconds"] = perf_counter() - started
+    record["outputs"] = {path.name: digest(path)}
+    if backend == "openvino":
+        record["outputs"]["model.bin"] = digest(path.with_suffix(".bin"))
+    record["build_format"] = result["build_format"]
+    (root / f"{backend}.json").write_text(
+        json.dumps(record, indent=2), encoding="utf-8"
+    )
+    print("EXPORTED", root.name, backend, record["seconds"], flush=True)
+
+
+def deploy(
+    root: Path, backend: str, version_id: str, operator_threads: int | None = None
+) -> None:
+    """加载项目版本，只在验收目录创建临时部署的预测结果。"""
+    import numpy as np
+
+    from backend.service.application.models.anomaly.artifact_metadata import (
+        read_anomaly_artifact_metadata,
+    )
+    from backend.service.application.models.anomaly.dataset_loader import (
+        load_anomaly_samples_from_dataset_version,
+        load_binary_mask,
+    )
+    from backend.service.application.runtime.contracts.anomaly.prediction import (
+        AnomalyPredictionRequest,
+    )
+    from backend.service.application.runtime.deployment.deployment_process_config import (
+        DeploymentProcessConfig,
+    )
+    from backend.service.application.runtime.deployment.deployment_process_settings import (
+        DeploymentProcessSupervisorConfig,
+    )
+    from backend.service.application.runtime.deployment.deployment_process_supervisor import (
+        DeploymentProcessSupervisor,
+    )
+    from backend.service.application.runtime.targets.runtime_target import (
+        RuntimeTargetSnapshot,
+    )
+    from backend.service.domain.deployments.deployment_runtime_configuration import (
+        build_default_runtime_configuration,
+    )
+    from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+    from backend.service.infrastructure.object_store.local_dataset_storage import (
+        DatasetStorageSettings,
+        LocalDatasetStorage,
+    )
+    from tests.integration.test_project_runtime_parity import _project_store
+
+    meta = root / "metadata.json"
+    ckpt = root / FILES["pytorch"]
+    artifact = root / FILES[backend]
+    metadata = read_anomaly_artifact_metadata(meta)
+    metrics = json.loads((root / "training_metrics.json").read_text(encoding="utf-8"))[
+        "fit_metrics"
+    ]
+    metric = metrics["checkpoint_selection"]
+    if metric not in {"image_auroc", "pixel_f1"}:
+        raise ValueError("此验收需要按独立验证集选出的权重")
+    epoch = max(metrics["validation_history"], key=lambda row: row[metric])["epoch"]
+    assert epoch == metrics["checkpoint_epoch"]
+    weight_hash, metadata_hash = digest(ckpt), digest(meta)
+    build = None
+    if backend != "pytorch":
+        record = json.loads((root / f"{backend}.json").read_text(encoding="utf-8"))
+        assert (
+            record["checkpoint_path"] == weight_hash
+            and record["metadata_path"] == metadata_hash
+        )
+        for file, sha in record["outputs"].items():
+            assert digest(root / file) == sha
+        build = record["build_format"]
+    factory, source = _project_store()
+    with closing(SqlAlchemyUnitOfWork(factory.create_session())) as uow:
+        version = uow.datasets.get_dataset_version(version_id)
+    factory.engine.dispose()
+    bundle = load_anomaly_samples_from_dataset_version(version, source)
+    assert bundle.val and bundle.test
+    base = Path("data").resolve()
+    storage = LocalDatasetStorage(DatasetStorageSettings(root_dir=base))
+    device = "cuda:0" if backend in ("pytorch", "tensorrt") else "cpu"
+    key = f"validation-{uuid4().hex[:16]}"
+    spec = metadata.to_model_input_spec()
+    target = RuntimeTargetSnapshot(
+        project_id=version.project_id,
+        model_id=key,
+        model_version_id=key,
+        model_type=metadata.model_type,
+        model_scale=metadata.model_scale,
+        model_name=root.name,
+        model_build_id=key if build else None,
+        task_type="anomaly",
+        source_kind="training-output",
+        runtime_profile_id=None,
+        runtime_backend=backend,
+        device_name=device,
+        runtime_precision="fp32",
+        input_size=spec.spatial_size.hw[::-1],
+        labels=("normal", "anomaly"),
+        runtime_artifact_file_id=key,
+        runtime_artifact_storage_uri=artifact.relative_to(base).as_posix(),
+        runtime_artifact_path=artifact,
+        runtime_artifact_file_type=build or "checkpoint",
+        model_config={
+            "anomaly_metadata_storage_uri": meta.relative_to(base).as_posix()
+        },
+        model_input_spec=spec,
+    )
+    config = DeploymentProcessConfig(
+        deployment_instance_id=key,
+        project_id=version.project_id,
+        runtime_target=target,
+        runtime_configuration=build_default_runtime_configuration(
+            runtime_backend=backend, device_name=device
+        ),
+    )
+    settings = DeploymentProcessSupervisorConfig()
+    if operator_threads is not None:
+        if operator_threads < 1:
+            raise ValueError("算子线程数必须为正整数")
+        settings = DeploymentProcessSupervisorConfig(
+            operator_thread_count=operator_threads
+        )
+    manager = DeploymentProcessSupervisor(
+        dataset_storage_root_dir=str(base),
+        dataset_storage=storage,
+        runtime_mode="async",
+        settings=settings,
+    )
+    output = root / (f"{backend}-{operator_threads}t" if operator_threads else backend)
+    output.mkdir(exist_ok=True)
+    results = output / "rows.csv"
+    if results.exists():
+        results.replace(output / "rows.previous.csv")
+    manager.start()
+    try:
+        start = perf_counter()
+        status = manager.start_deployment(config)
+        startup = perf_counter() - start
+        assert status.process_state == "running" and status.process_id
+        print("READY", root.name, backend, status.process_id, startup, flush=True)
+        rows = []
+        for index, item in enumerate((bundle.val[0], *bundle.test)):
+            prefix = (output / str(index)).relative_to(base).as_posix()
+            request = AnomalyPredictionRequest(
+                input_uri=item.image_path.resolve().relative_to(base).as_posix(),
+                extra_options={"artifact_object_prefix": prefix},
+            )
+            start = perf_counter()
+            response = manager.run_inference(
+                config=config, request=request
+            ).execution_result
+            elapsed = (perf_counter() - start) * 1000
+            if not index:
+                continue
+            assert response.runtime_session_info.runtime_backend == backend
+            assert response.runtime_session_info.runtime_precision == "fp32"
+            assert np.isfinite(response.raw_score) and np.isfinite(
+                response.anomaly_score
+            )
+            assert (
+                response.mask_object_key == prefix + "/mask.png"
+                and response.heatmap_object_key == prefix + "/heatmap.png"
+            )
+            mask = load_binary_mask(storage.resolve(response.mask_object_key)) > 0
+            assert mask.shape == (response.image_height, response.image_width)
+            truth = (
+                load_binary_mask(item.mask_path) > 0
+                if item.mask_path
+                else np.zeros_like(mask)
+            )
+            assert truth.shape == mask.shape
+            tp = int((mask & truth).sum())
+            rows.append(
+                {
+                    "sample": item.sample_id,
+                    "epoch": epoch,
+                    "dataset_version": version_id,
+                    "checkpoint_sha256": weight_hash,
+                    "metadata_sha256": metadata_hash,
+                    "path": (item.defect or "good") + "/" + item.image_path.name,
+                    "label": int(item.is_anomaly),
+                    "pred": int(response.is_anomalous),
+                    "raw": response.raw_score,
+                    "score": response.anomaly_score,
+                    "image_threshold": response.decision_threshold,
+                    "pixel_threshold": response.pixel_threshold,
+                    "tp": tp,
+                    "fp": int(mask.sum()) - tp,
+                    "fn": int(truth.sum()) - tp,
+                    "regions": len(response.defect_regions),
+                    "session_ms": response.latency_ms,
+                    "elapsed_ms": elapsed,
+                    "startup_seconds": startup,
+                    "pid": status.process_id,
+                }
+            )
+            if index % 10 == 0:
+                print("IMAGE", backend, index, elapsed, flush=True)
+        assert manager.get_status(config).process_id == status.process_id
+        write_rows(results, rows)
+        print("FINISHED", root.name, backend, len(rows), flush=True)
+    finally:
+        try:
+            manager.stop_deployment(config)
+        finally:
+            manager.stop()
+
+
+def compare(root: Path) -> None:
+    """逐图比较真实输出。掩膜逐像素异或，热图按返回的 8 位灰度值统计。"""
+    import numpy as np
+    from PIL import Image
+
+    def image(backend: str, index: int, name: str) -> np.ndarray:
+        """读取部署进程写出的单通道 PNG，采用有符号运算。"""
+        with Image.open(root / backend / str(index) / f"{name}.png") as png:
+            return np.asarray(png.convert("L"), dtype=np.int16)
+
+    rows = {}
+    for backend in FILES:
+        with (root / backend / "rows.csv").open(encoding="utf-8-sig") as stream:
+            rows[backend] = list(csv.DictReader(stream))
+    baseline = rows["pytorch"]
+    assert baseline and len({r["sample"] for r in baseline}) == len(baseline)
+    assert all(len(group) == len(baseline) for group in rows.values())
+    details = []
+    for index, ref in enumerate(baseline, start=1):
+        mask = image("pytorch", index, "mask")
+        heat = image("pytorch", index, "heatmap")
+        for backend, group in rows.items():
+            r = group[index - 1]
+            for k in (
+                "sample",
+                "label",
+                "epoch",
+                "checkpoint_sha256",
+                "metadata_sha256",
+                "dataset_version",
+                "image_threshold",
+                "pixel_threshold",
+            ):
+                assert r[k] == ref[k], (index, backend, k)
+            pred = image(backend, index, "mask")
+            values = image(backend, index, "heatmap")
+            assert pred.shape == values.shape == mask.shape == heat.shape
+            tp, fp, fn = (int(r[k]) for k in ("tp", "fp", "fn"))
+            assert np.count_nonzero(pred) == tp + fp
+            assert tp + fn == int(ref["tp"]) + int(ref["fn"])
+            union = tp + fp + fn
+            details.append(
+                {
+                    "backend": backend,
+                    **r,
+                    "changed": int(ref["pred"] != r["pred"]),
+                    "score_abs": abs(float(ref["score"]) - float(r["score"])),
+                    "mask_xor": int(np.count_nonzero(pred != mask)),
+                    "heat_max": int(np.abs(heat - values).max()),
+                    "heat_mae": float(np.abs(heat - values).mean()),
+                    "f1": 2 * tp / (tp + union) if union else "",
+                    "iou": tp / union if union else "",
+                }
+            )
+    write_rows(root / "comparison.csv", details)
+    changes = sum(d["changed"] for d in details)
+    largest = max(d["score_abs"] for d in details)
+    print(root.name, len(details), "判定差异", changes, "最大分差", largest)
+    if changes or largest > 1e-3:
+        raise AssertionError("判定或整图分差超出验收范围，详见 comparison.csv")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["export", "deploy", "compare"])
+    parser.add_argument("root", type=Path)
+    parser.add_argument("backend", nargs="?", choices=FILES)
+    parser.add_argument("--dataset-version-id")
+    parser.add_argument(
+        "--operator-threads", type=int, help="单独记录指定算子线程数的结果"
+    )
+    options = parser.parse_args()
+    directory = options.root.resolve()
+    directory.relative_to(Path("data/validation").resolve())
+    if options.action == "compare":
+        compare(directory)
+    elif not options.backend:
+        parser.error("转换和部署需要指定后端")
+    elif options.action == "export":
+        export(directory, options.backend)
+    elif options.dataset_version_id:
+        deploy(
+            directory,
+            options.backend,
+            options.dataset_version_id,
+            options.operator_threads,
+        )
+    else:
+        parser.error("部署验收必须明确指定数据集版本")
