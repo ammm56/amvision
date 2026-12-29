@@ -367,6 +367,21 @@ describe('ModelOperationsPage conversion flow', () => {
     expect(createModelConversionTask).not.toHaveBeenCalled()
   })
 
+  it('在训练、评估和转换间切换时保持异常检测类型', async () => {
+    const app = setupPage()
+    await app.router.push('/models?tab=training&task=anomaly')
+    const { wrapper, router } = app.mountPage()
+    await settlePage()
+    await wrapper.get('[data-tab-id="evaluation"]').trigger('click')
+    await settlePage()
+    expect(router.currentRoute.value.query.evaluation).toBe('anomaly')
+    expect(wrapper.getComponent(AdditionalEvaluationPanel).props('kind')).toBe('anomaly')
+    expect(listDetectionEvaluations).not.toHaveBeenCalled()
+    await wrapper.get('[data-tab-id="conversion"]').trigger('click')
+    await settlePage()
+    expect(router.currentRoute.value.query.task).toBe('anomaly')
+  })
+
   it('loads project evaluations and keeps training actions out of the evaluation tab', async () => {
     const { wrapper } = await page()
     await settlePage()

@@ -924,6 +924,7 @@ defineExpose({ fitToContainer, resetToFit, zoomToOne })
 
 <style scoped>
 .inf-viewer {
+  container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -945,7 +946,8 @@ defineExpose({ fitToContainer, resetToFit, zoomToOne })
 .inf-viewer__bar {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   gap: 8px;
   padding: 8px 14px;
   border-bottom: 1px solid var(--am-border);
@@ -957,6 +959,8 @@ defineExpose({ fitToContainer, resetToFit, zoomToOne })
 .inf-viewer__bar-group {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 8px;
   flex: none;
 }
@@ -1293,6 +1297,13 @@ defineExpose({ fitToContainer, resetToFit, zoomToOne })
   min-width: 32px;
   font-variant-numeric: tabular-nums;
   color: var(--am-text-strong);
+}
+
+@container (max-width: 710px) {
+  .inf-viewer__bar { padding-inline: 8px; }
+  .inf-viewer__bar, .inf-viewer__bar-group { gap: 5px; }
+  .inf-tool-btn { padding-inline: 7px; }
+  .inf-anomaly-opacity input[type='range'] { width: 64px; }
 }
 
 .inf-anomaly-colorbar {

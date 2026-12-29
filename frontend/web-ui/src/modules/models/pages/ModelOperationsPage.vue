@@ -412,7 +412,13 @@ watch(() => [transferRoute?.query.tab, transferRoute?.query.datasetExport, trans
 })
 watch(activeTab, (tab) => {
   if (tab === readTab() || !router || transferRoute?.path !== '/models') return
-  void router.push({ path: '/models', query: { tab, task: tab === 'training' || tab === 'conversion' ? selectedTaskType.value : undefined } })
+  const evaluation = transferRoute.query.evaluation
+  const task = taskTypeOptions.value.find(option => option.value === evaluation)?.value ?? selectedTaskType.value
+  void router.push({ path: '/models', query: {
+    tab,
+    task: tab === 'training' || tab === 'conversion' ? task : undefined,
+    evaluation: tab === 'evaluation' ? task : undefined,
+  } })
 })
 function setCatalogTaskType(task: string): void {
   if (router && transferRoute?.path === '/models' && activeTab.value === 'versions') {

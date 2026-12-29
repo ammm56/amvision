@@ -41,8 +41,8 @@
               </div>
               <div class="model-picker-summary__chips">
                 <span class="model-picker-chip">{{ conversionSelectedModelSummary.model_type }}</span>
-                <span class="model-picker-chip">
-                  {{ zh ? '参数量' : 'Scale' }} · {{ conversionSelectedModelSummary.model_scale }}
+                <span v-if="conversionSelectedModelSummary.model_scale && conversionSelectedModelSummary.model_scale !== 'default'" class="model-picker-chip">
+                  {{ zh ? '模型规格' : 'Scale' }} · {{ conversionSelectedModelSummary.model_scale }}
                 </span>
               </div>
             </div>

@@ -34,7 +34,8 @@ function setFocusMode(active: boolean): void {
 const route = useRoute()
 const router = useRouter()
 const kind = computed(() => {
-  const value = route?.query.evaluation
+  // 切换标签页时路由尚未更新，先沿用训练或转换的任务类型。
+  const value = route?.query.evaluation ?? route?.query.task
   return typeof value === 'string' && Object.hasOwn(evaluationTypes, value) ? value : 'detection'
 })
 watch(kind, () => setFocusMode(false))
