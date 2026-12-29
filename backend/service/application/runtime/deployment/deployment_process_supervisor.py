@@ -72,6 +72,9 @@ from backend.service.application.runtime.deployment.deployment_process_worker im
 from backend.service.application.runtime.deployment.deployment_runtime_pool import (
     MAX_DEPLOYMENT_RUNTIME_BATCH_ITEMS,
 )
+from backend.service.application.runtime.deployment.runtime_capabilities import (
+    read_cpu_hardware_summary,
+)
 from backend.service.application.runtime.device_capabilities import (
     validate_runtime_target_available,
 )
@@ -1519,6 +1522,7 @@ class DeploymentProcessSupervisor:
                 "response_queue": response_queue,
                 "operator_thread_count": _resolve_worker_operator_thread_count(
                     effective_runtime_configuration,
+                    runtime_target=worker_config.runtime_target,
                     configured_thread_count=self.settings.operator_thread_count,
                 ),
                 "supervisor_settings": self.settings.model_dump(mode="python"),
@@ -2227,10 +2231,22 @@ def _runtime_target_uses_cuda(runtime_target: RuntimeTargetSnapshot) -> bool:
 def _resolve_worker_operator_thread_count(
     runtime_configuration: DeploymentRuntimeConfiguration,
     *,
-    configured_thread_count: int,
+    runtime_target: RuntimeTargetSnapshot,
+    configured_thread_count: int | str,
 ) -> int:
-    """让 OpenCV/PyTorch 算子线程上限不超过当前 CPU deployment 的线程配置。"""
+    """自动模式只为 CPU 上计算密集的 PatchCore ONNX 会话分配有限并行度。"""
 
+    if configured_thread_count == "auto":
+        if (
+            runtime_target.runtime_backend == "onnxruntime"
+            and runtime_target.device_name.strip().lower() == "cpu"
+            and runtime_target.model_type == "patchcore"
+        ):
+            # 实例各有独立线程池，限制总并行度，避免默认占满整机。
+            cores = int(read_cpu_hardware_summary()["cpu_physical_core_count"])
+            return max(1, min(4, cores) // runtime_configuration.instance_count)
+        return 1
+    configured_thread_count = int(configured_thread_count)
     options = runtime_configuration.backend_options
     if not isinstance(options, OpenVinoCpuRuntimeOptions):
         return max(1, configured_thread_count)

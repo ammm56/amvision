@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from backend.service.application.runtime.device_leases import (
@@ -19,7 +21,7 @@ class DeploymentProcessSupervisorConfig(BaseModel):
     - request_timeout_seconds：父进程等待推理、reset 等普通业务操作返回的最长秒数。
     - shutdown_timeout_seconds：停止 deployment 进程时等待优雅退出的最长秒数。
     - max_running_process_count：当前 backend-service 进程内允许同时运行的独立 deployment 子进程总数。
-    - operator_thread_count：deployment 子进程内部推理库允许使用的算子线程数。
+    - operator_thread_count：部署算子线程数。auto 按模型、设备与实例数选择，整数为显式配置。
     - warmup_dummy_inference_count：部署未指定时的预热次数。留空按设备和实例数选择。
     - warmup_dummy_image_size：dummy infer 使用的最小图片尺寸，格式为 width、height 二元组。
     - keep_warm_enabled：是否默认启用 keep-warm 后台线程。
@@ -36,7 +38,7 @@ class DeploymentProcessSupervisorConfig(BaseModel):
     request_timeout_seconds: float = 30.0
     shutdown_timeout_seconds: float = 5.0
     max_running_process_count: int = Field(default=32, ge=1)
-    operator_thread_count: int = 1
+    operator_thread_count: int | Literal["auto"] = "auto"
     warmup_dummy_inference_count: int | None = Field(default=None, ge=0)
     warmup_dummy_image_size: tuple[int, int] = (64, 64)
     keep_warm_enabled: bool = False

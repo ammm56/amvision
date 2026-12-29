@@ -126,7 +126,7 @@
     "request_timeout_seconds": 30.0,
     "shutdown_timeout_seconds": 5.0,
     "max_running_process_count": 32,
-    "operator_thread_count": 1,
+    "operator_thread_count": "auto",
     "warmup_dummy_inference_count": null,
     "warmup_dummy_image_size": [64, 64],
     "keep_warm_enabled": false,

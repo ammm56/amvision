@@ -408,6 +408,7 @@ def test_real_patchcore_fp32():
                     project_id=dataset.project_id, device_name="cpu", **source
                 )
             )
+            assert target.model_version_id == build.source_model_version_id
 
             def images():
                 for s in samples:
@@ -422,15 +423,24 @@ def test_real_patchcore_fp32():
         )
         outputs = run(model_build_id=build_id, runtime_backend="onnxruntime")
         errors = []
+        heatmap_errors = []
         overlaps = []
         mismatches = []
         for s, a, b in zip(samples, reference, outputs, strict=True):
-            assert a.verdict == b.verdict and a.is_anomalous == b.is_anomalous
+            assert a.verdict == b.verdict and a.is_anomalous == b.is_anomalous, s.sample_id
             assert (a.decision_threshold, a.pixel_threshold) == (
                 b.decision_threshold,
                 b.pixel_threshold,
             )
             errors.append(abs(a.anomaly_score - b.anomaly_score))
+            # 两端均为原图尺寸的 8 位灰度热图，比较原始图层，避免预览叠色掩盖误差。
+            heatmaps = [
+                cv2.imdecode(np.frombuffer(x.heatmap_png_bytes, np.uint8), cv2.IMREAD_GRAYSCALE)
+                for x in (a, b)
+            ]
+            assert all(h.shape == (a.image_height, a.image_width) for h in heatmaps), s.sample_id
+            heatmap_errors.append(int(cv2.absdiff(*heatmaps).max()))
+            assert heatmap_errors[-1] <= 1, s.sample_id
             left, right = [
                 cv2.imdecode(np.frombuffer(x.mask_png_bytes, np.uint8), 0) > 0
                 for x in (a, b)
@@ -441,8 +451,11 @@ def test_real_patchcore_fp32():
                 mismatches.append((s.sample_id, a.verdict))
         print(
             "anomaly",
+            build.source_model_version_id,
+            build_id,
             len(samples),
             max(errors),
+            max(heatmap_errors),
             min(overlaps, default=None),
             mismatches,
             flush=True,

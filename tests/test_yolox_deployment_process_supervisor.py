@@ -387,6 +387,30 @@ def test_real_monitor_reclaims_exited_warmup_before_retry(tmp_path):
         supervisor.stop_deployment(config)
 
 
+@pytest.mark.parametrize(
+    ("cores", "instances", "limit", "expected"),
+    [(8, 1, "auto", 4), (8, 2, "auto", 2), (2, 1, "auto", 2),
+     (2, 4, "auto", 1), (8, 1, 1, 1), (8, 1, 6, 6)],
+)
+def test_patchcore_cpu_thread_budget(monkeypatch, cores, instances, limit, expected):
+    """只对 CPU PatchCore ONNX 自动分配线程，显式配置及其他模型保持不变。"""
+    monkeypatch.setattr(
+        deployment_supervisor_module, "read_cpu_hardware_summary",
+        lambda: {"cpu_physical_core_count": cores},
+    )
+    target = replace(_build_runtime_target(Path("test.onnx")), model_type="patchcore", task_type="anomaly")
+    config = DeploymentRuntimeConfiguration(execution=DeploymentExecutionPolicy(instance_count=instances))
+    resolve = deployment_supervisor_module._resolve_worker_operator_thread_count
+    settings = BackendServiceDeploymentProcessSupervisorConfig(operator_thread_count=limit)
+    assert resolve(config, runtime_target=target, configured_thread_count=settings.operator_thread_count) == expected
+    for other in (
+        replace(target, model_type="efficient-ad"),
+        replace(target, runtime_backend="pytorch"),
+        replace(target, device_name="cuda:0"),
+    ):
+        assert resolve(config, runtime_target=other, configured_thread_count="auto") == 1
+
+
 def test_deployment_onnx_session_uses_operator_budget(monkeypatch):
     """同一子进程内的所有 ONNX 会话使用监督器预算，保留设备顺序。"""
     from types import SimpleNamespace
