@@ -202,6 +202,42 @@ def test_patchcore_resize_contract_preserves_old_models_and_matches_float_resize
         ModelInputSpec.from_payload({**current.to_payload(), "postprocess_contract": "other"})
 
 
+def test_efficient_ad_resize_contract_preserves_intensity_and_old_checkpoints():
+    """可选浮点抗锯齿或原始字节缩放，均不重复执行 ImageNet 归一化。"""
+    import cv2
+    import torch
+    from torchvision.transforms import v2
+
+    from backend.service.api.rest.v1.routes.training_parameter_schemas import (
+        EfficientAdTrainingParameters,
+    )
+    from backend.service.application.models.anomaly.postprocessor import (
+        preprocess_image_rgb,
+    )
+    from backend.service.application.models.anomaly.trainer import (
+        AnomalyTrainingConfig,
+        resolve_anomaly_input_contract,
+    )
+    from backend.service.domain.models.model_input_spec import ModelInputSpec
+
+    rgb = np.random.default_rng(29).integers(0, 256, size=(533, 677, 3), dtype=np.uint8)
+    args = {"model_type": "efficient-ad", "model_scale": "small", "input_width": 512, "input_height": 512}
+    for mode in ("antialias", "linear"):
+        params = EfficientAdTrainingParameters.model_validate({"model": {"resize_mode": mode}})
+        assert params.to_execution_options()["resize_mode"] == mode
+        spec, _ = resolve_anomaly_input_contract(AnomalyTrainingConfig(**args, resize_mode=mode))
+        assert spec.normalization == "zero-to-one"
+        actual = preprocess_image_rgb(rgb, ModelInputSpec.from_payload(spec.to_payload()))
+        if mode == "antialias":
+            expected = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True),
+                                   v2.Resize((512, 512), antialias=True)])(rgb).numpy()
+        else:
+            assert EfficientAdTrainingParameters().to_execution_options()["resize_mode"] == mode
+            assert resolve_anomaly_input_contract(AnomalyTrainingConfig(**args))[0] == spec
+            expected = cv2.resize(rgb, (512, 512)).transpose(2, 0, 1) / 255
+        np.testing.assert_allclose(actual, expected, atol=1e-6, rtol=0)
+
+
 def test_response_diagnostics_do_not_publish_suppressed_regions(tmp_path):
     """正常留出上界可追溯。整图漏检时仍能单独核查过阈区域和峰值。"""
     from backend.service.application.models.anomaly.dataset_loader import (

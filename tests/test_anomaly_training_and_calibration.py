@@ -442,6 +442,41 @@ def test_pure_normal_validation_triggers_q99_fallback(
     assert cal.pixel_max > cal.raw_pixel_threshold
 
 
+def test_efficient_ad_scheduler_uses_epoch_interval(monkeypatch):
+    """上游 StepLR 未声明 step 间隔，多批次训练不能按每次反向传播提前衰减。"""
+    from types import SimpleNamespace
+
+    rates = []
+
+    class Student(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.student = torch.nn.Linear(1, 1)
+            self.ae = torch.nn.Linear(1, 1)
+            self.teacher = torch.nn.Identity()
+            self.mean_std = torch.nn.ParameterDict()
+            self.quantiles = torch.nn.ParameterDict()
+
+        def forward(self, batch, batch_imagenet):
+            return self.student(batch).square().mean(), self.ae(batch).square().mean(), batch.new_zeros(())
+
+    monkeypatch.setattr(trainer, "_compute_efficient_ad_teacher_stats", lambda *a, **kw: {})
+    monkeypatch.setattr(trainer, "_compute_efficient_ad_quantiles", lambda *a, **kw: ({}, False))
+    samples = [{"image": torch.ones(1)}] * 3
+    hook = register_optimizer_step_pre_hook(lambda opt, *args: rates.append(opt.param_groups[0]["lr"]))
+    try:
+        trainer._fit_efficient_ad(
+            Student(), samples, samples,
+            config=AnomalyTrainingConfig(model_type="efficient-ad", model_scale="small", max_epochs=3,
+                                         use_penalty_dataset=False),
+            input_spec=SimpleNamespace(), device=torch.device("cpu"), pretrained_root=None,
+            progress_cb=None, cancel_check=None,
+        )
+    finally:
+        hook.remove()
+    assert rates == [1e-4] * 9
+
+
 def test_anomaly_auto_batch_memory_fraction_and_efficientad_constraint(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -569,12 +569,14 @@ const anomalyCommonFields: TrainingParameterField[] = [
   selectField('tiling_image_score_aggregation', '切片整图分聚合策略', anomalyTilingAggregationOptions, { defaultValue: 'max' }),
 ]
 
+const anomalyResizeOptions = [
+  { value: 'linear', label: '双线性（原始像素）' },
+  { value: 'antialias', label: '浮点抗锯齿（与上游预处理一致）' },
+]
+
 const anomalyPatchcoreFields: TrainingParameterField[] = [
   ...anomalyCommonFields,
-  selectField('resize_mode', '图像缩放', [
-    { value: 'linear', label: '双线性（原始像素）' },
-    { value: 'antialias', label: '浮点抗锯齿（与上游预处理一致）' },
-  ], { defaultValue: 'linear' }),
+  selectField('resize_mode', '图像缩放', anomalyResizeOptions, { defaultValue: 'linear' }),
   selectField('image_scoring', '整图评分', [
     { value: 'auto', label: '自动（根据独立验证集选择）' },
     { value: 'peak', label: '多层峰值（保留孤立响应）' },
@@ -595,6 +597,7 @@ const anomalyMHPatchcoreFields: TrainingParameterField[] = [
 
 const anomalyEfficientAdFields: TrainingParameterField[] = [
   ...anomalyCommonFields,
+  selectField('resize_mode', '图像缩放', anomalyResizeOptions, { defaultValue: 'linear' }),
   selectField('use_penalty_dataset', '启用本地 ImageNette 惩罚集', boolOptions, { valueKind: 'bool', defaultValue: 'true' }),
   numberField('learning_rate', '学习率', { min: 0.000001, max: 0.1, step: 0.000001, defaultValue: '0.0001' }),
   numberField('weight_decay', '权重衰减', { min: 0, max: 0.1, step: 0.000001, defaultValue: '0.00001' }),
@@ -1395,6 +1398,7 @@ export function buildTrainingParameters(
       })
     } else if (normalizedModelType === 'efficient-ad') {
       model = compactTrainingGroup({
+        resize_mode: flat.resize_mode,
         use_penalty_dataset: flat.use_penalty_dataset,
         learning_rate: flat.learning_rate,
         weight_decay: flat.weight_decay,

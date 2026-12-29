@@ -32,14 +32,16 @@ PatchCore 建库时，进度事件的 `coreset_selected` 和 `coreset_total` 分
 
 工作台新建异常检测任务时，缺少 `val` 默认从训练集留出正常图标定（`train_split`），完整保留 `test`。旧任务和直接调用 API 省略 `parameters.runtime.val_fallback_strategy` 时仍按 `auto` 处理。使用过测试集标定的模型在评估页会提示核对数据独立性。纯正常标定无法测量漏检，训练页用“—”表示，实际漏检需在含异常样本的独立评估中查看。
 
-新建 PatchCore 任务时，工作台的“图像缩放”对应 `parameters.model.resize_mode`。训练、标定、评估、转换校准和部署按制品的 `input_spec.preprocess_contract_version` 读取 RGB 图像。
+新建 PatchCore、EfficientAD 任务时，工作台的“图像缩放”对应 `parameters.model.resize_mode`。训练、标定、评估、转换校准和部署按制品的 `input_spec.preprocess_contract_version` 读取 RGB 图像。
 
 | 参数 | 预处理版本 | 采样顺序 |
 | --- | --- | --- |
 | `linear`（默认） | 1 | 对 8 位图做双线性缩放，转换到 [0, 1] 后归一化 |
 | `antialias` | 2 | 先转为 [0, 1] 浮点图，再按 PyTorch 双线性抗锯齿缩放并归一化 |
 
-缩放会改变特征库和分数分布。切换后需重新建库、标定和转换。旧制品继续使用原契约。部署 v2 制品时，宿主环境需支持 v2，且预处理需要 PyTorch，包括使用 ONNX Runtime 推理时。独立调用导出模型时应在图外执行相同的预处理。
+PatchCore 在缩放后执行 ImageNet 归一化。EfficientAD 输入保持 RGB [0, 1]，由模型内部归一化。切换缩放方式后需重新训练或建库、标定和转换。旧制品继续使用原契约。部署 v2 制品时，宿主环境需支持 v2，且预处理需要 PyTorch，包括使用 ONNX Runtime 推理时。独立调用导出模型时应在图外执行相同的预处理。
+
+EfficientAD 训练使用批量 1。学习率调度器按原始 Lightning 配置在轮末调用。原始实现根据总步数计算 StepLR 间隔，使用多个批次时整个训练期间可能保持初始学习率。正常标定图全部误报时，训练结果会提示检查标注、正常样本覆盖和训练轮次。整图判定与像素定位分别标定，选轮时应同时核对整图漏检、误报和不同缺陷的定位效果。
 
 纯正常标定时，若正常图数为 N 且分位数 q 大于 (N−1)/N，整图标定采用正常最高分上界并排除同分。训练结果 `calibration_summary` 中的 `normal_quantile` 和 `normal_upper_bound` 分别记录 q 和是否使用此规则。采用上界时通过 `normal_max_sample_id`、`normal_max_file` 复核最高分样本，可与 `normal_second_max`（有第二张图时）比较。此时不能据 q 推断实际误报率或漏检率。
 

@@ -1372,10 +1372,11 @@ def _fit_efficient_ad(
             loss = loss_st + loss_ae + loss_stae
             loss.backward()
             optimizer.step()
-            scheduler.step()
             running_loss += float(loss.item())
             step_counter += 1
 
+        # EfficientAd.configure_optimizers 返回 StepLR，Lightning 默认在轮末调用一次。
+        scheduler.step()
         avg_loss = running_loss / max(1, len(train_loader))
         epoch_losses.append(avg_loss)
         if progress_cb:
@@ -2547,8 +2548,9 @@ def run_anomaly_training(
                     summary["normal_max_file"] = highest.image_path.name
                     if len(order) > 1:
                         summary["normal_second_max"] = float(raw_scores[int(order[1])])
-                if config.model_type == PATCHCORE_MODEL_TYPE:
+                if config.model_type in {PATCHCORE_MODEL_TYPE, EFFICIENT_AD_MODEL_TYPE}:
                     summary["resize_mode"] = config.resize_mode
+                if config.model_type == PATCHCORE_MODEL_TYPE:
                     summary["score_fraction"] = model.score_fraction
                     summary["image_metric"] = model.image_metric
                     summary["relative_detail"] = model.relative_detail
@@ -2558,9 +2560,14 @@ def run_anomaly_training(
                     summary["contrast_fallback"] = raw_calibration.contrast_threshold is not None
                 fit_metrics["calibration_summary"] = summary
                 if summary["false_negatives"] or summary["false_positives"]:
+                    advice = (
+                        "正常图全部判为异常。请检查标注和正常样本覆盖范围，比较不同轮次的整图判定。"
+                        if summary["normal_count"] and summary["false_positives"] == summary["normal_count"]
+                        else "请核对异常类型和正常样本覆盖范围，使用独立测试集验收。"
+                    )
                     warnings.append(
                         f"标定集整图判定漏检 {summary['false_negatives']} 张、误报 {summary['false_positives']} 张。"
-                        "请核对异常类型和正常样本覆盖范围，使用独立测试集验收。"
+                        f"{advice}"
                     )
 
             # 5. 组装并落盘 checkpoint、metadata.json 与 training_metrics.json

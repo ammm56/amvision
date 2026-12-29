@@ -946,6 +946,7 @@ class _EpochAnomalyParameters(TrainingParameterGroup):
 class EfficientAdModelParameters(_EpochAnomalyParameters):
     """EfficientAD 师生蒸馏与本地 penalty 数据集参数。"""
 
+    resize_mode: Literal["linear", "antialias"] = "linear"
     use_penalty_dataset: bool = True
     learning_rate: float = Field(default=1e-4, ge=1e-6, le=1e-1, multiple_of=1e-6)
     weight_decay: float = Field(default=1e-5, ge=0.0, le=1e-1, multiple_of=1e-6)

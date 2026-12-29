@@ -627,6 +627,10 @@ describe('training parameter augmentation support', () => {
     expect(validateFoundAdEmbedDim('dinov3-base', 384)).toBeNull()
 
     // Phase 5: 可选外部滑窗切片参数（默认关闭不落库，开启后校验步长与中心裁剪互斥）
+    const efficient = defaultValues('anomaly', 'efficient-ad')
+    expect(buildTrainingParameters('anomaly', 'efficient-ad', efficient).model).toMatchObject({ resize_mode: 'linear' })
+    efficient.resize_mode = 'antialias'
+    expect(buildTrainingParameters('anomaly', 'efficient-ad', efficient).model).toMatchObject({ resize_mode: 'antialias' })
     const tiledValues = defaultValues('anomaly', 'patchcore')
     expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues).runtime).toMatchObject({ val_fallback_strategy: 'train_split' })
     expect(buildTrainingParameters('anomaly', 'patchcore', tiledValues).model).toMatchObject({ image_scoring: 'auto', resize_mode: 'linear' })
