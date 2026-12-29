@@ -54,7 +54,7 @@ const text = useProjectText(), { t, te } = useI18n()
 const router = useRouter(), store = useProjectStore(), session = useSessionStore()
 function stateLabel(value: string) { return value.split('/').map(state => ['tasks.status', 'startupPage.states', 'deploymentOps.states'].map(prefix => `${prefix}.${state}`).find(key => te(key))).map((key, index) => key ? t(key) : value.split('/')[index]).join(' / ') }
 function blockerPath(item: ProjectDeletionBlocker) { const id = encodeURIComponent(item.resource_id); const path = item.resource_kind === 'task' ? `/tasks/${id}` : item.resource_kind === 'deployment' ? `/deployments?deployment=${id}` : item.resource_kind === 'workflow_runtime' ? `/workflows/runtime/${id}/monitor` : item.resource_kind === 'trigger_source' ? '/integrations/trigger-sources' : ''; return path && canAccessPath(session.currentUser, path) ? path : '' }
-async function openBlocker(item: ProjectDeletionBlocker) { const path = blockerPath(item); if (!path) return; store.selectedProjectId = props.project.project_id; store.selectedSummary = null; emit('close'); await router.push(path) }
+async function openBlocker(item: ProjectDeletionBlocker) { const path = blockerPath(item); if (!path) return; store.selectProject(props.project.project_id); emit('close'); await router.push(path) }
 const preview = ref<ProjectDeletionPreview | null>(null), result = ref<ProjectDeletionResult | null>(null), error = ref(''), confirmation = ref(''), busy = ref(false), loading = ref(false)
 const awaitingResult = ref(Boolean(props.operationId))
 const halted = ref(false)

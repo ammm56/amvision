@@ -90,7 +90,7 @@ const feedback = useFeedbackStore()
 const router = useRouter(), store = useProjectStore(), session = useSessionStore()
 const canOpenApps = computed(() => canAccessPath(session.currentUser, '/workflows/apps') && session.hasScopes(['workflows:read']))
 const canOpenDeployments = computed(() => canAccessPath(session.currentUser, '/deployments') && session.hasScopes(['models:read']))
-function openResource(path: string) { if (!canAccessPath(session.currentUser, path)) return; store.selectedProjectId = props.project.project_id; store.selectedSummary = null; close(); void router.push(path) }
+function openResource(path: string) { if (!canAccessPath(session.currentUser, path)) return; store.selectProject(props.project.project_id); close(); void router.push(path) }
 const resources = ref<SdkResource[]>([]), selected = ref(new Set<string>()), query = ref(''), selecting = ref(false)
 const busy = ref(false), error = ref(''), preview = ref<SdkConfigPackagePreview | null>(null), includeToken = ref(true), includeDisabled = ref(true)
 const generating = ref(false)

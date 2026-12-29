@@ -103,7 +103,7 @@ async function load() {
     project.value = metadata.value
     const index = store.projects.findIndex(item => item.project_id === id)
     if (index < 0) store.projects.push(metadata.value); else store.projects[index] = metadata.value
-    store.selectedProjectId = id
+    store.selectProject(id)
     store.selectedSummary = metadata.value.summary ?? null
   } else {
     error.value = projectError(metadata.reason)
@@ -156,7 +156,7 @@ function itemPath(item: ProjectOverviewItem) {
 const canOpen = (item: ProjectOverviewItem) => item.kind === 'dataset-version' ? canAccessPage(session.currentUser, 'datasets') : item.kind === 'model-version' ? canAccessPage(session.currentUser, 'models') : canNavigate(itemPath(item))
 const tableProps = { canOpen, kindLabel, stateLabel }
 function openItem(item: ProjectOverviewItem) { if (!canOpen(item)) return; if (['dataset-version', 'model-version'].includes(item.kind)) resourceItem.value = item; else void navigate(itemPath(item)) }
-async function navigate(path: string) { if (!project.value || !canNavigate(path)) return; store.selectedProjectId = project.value.project_id; store.selectedSummary = project.value.summary ?? null; await router.push(path) }
+async function navigate(path: string) { if (!project.value || !canNavigate(path)) return; store.selectProject(project.value.project_id); store.selectedSummary = project.value.summary ?? null; await router.push(path) }
 function backToList() { return router.push({ path: '/projects', query: route.query }) }
 function visible() { if (document.visibilityState === 'visible' && !loading.value && !dialog.value && !resourceItem.value) void load() }
 document.addEventListener('visibilitychange', visible)

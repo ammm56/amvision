@@ -124,13 +124,13 @@ function select(project: ProjectCatalogItem) {
   const index = store.projects.findIndex(item => item.project_id === project.project_id)
   if (index < 0) store.projects.push(project)
   else store.projects[index] = project
-  store.selectedProjectId = project.project_id
+  store.selectProject(project.project_id)
   store.selectedSummary = project.summary ?? null
 }
 async function view(project: ProjectCatalogItem) { select(project); saveScroll(); await router.push({ path: `/projects/${encodeURIComponent(project.project_id)}`, query: route.query }) }
 async function locate(project: ProjectCatalogItem) { query.value = project.project_id; offset.value = 0; await syncQuery() }
 async function created(project: ProjectCatalogItem) {
-  store.selectedProjectId = project.project_id; store.selectedSummary = project.summary ?? null
+  store.selectProject(project.project_id); store.selectedSummary = project.summary ?? null
   readPending()
   // 创建后显示完整列表首屏，不把项目 ID 自动写入搜索条件。
   clearTimeout(timer); query.value = ''; offset.value = 0

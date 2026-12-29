@@ -5,6 +5,7 @@ import { getRuntimeConfig } from '@/platform/runtime/runtime-config'
 import type { CurrentUser, ProjectCatalogItem, ProjectSummary } from '@/shared/contracts'
 import { bootstrapProject, getProject, getProjectSummary, listProjects, type ProjectBootstrapInput } from '@/modules/projects/services/project.service'
 import { ApiError } from '@/shared/api/error'
+import { readStorageValue, removeStorageValue, writeStorageValue } from '@/platform/storage/browser-storage'
 import { translate } from '@/platform/i18n'
 
 interface LoadProjectsOptions {
@@ -15,6 +16,10 @@ interface LoadProjectsOptions {
 /** 同一账号的范围或操作权限也可能变化；旧请求不得恢复已经失效的项目缓存。 */
 function readProjectAccessKey(user: CurrentUser | null | undefined = useSessionStore().currentUser): string {
   return JSON.stringify([user?.principal_id, user?.project_ids, user?.scopes, user?.allowed_pages])
+}
+
+function selectionKey(): string {
+  return `amvision.web-ui.project.${useSessionStore().currentUser?.principal_id ?? ''}`
 }
 
 export const useProjectStore = defineStore('project', {
@@ -37,12 +42,8 @@ export const useProjectStore = defineStore('project', {
       // 使用与项目列表相同的默认排序，优先保留有效的当前项目。
       this.projects = [...bootstrap.visible_projects].sort((left, right) =>
         (right.updated_at ?? '').localeCompare(left.updated_at ?? '') || right.project_id.localeCompare(left.project_id))
-      if (!this.selectedProject) {
-        this.selectedProjectId = this.projects.find(project => project.project_id === getRuntimeConfig().defaultProjectId)?.project_id
-          ?? this.projects[0]?.project_id ?? ''
-      }
+      this.resolveSelection()
       this.selectedSummary = null
-      this.directoryLoaded = true
       return true
     },
     async loadProjects(options: LoadProjectsOptions = {}): Promise<void> {
@@ -53,9 +54,8 @@ export const useProjectStore = defineStore('project', {
         const session = useSessionStore()
         if (!['annotations:read', 'datasets:read', 'models:read', 'workflows:read', 'tasks:read', 'datasets:write', 'workflows:write'].some(scope => session.hasScopes([scope]))) {
           this.projects = session.bootstrap?.visible_projects ?? []
-          this.directoryLoaded = true
+          this.resolveSelection()
           this.selectedSummary = null
-          if (!this.projects.some((p) => p.project_id === this.selectedProjectId)) this.selectedProjectId = this.projects[0]?.project_id ?? ''
           return
         }
         const includeSummary = options.includeSummary ?? false
@@ -74,13 +74,7 @@ export const useProjectStore = defineStore('project', {
         }
         if (readProjectAccessKey() !== accessKey) return
         this.projects = response.items
-        this.directoryLoaded = true
-        if (!this.projects.some((project) => project.project_id === this.selectedProjectId)) {
-          const defaultProjectId = getRuntimeConfig().defaultProjectId
-          this.selectedProjectId = this.projects.find((project) => project.project_id === defaultProjectId)?.project_id
-            ?? this.projects[0]?.project_id
-            ?? ''
-        }
+        this.resolveSelection()
         if (includeSummary) {
           this.selectedSummary = this.projects.find((project) => project.project_id === this.selectedProjectId)?.summary ?? null
         } else if (loadSelectedSummary && this.selectedProjectId) {
@@ -107,7 +101,27 @@ export const useProjectStore = defineStore('project', {
       const summary = await getProjectSummary(projectId)
       if (readProjectAccessKey() === accessKey && this.selectedProjectId === projectId) this.selectedSummary = summary
     },
+    resolveSelection(): void {
+      // 只在首次加载时恢复同一账号在本标签页的选择，始终以可见项目为准。
+      const defaultId = getRuntimeConfig().defaultProjectId
+      if (!this.directoryLoaded && this.selectedProjectId === defaultId && useSessionStore().currentUser) {
+        const saved = readStorageValue(selectionKey(), 'sessionStorage')
+        if (saved && this.projects.some(project => project.project_id === saved)) this.selectedProjectId = saved
+        else if (saved) this.forgetSelection()
+      }
+      this.directoryLoaded = true
+      if (!this.selectedProject) {
+        this.selectedProjectId = this.projects.find(project => project.project_id === defaultId)?.project_id
+          ?? this.projects[0]?.project_id ?? ''
+        this.selectedSummary = null
+        this.forgetSelection()
+      }
+    },
+    forgetSelection(): void {
+      removeStorageValue(selectionKey(), 'sessionStorage')
+    },
     selectProject(projectId: string): void {
+      if (useSessionStore().currentUser) writeStorageValue(selectionKey(), projectId, 'sessionStorage')
       this.selectedProjectId = projectId
       this.selectedSummary = null
     },

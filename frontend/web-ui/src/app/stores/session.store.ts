@@ -443,6 +443,7 @@ export const useSessionStore = defineStore('session', {
       this.deviceBootstrapPromise = null
       this.deviceBootstrapToken = null
       this.deviceBootstrapRevision = -1
+      useProjectStore().forgetSelection()
       useProjectStore().$reset()
       this.bootstrap = null
       usePreferencesStore().setStartupPrincipal(null)

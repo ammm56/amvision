@@ -33,9 +33,30 @@ describe('project store', () => {
     expect(store.selectedProject?.project_id).toBe('last')
   })
   beforeEach(() => {
+    sessionStorage.clear()
     setActivePinia(createPinia())
     useSessionStore().currentUser = { principal_id: 'admin', scopes: ['*'], project_ids: [] } as never
     vi.clearAllMocks()
+  })
+
+  it('刷新后仅恢复当前账号仍可见的项目，清除登录状态后不再恢复', () => {
+    const store = useProjectStore()
+    const session = useSessionStore()
+    function reload(principal: string, ids = ['project-1', 'project-2']) {
+      store.$reset()
+      session.currentUser = { principal_id: principal, scopes: ['*'], project_ids: ids } as never
+      session.bootstrap = { current_user: session.currentUser, visible_projects: ids.map(project_id => ({ project_id })) } as never
+      expect(store.initializeFromBootstrap()).toBe(true)
+      return store.selectedProjectId
+    }
+    store.selectProject('project-2')
+    expect(reload('admin')).toBe('project-2')
+    expect(reload('other')).toBe('project-1')
+    expect(reload('admin', ['project-1'])).toBe('project-1')
+    expect(reload('admin')).toBe('project-1')
+    store.selectProject('project-2')
+    session.clearCredentials()
+    expect(reload('admin')).toBe('project-1')
   })
 
   it('已选项目删除后回退到仍存在的首个项目', async () => {
