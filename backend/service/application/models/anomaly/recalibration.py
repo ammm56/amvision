@@ -95,11 +95,12 @@ def run_recalibration(service, project_id, spec, prefix, progress, cancelled):
         AnomalyTorchDataset,
         load_anomaly_samples_from_dataset_version,
     )
-    from .postprocessor import calibrate_anomaly_outputs, summarize_calibration
+    from .postprocessor import calibrate_anomaly_outputs
     from .trainer import (
         AnomalyTrainingOutcome,
         _predict_dataset_raw,
         _predict_tiled_samples_raw,
+        calibration_diagnostics,
         load_anomaly_torch_checkpoint,
         resolve_torch_device,
         verify_file_sha256,
@@ -185,15 +186,11 @@ def run_recalibration(service, project_id, spec, prefix, progress, cancelled):
             "active_thresholds": AnomalyActiveThresholds(updated_from="recalibration"),
         }
     )
-    summary = summarize_calibration(scores, labels, raw_calibration)
+    summary, issues = calibration_diagnostics(
+        scores, labels, raw_calibration, samples, meta.model_type, input_spec,
+    )
     summary["localization"] = raw_calibration.localization
-    if summary["normal_upper_bound"]:
-        highest = samples[int(np.argmax(scores))]
-        summary.update(
-            normal_max_sample_id=highest.sample_id,
-            normal_max_file=highest.image_path.name,
-        )
-    warnings = () if any(labels) else ("验证集仅含正常样本，无法估计漏检率。",)
+    warnings = tuple(issues) if any(labels) else ("验证集仅含正常样本，无法估计漏检率。", *issues)
     preflight = AnomalyPreflightResult(
         (),
         samples,

@@ -290,6 +290,7 @@ describe('training wizard', () => {
     await wrapper.setProps({
       selectedTaskType: 'anomaly',
       outputModelName: 'bottle-ead',
+      trainingModelParameterValues: { resize_mode: 'antialias' },
       trainingTaskSupportsWarmStart: false,
       trainingSelectedModelSummary: {
         model_id: 'base-ead',
@@ -309,6 +310,8 @@ describe('training wizard', () => {
     for (let i = 0; i < 3; i++) await wrapper.find('form').trigger('submit')
     expect(wrapper.find('[data-anomaly-efficientad-fixed-batch]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('modelOps.fields.batchTargetMemoryFraction')
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.get('.training-review').text()).toContain('浮点抗锯齿')
   })
 
   it.each(['dinomaly', 'inp-former'])('exposes only supported precision choices for %s', async modelType => {

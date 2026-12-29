@@ -59,3 +59,13 @@ it('提交响应丢失后从回执找回任务，不再提交第二次', async (
   expect(push).toHaveBeenCalledWith('/models/anomaly/training-tasks/cal-task')
   expect(recalibrateAnomalyVersion).toHaveBeenCalledTimes(1)
 })
+
+it('显示来源数据，改选其他标定版本时提示复核且不自动提交', async () => {
+  const wrapper = await open('only-test')
+  expect(wrapper.get('.calibration-source').text()).toContain('检测 · v3')
+  expect(wrapper.find('.calibration-warning').exists()).toBe(false)
+  wrapper.getComponent(Select).vm.$emit('update:modelValue', 'val')
+  await flushPromises()
+  expect(wrapper.get('.calibration-warning').text()).toContain('所选版本与来源数据不同')
+  expect(recalibrateAnomalyVersion).not.toHaveBeenCalled()
+})

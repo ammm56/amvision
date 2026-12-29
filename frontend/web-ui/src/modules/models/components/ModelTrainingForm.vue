@@ -1031,6 +1031,11 @@ const reviewGroups = computed(() => {
               ]]
             : []),
           [text('最大轮数', 'Epochs'), fixedAnomalyEpochs.value ?? props.maxEpochs],
+          ...(['efficient-ad', 'patchcore'].includes(selectedAnomalyModelType.value) ? [[
+            text('图像缩放', 'Image resizing'),
+            props.trainingModelParameterValues.resize_mode === 'antialias'
+              ? text('浮点抗锯齿', 'Float antialiasing') : text('双线性', 'Bilinear'),
+          ]] : []),
           ...(anomalyPrecision.value ? [[
             text('训练精度', 'Training precision'),
             anomalyPrecisionOptions.value.find(option => option.value === anomalyPrecision.value)!.label,
@@ -1121,6 +1126,7 @@ function localizeTrainingParameterLabel(field: TrainingParameterField): string {
 function localizeTrainingParameterOptions(field: TrainingParameterField): TrainingParameterFieldOption[] {
   if (locale.value === 'zh-CN') return field.options ?? []
   const canonicalOptionLabels: Record<string, Record<string, string>> = {
+    resize_mode: { linear: 'Bilinear', antialias: 'Float antialiasing' },
     checkpoint_selection: { last: 'Last epoch', image_auroc: 'Best image AUROC', pixel_f1: 'Best pixel F1' },
     optimizer: {
       auto: 'Auto',
@@ -1273,7 +1279,7 @@ function normalizeModelParameterNumber(
   .training-splits__counts { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .training-splits__counts div:not(:last-child) { border-right:0; }
 }
-.training-wizard { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.training-wizard { display:flex; flex-direction:column; gap:16px; min-width:0; scroll-margin-block-start:22px; }
 .training-wizard__heading { display: flex; align-items: center; gap: 12px; }
 .training-wizard__heading { flex-wrap: wrap; }
 .training-wizard__heading :deep(.submission-resolution--warning) { flex: 0 1 auto; margin: 0 0 0 auto; }
@@ -1288,7 +1294,7 @@ function normalizeModelParameterNumber(
 .training-wizard__steps li.is-current span { color: white; background: var(--am-action-primary); border-color: var(--am-action-primary); }
 .training-wizard__steps li.is-complete span { color:var(--am-action-primary-strong); border-color:var(--am-action-primary); }
 .training-wizard__steps li.is-complete::after { background:var(--am-action-primary); }
-.training-wizard__actions { position:sticky; inset-block-end:0; z-index:1; margin-block-start:auto; }
+.training-wizard__actions { position:sticky; inset-block-end:0; z-index:1; margin-block-start:auto; box-shadow:0 22px var(--am-page); }
 .training-wizard__hint { color: var(--am-text-muted); margin: 0; }
 .training-wizard__error { color: var(--am-danger, #d62d2d); margin: 0; }
 .training-parameter-summary { min-width:0; padding:16px 20px; border:1px solid var(--am-border); border-radius:8px; background:var(--am-surface); }

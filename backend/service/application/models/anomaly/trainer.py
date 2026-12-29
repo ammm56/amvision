@@ -2045,6 +2045,37 @@ def _validation_pixel_f1(
     return 2 * intersection / max(1, predicted + annotated)
 
 
+def calibration_diagnostics(
+    raw_scores: list[float], val_labels: list[int], raw_calibration: AnomalyRawCalibration,
+    samples: tuple[AnomalySampleItem, ...], model_type: str, input_spec: ModelInputSpec,
+) -> tuple[dict[str, object], list[str]]:
+    """训练和重新标定共用标定摘要、样本追溯和误判提示。"""
+    warnings = []
+    summary = summarize_calibration(raw_scores, val_labels, raw_calibration)
+    # 标定按原图顺序返回；只记录用于复核的样本标识，不保存本机绝对路径。
+    if summary["normal_upper_bound"]:
+        order = np.argsort(-np.asarray(raw_scores), kind="stable")
+        highest = samples[int(order[0])]
+        summary["normal_max_sample_id"] = highest.sample_id
+        summary["normal_max_file"] = highest.image_path.name
+        if len(order) > 1:
+            summary["normal_second_max"] = float(raw_scores[int(order[1])])
+    if model_type in {PATCHCORE_MODEL_TYPE, EFFICIENT_AD_MODEL_TYPE}:
+        summary["resize_mode"] = "antialias" if input_spec.preprocess_contract_version == 2 else "linear"
+    if summary["false_negatives"] or summary["false_positives"]:
+        advice = (
+            "正常图全部判为异常。请检查标注和正常样本覆盖范围，比较不同轮次的整图判定。"
+            if summary["normal_count"] and summary["false_positives"] == summary["normal_count"]
+            else "请核对异常类型和正常样本覆盖范围，使用独立测试集验收。"
+        )
+        warnings.append(
+            f"标定集整图判定漏检 {summary['false_negatives']} 张、误报 {summary['false_positives']} 张。"
+            f"{advice}"
+        )
+
+    return summary, warnings
+
+
 def run_anomaly_training(
     *,
     dataset_bundle: AnomalyDatasetBundle,
@@ -2539,17 +2570,10 @@ def run_anomaly_training(
                     ),
                 )
 
-                summary = summarize_calibration(raw_scores, val_labels, raw_calibration)
-                # 标定按原图顺序返回；只记录用于复核的样本标识，不保存本机绝对路径。
-                if summary["normal_upper_bound"]:
-                    order = np.argsort(-np.asarray(raw_scores), kind="stable")
-                    highest = preflight.val_samples[int(order[0])]
-                    summary["normal_max_sample_id"] = highest.sample_id
-                    summary["normal_max_file"] = highest.image_path.name
-                    if len(order) > 1:
-                        summary["normal_second_max"] = float(raw_scores[int(order[1])])
-                if config.model_type in {PATCHCORE_MODEL_TYPE, EFFICIENT_AD_MODEL_TYPE}:
-                    summary["resize_mode"] = config.resize_mode
+                summary, calibration_warnings = calibration_diagnostics(
+                    raw_scores, val_labels, raw_calibration, preflight.val_samples, config.model_type, input_spec,
+                )
+                warnings.extend(calibration_warnings)
                 if config.model_type == PATCHCORE_MODEL_TYPE:
                     summary["score_fraction"] = model.score_fraction
                     summary["image_metric"] = model.image_metric
@@ -2559,16 +2583,6 @@ def run_anomaly_training(
                     summary["localization"] = raw_calibration.localization
                     summary["contrast_fallback"] = raw_calibration.contrast_threshold is not None
                 fit_metrics["calibration_summary"] = summary
-                if summary["false_negatives"] or summary["false_positives"]:
-                    advice = (
-                        "正常图全部判为异常。请检查标注和正常样本覆盖范围，比较不同轮次的整图判定。"
-                        if summary["normal_count"] and summary["false_positives"] == summary["normal_count"]
-                        else "请核对异常类型和正常样本覆盖范围，使用独立测试集验收。"
-                    )
-                    warnings.append(
-                        f"标定集整图判定漏检 {summary['false_negatives']} 张、误报 {summary['false_positives']} 张。"
-                        f"{advice}"
-                    )
 
             # 5. 组装并落盘 checkpoint、metadata.json 与 training_metrics.json
             output_dir.mkdir(parents=True, exist_ok=True)

@@ -3,38 +3,63 @@
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends
-
-from backend.service.api.rest.v1.model_routes import ModelRoutes
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
 from backend.service.api.deps.auth import AuthenticatedPrincipal, require_scopes
 from backend.service.api.deps.db import get_session_factory
 from backend.service.api.deps.storage import get_dataset_storage
-from backend.service.api.rest.v1.routes.anomaly_training_tasks.schemas import AnomalyTrainingTaskCreateRequestBody
-from backend.service.api.rest.v1.routes.classification_training_tasks.schemas import ClassificationTrainingTaskCreateRequestBody
-from backend.service.api.rest.v1.routes.detection_training_tasks.schemas import DetectionTrainingTaskCreateRequestBody
-from backend.service.api.rest.v1.routes.detection_training_tasks.responses import build_detection_training_task_detail_response
+from backend.service.api.rest.v1.model_routes import ModelRoutes
+from backend.service.api.rest.v1.routes.anomaly_training_tasks.schemas import (
+    AnomalyTrainingTaskCreateRequestBody,
+)
+from backend.service.api.rest.v1.routes.classification_training_tasks.schemas import (
+    ClassificationTrainingTaskCreateRequestBody,
+)
+from backend.service.api.rest.v1.routes.detection_training_tasks.responses import (
+    build_detection_training_task_detail_response,
+)
+from backend.service.api.rest.v1.routes.detection_training_tasks.schemas import (
+    DetectionTrainingTaskCreateRequestBody,
+)
 from backend.service.api.rest.v1.routes.detection_training_tasks.services import (
     _require_visible_detection_training_task,
     _resolve_detection_training_model_type_from_task,
 )
-from backend.service.api.rest.v1.routes.obb_training_tasks.schemas import ObbTrainingTaskCreateRequestBody
-from backend.service.api.rest.v1.routes.pose_training_tasks.schemas import PoseTrainingTaskCreateRequestBody
-from backend.service.api.rest.v1.routes.segmentation_training_tasks.schemas import SegmentationTrainingTaskCreateRequestBody
-from backend.service.api.rest.v1.routes.task_training.catalog import TASK_KIND_TO_TASK_TYPE
-from backend.service.api.rest.v1.routes.task_training.responses import build_detail_response
-from backend.service.application.errors import InvalidRequestError, ResourceNotFoundError
-from backend.service.application.models.training.resume_checkpoint_validation import require_readable_resume_checkpoint
-from backend.service.application.models.training.submission_checks import inspect_training_submission
+from backend.service.api.rest.v1.routes.obb_training_tasks.schemas import (
+    ObbTrainingTaskCreateRequestBody,
+)
+from backend.service.api.rest.v1.routes.pose_training_tasks.schemas import (
+    PoseTrainingTaskCreateRequestBody,
+)
+from backend.service.api.rest.v1.routes.segmentation_training_tasks.schemas import (
+    SegmentationTrainingTaskCreateRequestBody,
+)
+from backend.service.api.rest.v1.routes.task_training.catalog import (
+    TASK_KIND_TO_TASK_TYPE,
+)
+from backend.service.api.rest.v1.routes.task_training.responses import (
+    build_detail_response,
+)
+from backend.service.application.errors import (
+    InvalidRequestError,
+    ResourceNotFoundError,
+)
+from backend.service.application.models.training.resume_checkpoint_validation import (
+    require_readable_resume_checkpoint,
+)
+from backend.service.application.models.training.submission_checks import (
+    inspect_training_submission,
+)
 from backend.service.application.project_access import require_explicit_project_access
 from backend.service.application.tasks.task_service import SqlAlchemyTaskService
-from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
 from backend.service.infrastructure.db.session import SessionFactory
-from backend.service.infrastructure.object_store.local_dataset_storage import LocalDatasetStorage
+from backend.service.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWork
+from backend.service.infrastructure.object_store.local_dataset_storage import (
+    LocalDatasetStorage,
+)
 from backend.workers.contracts import DEFAULT_WORKER_RUNTIME_ROOT
 from backend.workers.health import read_backend_worker_health_summary
-
 
 training_preflight_router = ModelRoutes()
 _REQUESTS = {
@@ -90,11 +115,23 @@ def preview_training_submission(
             for error in exc.errors(include_context=False, include_url=False)
         ]) from exc
     require_explicit_project_access(visible_project_ids=principal.project_ids, project_id=body.project_id)
+    anomaly_options = {}
+    if isinstance(body, AnomalyTrainingTaskCreateRequestBody):
+        from backend.service.application.models.anomaly.checkpoint_selection import (
+            validate_checkpoint_selection,
+        )
+
+        selection = body.parameters.to_execution_options().get("checkpoint_selection", "last")
+        validate_checkpoint_selection(
+            body.model_type, selection, body.execution.max_epochs, body.execution.validation.interval_epochs,
+        )
+        anomaly_options = {"dataset_version_id": body.dataset_version_id, "checkpoint_selection": selection}
     return inspect_training_submission(
         session_factory=session_factory, storage=storage, project_id=body.project_id, task_type=task_type,
         model_type=body.model_type, model_scale=body.model_scale, dataset_export_id=body.dataset_export_id,
         manifest_key=body.dataset_export_manifest_key, warm_start_version_id=body.warm_start_model_version_id,
         output_model_name=body.output_model_name,
+        **anomaly_options,
     )
 
 

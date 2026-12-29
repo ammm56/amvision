@@ -404,6 +404,22 @@ def test_anomaly_conversion_api_worker_and_strict_readonly_threshold_inference(
         )
 
         with ctx.client as client:
+            # 直接使用数据集版本时，预检和提交都应接受同一来源，无需额外导出。
+            preview = client.post(
+                "/api/v1/models/anomaly/training-tasks/preview",
+                headers=headers,
+                json={
+                    "project_id": project_id, "dataset_version_id": dataset_version_id,
+                    "model_type": "patchcore", "model_scale": "default", "output_model_name": "phase2-patchcore",
+                    "execution": {
+                        "max_epochs": 1, "input_size": {"width": 128, "height": 128},
+                        "batch": {"mode": "fixed", "size": 2},
+                    },
+                    "parameters": {"model": {"coreset_sampling_ratio": 0.5, "num_neighbors": 3}},
+                },
+            )
+            assert preview.status_code == 200, preview.text
+            assert preview.json()["dataset_version_id"] == dataset_version_id
             train_resp = client.post(
                 "/api/v1/models/anomaly/training-tasks",
                 headers=headers,

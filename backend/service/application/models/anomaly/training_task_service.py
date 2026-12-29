@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
-from backend.service.application.anomaly_decision import require_anomaly_label
 from backend.service.application.errors import (
     InvalidRequestError,
     OperationCancelledError,
@@ -235,13 +234,17 @@ class SqlAlchemyAnomalyTrainingService:
             has_center_crop=center_crop is not None,
         )
 
-        resolved_source = self._resolve_dataset_source(
-            project_id=request.project_id,
-            dataset_version_id=request.dataset_version_id,
-            dataset_export_id=request.dataset_export_id,
-            dataset_export_manifest_key=request.dataset_export_manifest_key,
-            require_validation=options.get("checkpoint_selection", "last") != "last",
+        from backend.service.application.models.training.submission_checks import (
+            inspect_training_source,
         )
+
+        with self.session_factory.create_session() as session:
+            resolved_source = inspect_training_source(
+                SqlAlchemyUnitOfWork(session), self.dataset_storage, project_id=request.project_id,
+                task_type=ANOMALY_TASK_TYPE, model_type=asset.model_type, dataset_version_id=request.dataset_version_id,
+                dataset_export_id=request.dataset_export_id, manifest_key=request.dataset_export_manifest_key,
+                checkpoint_selection=options.get("checkpoint_selection", "last"),
+            )
 
         display_name = (
             request.display_name.strip()
@@ -650,69 +653,6 @@ class SqlAlchemyAnomalyTrainingService:
         except Exception:
             uow.rollback()
             raise
-        finally:
-            uow.close()
-
-    def _resolve_dataset_source(
-        self,
-        *,
-        project_id: str,
-        dataset_version_id: str | None,
-        dataset_export_id: str | None,
-        dataset_export_manifest_key: str | None,
-        require_validation: bool = False,
-    ) -> dict[str, str | None]:
-        """校验并解析异常训练数据来源（支持直接 DatasetVersion 或已完成的 DatasetExport）。"""
-
-        uow = SqlAlchemyUnitOfWork(self.session_factory.create_session())
-        try:
-            if dataset_export_id or dataset_export_manifest_key:
-                export = (
-                    uow.dataset_exports.get_dataset_export(dataset_export_id)
-                    if dataset_export_id
-                    else uow.dataset_exports.get_dataset_export_by_manifest_object_key(
-                        dataset_export_manifest_key
-                    )
-                )
-                if export is None or export.project_id != project_id:
-                    raise ResourceNotFoundError("找不到当前项目的异常训练数据集导出")
-                if export.task_type != ANOMALY_TASK_TYPE:
-                    raise InvalidRequestError("所选数据集导出的任务类型不是 anomaly")
-                if export.status != "completed" or not export.manifest_object_key:
-                    raise InvalidRequestError("所选数据集导出尚未完成或清单不可用")
-                if require_validation and export.split_names and "val" not in export.split_names:
-                    raise InvalidRequestError("选择最佳权重需要包含 val 验证集的数据集导出")
-                return {
-                    "dataset_version_id": export.dataset_version_id,
-                    "dataset_export_id": export.dataset_export_id,
-                    "dataset_export_manifest_key": export.manifest_object_key,
-                    "format_id": export.format_id,
-                }
-
-            if dataset_version_id:
-                version = uow.datasets.get_dataset_version(dataset_version_id)
-                if version is None or version.project_id != project_id:
-                    raise ResourceNotFoundError("找不到当前项目的异常检测数据集版本")
-                if version.task_type != ANOMALY_TASK_TYPE:
-                    raise InvalidRequestError("所选数据集版本的任务类型不是 anomaly")
-                if require_validation:
-                    # 以版本中的实际划分为准，避免导入时的统计摘要过期。
-                    labels = {
-                        require_anomaly_label(sample.metadata.get("sample_media"), sample.sample_id)
-                        for sample in version.samples if str(sample.split).strip().lower() == "val"
-                    }
-                    if labels != {"normal", "anomaly"}:
-                        raise InvalidRequestError("选择最佳权重需要独立的 val 验证集，同时包含正常和异常图片")
-                return {
-                    "dataset_version_id": version.dataset_version_id,
-                    "dataset_export_id": None,
-                    "dataset_export_manifest_key": None,
-                    "format_id": "dataset-version",
-                }
-
-            raise InvalidRequestError(
-                "必须提供 dataset_version_id、dataset_export_id 或 dataset_export_manifest_key 之一"
-            )
         finally:
             uow.close()
 

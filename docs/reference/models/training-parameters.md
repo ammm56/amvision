@@ -163,6 +163,8 @@ EfficientAD、SuperSimpleNet、Dinomaly、INP-Former、FRE、FoundAD 和 GLASS �
 | `image_auroc` | 原始整图分数的验证 AUROC 最高轮 | 独立的 `val` 同时含正常图和异常图 |
 | `pixel_f1` | 验证像素 F1 最高轮 | 同上，且每张验证异常图有非空掩膜 |
 
+异常检测任务的预检和提交共用数据来源检查。直接指定数据集版本时，按版本中的样本检查。选择导出时，核对项目、版本、清单和文件。除零样本模型 AnomalyVFM 外，训练集至少需要一张正常图。按指标选轮还会检查验证集的标签，按像素 F1 选轮会检查掩膜声明。Worker 在训练前解码掩膜并检查有效区域。
+
 按指标选轮时，`execution.validation.interval_epochs` 必须为小于训练轮数的正整数。按间隔验证，并始终包含末轮。同分取最早一轮。验证样本的标识和图像路径不得与训练、测试集重复。测试集回退和纯正常标定不能用于选轮。像素 F1 使用各轮独立标定后的原图掩膜累计计算，正常图上的误报也计入分母。选择整图 AUROC 时不保证固定工作点的误报、漏检最少。
 
 选轮额外占用验证时间和至多一份持续保留的 CPU 权重快照。训练完成后恢复选中轮的参数和缓冲区，并用对应权重标定后交付。工作台展示最佳指标及保存轮次。训练指标文件的 `fit_metrics` 下记录 `validation_history`、`best_validation`、`checkpoint_selection` 和 `checkpoint_epoch`，只在实际执行轮间验证时写入。建议用独立测试集核对交付效果。

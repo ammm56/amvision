@@ -1198,7 +1198,7 @@ def test_anomaly_checkpoint_selection_and_calibration(tmp_path, monkeypatch, pol
 
 def test_checkpoint_selection_rejects_missing_validation_before_queue(monkeypatch):
     """实际样本缺类或导出不含验证集时，不应创建训练任务。"""
-    from unittest.mock import Mock
+    from unittest.mock import MagicMock, Mock
 
     from backend.service.application.models.anomaly import (
         training_task_service as service,
@@ -1216,7 +1216,7 @@ def test_checkpoint_selection_rejects_missing_validation_before_queue(monkeypatc
     export = uow.dataset_exports.get_dataset_export.return_value
     export.project_id, export.task_type, export.status = "p", "anomaly", "completed"
     export.split_names = ("train", "test")
-    api = service.SqlAlchemyAnomalyTrainingService(session_factory=Mock(), dataset_storage=Mock())
+    api = service.SqlAlchemyAnomalyTrainingService(session_factory=MagicMock(), dataset_storage=Mock())
     for source in ({"dataset_export_id": "e"}, {"dataset_version_id": "v"}):
         request = service.AnomalyTrainingTaskRequest(
             project_id="p", model_type="inp-former", model_scale="small", output_model_name="trial",

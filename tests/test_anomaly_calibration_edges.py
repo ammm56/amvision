@@ -36,6 +36,32 @@ from backend.service.domain.models.model_input_spec import (
 )
 
 
+def test_shared_calibration_diagnostics(tmp_path: Path) -> None:
+    """训练与重新标定保留正常样本追溯、缩放方式和全部误报提示。"""
+    from backend.service.application.models.anomaly.trainer import (
+        calibration_diagnostics,
+    )
+
+    spec = build_anomaly_model_input_spec(
+        model_type="efficient-ad", spatial_size=SpatialSize(width=512, height=512), resize_mode="antialias",
+    )
+    samples = tuple(AnomalySampleItem(str(i), "val", tmp_path / f"{i}.png", "normal") for i in range(3))
+    scores = [1.0, 3.0, 2.0]
+    calibration = calibrate_anomaly_outputs(
+        raw_scores=scores, raw_maps=[np.ones((2, 2)) for _ in scores], labels=[0, 0, 0],
+    )
+    summary, _ = calibration_diagnostics(scores, [0, 0, 0], calibration, samples, "efficient-ad", spec)
+    assert summary["resize_mode"] == "antialias"
+    assert (summary["normal_max_sample_id"], summary["normal_max_file"], summary["normal_second_max"]) == (
+        "1", "1.png", 2.0,
+    )
+    calibration = calibrate_anomaly_outputs(
+        raw_scores=scores, raw_maps=[np.ones((2, 2)) for _ in scores], labels=[1, 0, 0],
+    )
+    _, warnings = calibration_diagnostics(scores, [1, 0, 0], calibration, samples, "efficient-ad", spec)
+    assert any("正常图全部判为异常" in warning for warning in warnings)
+
+
 def _metadata(calibration: AnomalyRawCalibration) -> AnomalyArtifactMetadata:
     """将测试标定参数封装为默认阈值的模型制品。"""
 
@@ -182,8 +208,7 @@ def test_empty_anomaly_mask_does_not_supervise_background() -> None:
     normal = np.zeros((2, 2), np.float32)
     defect = np.array([[1, 3], [0, 0]], np.float32)
     # 最后一张异常图的高响应不应被当作四个负例。
-    kwargs = dict(raw_scores=[0, 1, 2], labels=[0, 1, 1],
-                  raw_maps=[normal, defect, normal + 2])
+    kwargs = {"raw_scores": [0, 1, 2], "labels": [0, 1, 1], "raw_maps": [normal, defect, normal + 2]}
     absent = calibrate_anomaly_outputs(**kwargs, pixel_masks=[None, defect, None])
     assert calibrate_anomaly_outputs(**kwargs, pixel_masks=[None, defect, normal]) == absent
 
